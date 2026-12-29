@@ -1,3 +1,6 @@
 * text=auto eol=lf
 *.{cmd,[cC][mM][dD]} text eol=crlf
 *.{bat,[bB][aA][tT]} text eol=crlf
+
+# Exported from the marimo notebooks in docs/tutorial by docs/export_tutorials.py
+docs/_notebooks/** linguist-generated=true
