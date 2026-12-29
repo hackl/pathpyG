@@ -12,6 +12,10 @@ pathpyG
 [![Testing Status][testing-image]][testing-url]
 [![Linting Status][linting-image]][linting-url]
 
+> **This repository is an independent fork.** [hackl/pathpyG](https://github.com/hackl/pathpyG) is developed
+> separately from [pathpy/pathpyG](https://github.com/pathpy/pathpyG), with its own version numbers and its own
+> [changelog](CHANGELOG.md). From version 0.3.3 on, its interface departs from upstream's.
+
 pathpyG provides methods for GPU-accelerated Next-Generation Network Analytics and Graph Learning in Time Series Data on Temporal Networks.
 
 pathpyG builds on recent research on the modelling of causal structures in time series data based on higher-order De Bruijn graph models that generalize common graphs. This perspective has been developed at ETH Zürich, University of Zürich, Princeton University and Julius-Maximilians-Universität Würzburg. Recently published works include: 
@@ -42,9 +46,13 @@ Installation requires [numpy](http://www.numpy.org/), [scipy](https://www.scipy.
 Installation
 ------------
 
-The latest development version can be installed from Github as follows:
+The latest development version of upstream can be installed from Github as follows:
 
     pip install git+https://github.com/pathpy/pathpyg.git
+
+A version of this fork is installed by its tag, for example:
+
+    pip install git+https://github.com/hackl/pathpyG.git@v0.3.1
 
 
 Testing
