@@ -28,12 +28,12 @@ def list_netzschleuder_records(base_url: str = "https://networks.skewed.de", **k
 
         >>> import pathpyG as pp
         >>> pp.io.list_netzschleuder_records()
-        ['7th_graders', 'academia_edu', ...]
+        [..., 'karate', ...]
 
         Return a list of all data sets with a given tag
 
         >>> pp.io.list_netzschleuder_records(tags="Temporal")
-        ['ambassador', ...]
+        [..., 'sp_baboons', ...]
 
     Returns:
         Either a list of data set names or a dictionary containing all data set names and network attributes.
