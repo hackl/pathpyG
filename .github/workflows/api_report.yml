@@ -1,0 +1,50 @@
+name: API Report
+
+description: Report every change of the public interface since the last version tag.
+
+on:
+  pull_request:
+
+jobs:
+  griffe:
+    runs-on: ubuntu-latest
+
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v5
+        with:
+          fetch-depth: 0 # The comparison needs the history and the tags.
+
+      - name: Set up Python
+        uses: actions/setup-python@v6
+        with:
+          python-version: "3.13" # As in the setup action used by the other jobs
+
+      - name: Install dependencies
+        run: pip install "griffe==2.0.0" # The version in uv.lock
+
+      # griffe reads the source code of both versions without importing it. It sees names and
+      # signatures; it does not see a changed return type or a changed result.
+      # This job is a report: it lists the changes and does not fail because of them.
+      - name: Compare the public interface with the last tag
+        run: |
+          last_tag="$(git describe --tags --abbrev=0)"
+          echo "Comparing the public interface with ${last_tag}"
+          status=0
+          griffe check pathpyG -s src -a "${last_tag}" --verbose > api_report.txt 2>&1 || status=$?
+          cat api_report.txt
+          {
+            echo "### Changes of the public interface since ${last_tag}"
+            echo
+            if [ -s api_report.txt ]; then
+              echo '```'
+              cat api_report.txt
+              echo '```'
+            else
+              echo "None."
+            fi
+          } >> "$GITHUB_STEP_SUMMARY"
+          # 0: no change, 1: breaking changes found. Anything else means griffe itself failed.
+          if [ "${status}" -gt 1 ]; then
+            exit "${status}"
+          fi
