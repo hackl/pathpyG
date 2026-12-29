@@ -9,6 +9,19 @@ and may break existing code. 1.0.0 is reserved for the final release.
 
 ## [Unreleased]
 
+### Changed
+
+- Building an event graph takes milliseconds instead of seconds for temporal graphs with many
+  timestamps. `EventGraph.build_edge_index` sorts the events once instead of comparing them with all
+  others for every timestamp. This speeds up everything that uses time-respecting paths, such as
+  `MultiOrderModel.from_temporal_graph`.
+
+### Fixed
+
+- A decimal `delta` was rounded to single precision, so that events further apart than `delta` were
+  connected in temporal graphs with large timestamps, such as Unix time. Decimal timestamps whose
+  difference is exactly `delta` are now always connected; rounding errors decided this before.
+
 ## [0.3.0] - 2026-12-29
 
 The starting point for independent work on the fork. It contains upstream's development branch

@@ -3,12 +3,14 @@
 from __future__ import annotations
 
 import logging
+import math
 from typing import Any, Tuple, Union
 
 import numpy as np
 import torch
+from torch_geometric import EdgeIndex
 from torch_geometric.data import Data
-from tqdm import tqdm
+from torch_geometric.utils import cumsum
 
 from pathpyG.core.graph import Graph
 from pathpyG.core.index_map import IndexMap
@@ -24,6 +26,28 @@ def _copy_attr(value: Any) -> Any:
     if isinstance(value, np.ndarray):
         return value.copy()
     return value
+
+
+def _latest_continuation(time: torch.Tensor, delta: float | int) -> torch.Tensor:
+    """Return the latest timestamp at which an event at each of the given times can be continued.
+
+    The result has the type of `time`, so that no precision is lost for large timestamps, such as
+    Unix time. The rounding errors of decimal timestamps are tolerated: an event at time 0.8 continues
+    an event at time 0.7 for `delta=0.1`, although `0.7 + 0.1 < 0.8` in floating-point arithmetic.
+
+    Args:
+        time: Timestamps of the events to continue.
+        delta: Maximum time difference between an event and its continuation.
+    """
+    if time.numel() == 0:
+        return time
+    if time.is_floating_point():
+        tolerance = 2 * torch.finfo(time.dtype).eps * (time.abs() + abs(delta))
+        return time + delta + tolerance
+    # The difference of integers is an integer, so the decimals of `delta` do not matter. The limit
+    # keeps an infinite `delta`, which connects all events, in the range of the timestamps.
+    limit = torch.iinfo(time.dtype).max - int(time.max())
+    return time + math.floor(min(delta, limit))
 
 
 class EventGraph(Graph):
@@ -79,39 +103,53 @@ class EventGraph(Graph):
             delta: Maximum time difference between events to consider them connected.
 
         Returns:
-            ho_index: Edge index of the second-order temporal event graph.
+            Edge index of the second-order temporal event graph. Its edges are ordered by the time of
+            the first event, then by the index of the first and of the second event.
+
+        Raises:
+            ValueError: If the number of nodes times the number of timestamps exceeds the range of int64.
         """
-        # first-order edge index
-        edge_index, timestamps = temporal_graph.data.edge_index, temporal_graph.data.time
+        edge_index, time = temporal_graph.data.edge_index, temporal_graph.data.time
+        if isinstance(edge_index, EdgeIndex):
+            edge_index = edge_index.as_tensor()
+        num_events, device = edge_index.size(1), edge_index.device
+        if num_events == 0 or delta <= 0:
+            # A continuation takes place strictly later than the event it continues.
+            return torch.empty((2, 0), dtype=torch.long, device=device)
+        if not time.is_floating_point():
+            time = time.long()
 
-        delta = torch.tensor(delta, device=edge_index.device)  # type: ignore[assignment]
-        indices = torch.arange(0, edge_index.size(1), device=edge_index.device)
+        # Replace the timestamps by their ranks. An event of rank r can be continued by the events with
+        # a rank from r + 1 up to, but not including, `window_end[r]`.
+        unique_time, rank = torch.unique(time, sorted=True, return_inverse=True)
+        window_end = torch.searchsorted(unique_time, _latest_continuation(unique_time, delta), right=True)
 
-        unique_t = torch.unique(timestamps, sorted=True)
-        second_order = []
+        # Sort the events by source node and time, using a single integer as sort key. The possible
+        # continuations of an event then form one block, whose bounds are found by binary search.
+        source, target = edge_index[0], edge_index[1]
+        num_ranks = unique_time.numel() + 1
+        if (int(edge_index.max()) + 1) * num_ranks > torch.iinfo(torch.long).max:
+            logger.error("temporal graph with %s distinct timestamps has too many nodes", unique_time.numel())
+            raise ValueError("the temporal graph has too many nodes and timestamps to build its event graph")
+        key, by_source_and_time = torch.sort(source * num_ranks + rank, stable=True)
+        block_start = torch.searchsorted(key, target * num_ranks + rank + 1)
+        block_end = torch.searchsorted(key, target * num_ranks + window_end[rank])
+        num_continuations = block_end - block_start
 
-        # lift order: find possible continuations for edges in each time stamp
-        for t in tqdm(unique_t):
-            # find indices of all source edges that occur at unique timestamp t
-            src_time_mask = timestamps == t
-            src_edge_idx = indices[src_time_mask]
+        # Expand the blocks to one pair (event, continuation) per edge of the event graph.
+        event = torch.arange(num_events, device=device).repeat_interleave(num_continuations)
+        offset = torch.arange(event.numel(), device=device) - cumsum(num_continuations)[event]
+        continuation = by_source_and_time[block_start[event] + offset]
 
-            # find indices of all edges that can possibly continue edges occurring at time t for the given delta
-            dst_time_mask = (timestamps > t) & (timestamps <= t + delta)
-            dst_edge_idx = indices[dst_time_mask]
-
-            if dst_edge_idx.size(0) > 0 and src_edge_idx.size(0) > 0:
-                # compute second-order edges between src and dst idx
-                # for all edges where dst in src_edges (edge_index[1, x[:, 0]]) matches src in dst_edges (edge_index[0, x[:, 1]])
-                x = torch.cartesian_prod(src_edge_idx, dst_edge_idx)
-                ho_edge_index = x[edge_index[1, x[:, 0]] == edge_index[0, x[:, 1]]]
-                second_order.append(ho_edge_index)
-
-        if not second_order:
-            # No pair of events is delta-respecting, so the event graph has no edges at all.
-            return torch.empty((2, 0), dtype=torch.long, device=edge_index.device)
-        ho_index = torch.cat(second_order, dim=0).t().contiguous()
-        return ho_index
+        if bool((rank[1:] < rank[:-1]).any()):
+            # The events are not stored in temporal order, for example after
+            # `TemporalGraph.shuffle_time`, so neither are the pairs found above.
+            position = torch.empty_like(rank)
+            position[torch.argsort(rank, stable=True)] = torch.arange(num_events, device=device)
+            order = torch.argsort(continuation, stable=True)
+            order = order[torch.argsort(position[event[order]], stable=True)]
+            event, continuation = event[order], continuation[order]
+        return torch.stack([event, continuation])
 
     @staticmethod
     def lift_attrs(temporal_graph: TemporalGraph) -> dict[str, Any]:
@@ -162,10 +200,8 @@ class EventGraph(Graph):
         node_time = temporal_graph.data.time.clone()  # [m]
 
         # Build an event mapping with IDs of the form "a->b@t" for each edge node
-        event_ids = [
-            f"{temporal_graph.mapping.to_id(u)}->{temporal_graph.mapping.to_id(v)}@{t}"
-            for (u, v), t in zip(node_sequence.tolist(), node_time.tolist())
-        ]
+        node_ids = {i: temporal_graph.mapping.to_id(i) for i in torch.unique(node_sequence).tolist()}
+        event_ids = [f"{node_ids[u]}->{node_ids[v]}@{t}" for (u, v), t in zip(node_sequence.tolist(), node_time.tolist())]
         mapping = IndexMap(event_ids)
 
         data = Data(
@@ -278,8 +314,7 @@ class EventGraph(Graph):
             raise ValueError(f"decrement={decrement} exceeds current delta={self.delta}")
 
         ei = self.data.edge_index
-        edge_delta = self.data.node_time[ei[1]] - self.data.node_time[ei[0]]
-        mask = edge_delta <= new_delta
+        mask = self.data.node_time[ei[1]] <= _latest_continuation(self.data.node_time[ei[0]], new_delta)
         new_edge_index = ei[:, mask].contiguous()
 
         data = Data(

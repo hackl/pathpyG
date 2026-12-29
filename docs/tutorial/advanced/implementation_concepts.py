@@ -449,7 +449,7 @@ def _(mo):
 
     </div>
 
-    However, the above implementation has a large memory consumption for graphs with many edges because the full higher-order edge index is created before filtering. Therefore, we implement a more memory-efficient version in PathpyG that constructs the higher-order edges from the temporal graph sequentially for each timestamp. This implementation (available as `EventGraph.build_edge_index`) looks as follows:
+    However, the above implementation has a large memory consumption for graphs with many edges because the full higher-order edge index is created before filtering. A more memory-efficient version constructs the higher-order edges from the temporal graph sequentially for each timestamp. This is how `EventGraph.build_edge_index` worked up to version 0.3.0:
     """)
     return
 
@@ -538,7 +538,39 @@ def _(cumsum, degree, pp, torch):
 def _(mo):
     mo.md(r"""
     In contrast to the `lift_order_edge_index` implementation, the temporal version splits the edges into source and destination edges based on timestamps. For each timestamp, we select the edges that occur at that timestamp as source edges and all edges that occur at later timestamps (within the delta time window) as destination edges. Then, instead of repeating the higher-order source nodes for all edges, we only repeat them for the destination edges.
+
+    Both versions become slow for temporal graphs with many timestamps, because they need one pass over all edges for each of them. `EventGraph.build_edge_index` therefore handles all timestamps at once. It sorts the edges by source node and time. All edges that can continue a given edge $(u, v, t)$ then form one block: they start in $v$ and have a timestamp in $(t, t + \delta]$. A binary search finds the start and the end of this block, and the indexing trick from above expands the blocks to higher-order edges. Without the special cases, the code looks as follows:
     """)
+    return
+
+
+@app.cell
+def _(cumsum, pp, t, torch):
+    def build_edge_index_sorted(g: pp.TemporalGraph, delta: int = 1):  # noqa: D103
+        src, dst = g.data.edge_index.as_tensor()
+        indices = torch.arange(g.m)
+
+        # Replace the timestamps by their ranks and find the end of the time window for each of them
+        unique_t, rank = torch.unique(g.data.time, return_inverse=True)
+        window_end = torch.searchsorted(unique_t, unique_t + delta, right=True)
+
+        # Sort the edges by source node and time, using a single integer as sort key
+        num_ranks = unique_t.size(0) + 1
+        key, sorted_idx = torch.sort(src * num_ranks + rank, stable=True)
+
+        # Find the block of possible continuations of each edge
+        block_start = torch.searchsorted(key, dst * num_ranks + rank + 1)
+        block_end = torch.searchsorted(key, dst * num_ranks + window_end[rank])
+
+        # Expand the blocks to higher-order edges
+        num_continuations = block_end - block_start
+        ho_edge_srcs = torch.repeat_interleave(indices, num_continuations)
+        offset = torch.arange(ho_edge_srcs.size(0)) - cumsum(num_continuations, dim=0)[ho_edge_srcs]
+        ho_edge_dsts = sorted_idx[block_start[ho_edge_srcs] + offset]
+        return torch.stack([ho_edge_srcs, ho_edge_dsts])
+
+
+    print("Same result as PathpyG:", torch.equal(build_edge_index_sorted(t, delta=2), pp.EventGraph.build_edge_index(t, delta=2)))
     return
 
 

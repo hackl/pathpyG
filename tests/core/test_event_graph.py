@@ -1,5 +1,8 @@
 from __future__ import annotations
 
+import random
+from decimal import Decimal
+
 import numpy as np
 import pytest
 import torch
@@ -397,3 +400,88 @@ def test_construct_from_data_to_temporal_graph(event_data):
         torch.tensor([[0, 1, 2, 1], [1, 2, 4, 3]]),
     )
     assert tg.data.time.tolist() == [1, 2, 3, 5]
+
+
+def _enumerated_edge_index(temporal_graph: TemporalGraph, times: list[Decimal], delta: Decimal) -> list[list[int]]:
+    """Compare every pair of events in exact arithmetic, ordered as `EventGraph.build_edge_index` promises."""
+    source, target = temporal_graph.data.edge_index.as_tensor().tolist()
+    events = range(len(times))
+    pairs = [
+        (i, j)
+        for i in sorted(events, key=lambda i: (times[i], i))
+        for j in events
+        if target[i] == source[j] and times[i] < times[j] <= times[i] + delta
+    ]
+    return [[i for i, _ in pairs], [j for _, j in pairs]]
+
+
+@pytest.mark.parametrize("shuffled", [False, True])
+@pytest.mark.parametrize(
+    "start, step, deltas",
+    [
+        ("0", "1", ["-1", "0", "0.5", "1", "2.5", "7", "1000"]),
+        ("1400000000", "1", ["0.5", "1", "1.5", "7"]),
+        ("0", "0.1", ["-0.1", "0", "0.1", "0.3", "0.7", "1", "1000"]),
+        ("1400000000", "0.1", ["0.1", "0.3", "0.7", "1"]),
+    ],
+)
+def test_build_edge_index_matches_enumeration(start, step, deltas, shuffled):
+    """The event graph has the right edges in the right order, also for large and for decimal timestamps."""
+    rng = random.Random(0)
+    for trial in range(60):
+        num_nodes, num_events, num_times = rng.choice([2, 4, 10]), rng.choice([1, 2, 10, 40]), rng.choice([3, 30])
+        times = [Decimal(start) + rng.randrange(num_times) * Decimal(step) for _ in range(num_events)]
+        if not shuffled:
+            times.sort()
+        convert = int if Decimal(step) == 1 else float
+        graph = TemporalGraph(
+            Data(edge_index=torch.randint(num_nodes, (2, num_events)), time=torch.arange(num_events), num_nodes=num_nodes)
+        )
+        graph.data.time = torch.tensor([convert(t) for t in times], dtype=torch.long if convert is int else torch.double)
+
+        for delta in deltas:
+            number = int(delta) if Decimal(delta) % 1 == 0 else float(delta)
+            edge_index = EventGraph.build_edge_index(graph, delta=number)
+            assert edge_index.dtype == torch.long
+            assert edge_index.tolist() == _enumerated_edge_index(graph, times, Decimal(delta)), (trial, delta)
+
+
+def test_build_edge_index_with_large_timestamps_and_decimal_delta():
+    """Events that are further apart than a decimal `delta` are not connected at the scale of Unix time."""
+    graph = TemporalGraph.from_edge_list([("a", "b", 1_400_000_000), ("b", "c", 1_400_000_001), ("b", "d", 1_400_000_050)])
+    assert EventGraph.build_edge_index(graph, delta=0.5).tolist() == [[], []]
+    assert EventGraph.build_edge_index(graph, delta=1.5).tolist() == [[0], [1]]
+
+
+@pytest.mark.parametrize("dtype", [torch.int32, torch.int64, torch.float32, torch.float64])
+def test_build_edge_index_with_unlimited_delta(dtype):
+    """An infinite or very large `delta` connects an event with all later events at its target node."""
+    time = torch.tensor([1_700_000_000, 1_800_000_000, 1_900_000_000], dtype=dtype)
+    graph = TemporalGraph(Data(edge_index=torch.tensor([[0, 1, 1], [1, 2, 0]]), time=time, num_nodes=3))
+    for delta in (float("inf"), 10**15):
+        assert EventGraph.build_edge_index(graph, delta=delta).tolist() == [[0, 0], [1, 2]]
+
+
+def test_build_edge_index_without_events():
+    """A temporal graph without events has an empty event graph."""
+    edge_index = EventGraph.build_edge_index(TemporalGraph.from_edge_list([]), delta=1)
+    assert edge_index.shape == (2, 0)
+    assert edge_index.dtype == torch.long
+
+
+def test_build_edge_index_rejects_too_large_graphs():
+    """A graph whose sort key does not fit into an integer is rejected instead of being connected wrongly."""
+    data = Data(edge_index=torch.tensor([[0, 1], [1, 2**62]]), time=torch.tensor([1, 2]), num_nodes=3)
+    graph = TemporalGraph.__new__(TemporalGraph)
+    graph.data = data
+    with pytest.raises(ValueError, match="too many nodes"):
+        EventGraph.build_edge_index(graph, delta=1)
+
+
+def test_reduce_delta_with_decimal_timestamps():
+    """Reducing `delta` gives the same edges as building the event graph for the smaller `delta`."""
+    graph = TemporalGraph.from_edge_list([("a", "b", 0.7), ("b", "c", 0.8), ("b", "d", 0.9)])
+    expected = EventGraph.from_temporal_graph(graph, delta=0.1)
+    assert expected.data.edge_index.tolist() == [[0], [1]]
+    reduced = EventGraph.from_temporal_graph(graph, delta=0.2).reduce_delta(0.1)
+    assert reduced.data.edge_index.tolist() == expected.data.edge_index.tolist()
