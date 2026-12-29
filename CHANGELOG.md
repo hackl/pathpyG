@@ -3,8 +3,9 @@
 Notable changes to this fork of [pathpyG](https://github.com/pathpy/pathpyG). The format follows
 [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
 
-The fork has its own version numbers. Before 1.0.0, a new minor version (0.X.0) may break existing
-code, and a patch version (0.X.Y) only contains fixes. 1.0.0 is reserved for the final release.
+The fork has its own version numbers. A patch version (0.X.Y) is a small step with fixes and
+additions, and existing code keeps working. A new minor version (0.X.0) completes a series of steps
+and may break existing code. 1.0.0 is reserved for the final release.
 
 ## [Unreleased]
 
