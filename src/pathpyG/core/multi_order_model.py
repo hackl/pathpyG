@@ -5,6 +5,7 @@ from __future__ import annotations
 import logging
 from typing import Optional
 
+import numpy as np
 import torch
 from scipy.stats import chi2
 from torch_geometric.data import Data
@@ -22,7 +23,7 @@ from pathpyG.core.higher_order_graph import HigherOrderGraph
 from pathpyG.core.index_map import IndexMap
 from pathpyG.core.path_data import PathData
 from pathpyG.core.temporal_graph import TemporalGraph
-from pathpyG.utils import unique_rows
+from pathpyG.utils import to_numpy, unique_rows
 
 logger = logging.getLogger("root")
 
@@ -760,8 +761,8 @@ class MultiOrderModel:
         $$
 
         where $\mathcal{P}_G(k)$ are the paths of $k$ nodes in $G$ and $C_k$ counts the normalisation
-        constraints. Both terms are read off the same $k$-fold line-graph lift of $G$, whose edges are
-        the paths of $k+1$ nodes and whose nodes are the paths of $k$ nodes.
+        constraints. Both terms are obtained by counting the paths that end at each node, one order at a
+        time, so no path is ever materialised and the cost is $\mathcal{O}(K \cdot |E|)$.
 
         Info: The two conventions
             - `"per_history"` counts one constraint per history that has at least one successor. This
@@ -770,10 +771,6 @@ class MultiOrderModel:
               length $k$ starts, which is the formula printed by Scholtes[^1]. The two agree for
               $k = 1$ and differ from $k = 2$ whenever two different histories start at the same node,
               in which case the first-order variant subtracts too little.
-
-        Warning:
-            The number of paths of length $k$ in $G$ can grow quickly with $k$, and they are
-            materialised one order at a time. High orders on dense graphs are expensive.
 
         Args:
             max_order: The maximum order to count parameters for. Defaults to the model's maximum.
@@ -813,23 +810,38 @@ class MultiOrderModel:
             )
 
         edge_index, num_first_order_nodes = self._constraint_topology(constraint_graph)
+        source, target = to_numpy(edge_index)
         degrees_of_freedom = num_first_order_nodes - 1
-        first_node = torch.arange(num_first_order_nodes, device=edge_index.device)
+
+        has_successor = np.zeros(num_first_order_nodes, dtype=bool)
+        has_successor[source] = True
+        # Number of paths of `order` nodes that end at each node.
+        num_paths = np.ones(num_first_order_nodes, dtype=np.int64)
+        # Whether a path of `order` + 1 nodes starts at each node.
+        starts_path = has_successor
 
         for order in range(1, max_order + 1):
-            if edge_index.size(1) == 0:
+            if len(source) == 0:
                 break
-            degrees_of_freedom += edge_index.size(1)
-            if normalization_constraints == "per_history":
-                degrees_of_freedom -= int(torch.unique(edge_index[0]).numel())
-            else:
-                degrees_of_freedom -= int(torch.unique(first_node[edge_index[0]]).numel())
-            if order < max_order:
-                next_first_node = first_node[edge_index[0]]
-                edge_index = lift_order_edge_index(edge_index, num_nodes=first_node.size(0))
-                first_node = next_first_node
+            if int(num_paths.max()) * len(source) > np.iinfo(np.int64).max:
+                # The counts grow exponentially with the order. Continue with Python integers, which
+                # have no upper limit.
+                num_paths = num_paths.astype(object)
+            num_extended_paths = np.zeros_like(num_paths)
+            np.add.at(num_extended_paths, target, num_paths[source])
 
-        return int(degrees_of_freedom)
+            degrees_of_freedom += int(num_extended_paths.sum())
+            if normalization_constraints == "per_history":
+                degrees_of_freedom -= int(num_paths[has_successor].sum())
+            else:
+                degrees_of_freedom -= int(starts_path.sum())
+
+            num_paths = num_extended_paths
+            continues = starts_path[target]
+            starts_path = np.zeros(num_first_order_nodes, dtype=bool)
+            starts_path[source[continues]] = True
+
+        return degrees_of_freedom
 
     def likelihood_ratio_test(
         self,
@@ -903,7 +915,7 @@ class MultiOrderModel:
             constraint_graph=constraint_graph,
         )
 
-        p_value = float(chi2.sf(statistic, delta_degrees_of_freedom))
+        p_value = float(chi2.sf(statistic, float(delta_degrees_of_freedom)))
         return bool(p_value < significance_threshold), p_value
 
     def _constraint_out_degrees(self, constraint_graph: Optional[Graph] = None) -> tuple[torch.Tensor, int]:

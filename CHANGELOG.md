@@ -18,6 +18,9 @@ and may break existing code. 1.0.0 is reserved for the final release.
 - Merging identical higher-order nodes and edges is several times faster, which speeds up creating
   higher-order graphs from any data. The new function `pathpyG.utils.unique_rows` replaces
   `torch.unique` with the argument `dim`.
+- `MultiOrderModel.degrees_of_freedom` counts the possible paths of each order without creating them.
+  `estimate_order` and `likelihood_ratio_test` now need little time and memory for dense graphs and high
+  orders, for which they could run out of memory.
 
 ### Fixed
 

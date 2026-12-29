@@ -7,6 +7,7 @@ enumerates paths in plain Python, and against closed-form values worked out by h
 # pylint: disable=missing-function-docstring
 
 import math
+import random
 from collections import defaultdict
 
 import numpy as np
@@ -308,6 +309,41 @@ def test_degrees_of_freedom_match_enumeration(walks, weights, node_ids, max_orde
         ) == reference_degrees_of_freedom(
             indexed_edges, len(node_ids), order, normalization_constraints=normalization_constraints
         )
+
+
+@pytest.mark.parametrize("normalization_constraints", ["per_history", "per_first_order_node"])
+def test_degrees_of_freedom_match_enumeration_on_random_paths(normalization_constraints):
+    """The parameters are counted correctly with cycles, self-loops, dead ends and unvisited nodes."""
+    rng = random.Random(0)
+    for _ in range(100):
+        node_ids = list(range(rng.choice([2, 4, 8])))
+        walks = [[rng.choice(node_ids) for _ in range(rng.randrange(1, 6))] for _ in range(rng.choice([1, 3, 10]))]
+        model = build(walks, [1.0] * len(walks), node_ids, max_order=4)
+        edges = [edge for walk in walks for edge in zip(walk[:-1], walk[1:])]
+        constraint_graph = None
+        if edges and rng.random() < 0.5:
+            edges = list(dict.fromkeys(edges + [(rng.choice(node_ids), rng.choice(node_ids)) for _ in range(3)]))
+            constraint_graph = Graph.from_edge_list(edges, mapping=IndexMap(node_ids))
+        for order in range(5):
+            assert model.degrees_of_freedom(
+                max_order=order,
+                normalization_constraints=normalization_constraints,
+                constraint_graph=constraint_graph,
+            ) == reference_degrees_of_freedom(edges, len(node_ids), order, normalization_constraints)
+
+
+def test_degrees_of_freedom_beyond_int64():
+    """The count is exact for orders at which the number of paths exceeds the range of int64.
+
+    In a complete graph with self-loops there are n^(k+1) paths of k+1 nodes and n^k histories.
+    """
+    node_ids = list(range(10))
+    walks = [(u, v) for u in node_ids for v in node_ids] + [[0] * 31]
+    model = build(walks, [1.0] * len(walks), node_ids, max_order=30)
+    expected = 9 + sum(10 ** (order + 1) - 10**order for order in range(1, 31))
+    assert expected > 2**63
+    assert model.degrees_of_freedom() == expected
+    assert model.likelihood_ratio_test(max_order=30, null_max_order=1) == (False, 1.0)
 
 
 def test_degrees_of_freedom_rejects_unknown_convention():
