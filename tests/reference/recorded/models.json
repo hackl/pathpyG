@@ -1,0 +1,424 @@
+{
+ "confirmed_by": {
+  "evidence (log)": "formula",
+  "free parameters": "formula",
+  "free parameters, normalized per first node": "formula",
+  "graph per order": "brute force",
+  "likelihood (log)": "formula",
+  "selected order": "formula",
+  "total weight of the observations": "brute force"
+ },
+ "data": {
+  "ants_1_1.tedges": {
+   "evidence (log)": [
+    -109161.9012145641,
+    -65795.56993303279,
+    -57385.516731219,
+    -61809.75590736794,
+    -65566.77181053071
+   ],
+   "free parameters": [
+    88,
+    949,
+    12511,
+    164809,
+    2197075
+   ],
+   "free parameters, normalized per first node": [
+    88,
+    949,
+    13364,
+    178005,
+    2373927
+   ],
+   "graph per order": [
+    {
+     "checksum": "00d6de4d83ea21d150c756d0e9b6e80fae3e4fa6b9827ace661a8dfeb988772d",
+     "edges": 89,
+     "nodes": 1,
+     "order": 0,
+     "total weight": 26550.0
+    },
+    {
+     "checksum": "a951a3f201588f99f10bcd5b04df27c22d02f689bdd7d951f3bd4c237a6f325a",
+     "checksum of the distinct walks": "61bbf1af680073a7906ce1ad0394073218d35c016f14f3f34352dc702c2b5b21",
+     "distinct walks": 1911.0,
+     "edges": 947,
+     "nodes": 89,
+     "order": 1,
+     "total weight": 21240.0
+    },
+    {
+     "checksum": "3fd43b525e43aee928097ea69dc32e1245eac52c7d34e932384bddca853c9087",
+     "checksum of the distinct walks": "648b73ae910407696d91960c4e247bd510c58e03f1fdf1a96145f52c7bf56f31",
+     "distinct walks": 2518.0,
+     "edges": 1780,
+     "nodes": 947,
+     "order": 2,
+     "total weight": 15930.0
+    },
+    {
+     "checksum": "3664f2c5521d0509d1b8db0dbe59556eb21a45a46ea089ecda263246521419ce",
+     "checksum of the distinct walks": "cbb0152003a9b71448342ddcecefd9ff0bf5baf3dfa6986d1c14c08e3f65ca85",
+     "distinct walks": 3572.0,
+     "edges": 2410,
+     "nodes": 1780,
+     "order": 3,
+     "total weight": 10620.0
+    },
+    {
+     "checksum": "6a66c56aa556594b1ef680da63f454276ad799d89cb1262b6bb90d36a6ddd65c",
+     "checksum of the distinct walks": "6a66c56aa556594b1ef680da63f454276ad799d89cb1262b6bb90d36a6ddd65c",
+     "distinct walks": 5310.0,
+     "edges": 3292,
+     "nodes": 2410,
+     "order": 4,
+     "total weight": 5310.0
+    }
+   ],
+   "likelihood (log)": [
+    -108876.41951492355,
+    -64323.523744693,
+    -47466.70429548627,
+    -45313.81444303153,
+    -44959.13106153505
+   ],
+   "selected order": {
+    "bayesian": 2,
+    "likelihood ratio": 2
+   },
+   "settings": {
+    "delta": 30,
+    "max_order": 4
+   },
+   "total weight of the observations": 5310.0
+  },
+  "manufacturing_email.tedges": {
+   "evidence (log)": [
+    -3156515.0977741033,
+    -2097472.518131001,
+    -2003873.0520972882,
+    -2098302.3280604556
+   ],
+   "free parameters": [
+    166,
+    5796,
+    329416,
+    17867029
+   ],
+   "free parameters, normalized per first node": [
+    166,
+    5796,
+    334936,
+    18193530
+   ],
+   "graph per order": [
+    {
+     "checksum": "6638164650c2aabeb910b5431305adf3eb3271a6ee31d764bf3edb68df15192f",
+     "edges": 167,
+     "nodes": 1,
+     "order": 0,
+     "total weight": 984388.0
+    },
+    {
+     "checksum": "a1576ba516203b04e979d4f20be0b692b9610f0f471c1734cde64b987ca60fc7",
+     "checksum of the distinct walks": "f5d869e2b59911105ee2899c24f298ef0b897175eec69e2cc1e0a3d62d8043bf",
+     "distinct walks": 82614.0,
+     "edges": 5784,
+     "nodes": 167,
+     "order": 1,
+     "total weight": 738291.0
+    },
+    {
+     "checksum": "60279c94641e675605c52d250ed00b69e6d86e23988c7a3e7444577ee07f07b6",
+     "checksum of the distinct walks": "9c051b0e769f772a0615b75d50c56ee538bac67c86c7e7ffb72129ef9934fc6c",
+     "distinct walks": 115555.0,
+     "edges": 26080,
+     "nodes": 5784,
+     "order": 2,
+     "total weight": 492194.0
+    },
+    {
+     "checksum": "bfe5416177ad66d1550e26f1e885a8dfbc04c6d7c6c262fd39a24282a48d68b6",
+     "checksum of the distinct walks": "bfe5416177ad66d1550e26f1e885a8dfbc04c6d7c6c262fd39a24282a48d68b6",
+     "distinct walks": 246097.0,
+     "edges": 50861,
+     "nodes": 26080,
+     "order": 3,
+     "total weight": 246097.0
+    }
+   ],
+   "likelihood (log)": [
+    -3155532.9037822504,
+    -2083969.4973225428,
+    -1856041.6048598788,
+    -1790148.9046378266
+   ],
+   "selected order": {
+    "bayesian": 2,
+    "likelihood ratio": 2
+   },
+   "settings": {
+    "delta": 3600,
+    "max_order": 3
+   },
+   "total weight of the observations": 246097.0
+  },
+  "sociopatterns_highschool_2013.tedges": {
+   "evidence (log)": [
+    -83883248.77282676,
+    -33177582.76092557,
+    -29977085.22196483,
+    -29075699.450273976
+   ],
+   "free parameters": [
+    326,
+    5824,
+    79688,
+    854320
+   ],
+   "free parameters, normalized per first node": [
+    326,
+    5824,
+    84972,
+    934357
+   ],
+   "graph per order": [
+    {
+     "checksum": "38b024830c6f01c1cd0f0018345be1b43f643f676a8ab9b6a47e40622c5ae69b",
+     "edges": 327,
+     "nodes": 1,
+     "order": 0,
+     "total weight": 17044352.0
+    },
+    {
+     "checksum": "4685d03b2511fd54a141512140b1bbdd2e0dce2f36199ad0b4ffe32db5819b5a",
+     "checksum of the distinct walks": "6551ba825e03634deba452fb09c56a70d5e626e7bd974639c34756b6d52424c4",
+     "distinct walks": 188508.0,
+     "edges": 5818,
+     "nodes": 327,
+     "order": 1,
+     "total weight": 12783264.0
+    },
+    {
+     "checksum": "32507c5ae2bb69ebe46023212ef70d3a06997fe3d250dc1022d13419fc7cf043",
+     "checksum of the distinct walks": "49c6bb5076f9589a51943a7c09a74f6a0b88af0ab33fe7575fb566c3fc94f366",
+     "distinct walks": 942642.0,
+     "edges": 18421,
+     "nodes": 5818,
+     "order": 2,
+     "total weight": 8522176.0
+    },
+    {
+     "checksum": "fffd2d5f4e36f58f28406bb8dbede1da033c32a60dd70c162e4779313f9a7ca2",
+     "checksum of the distinct walks": "fffd2d5f4e36f58f28406bb8dbede1da033c32a60dd70c162e4779313f9a7ca2",
+     "distinct walks": 4261088.0,
+     "edges": 26233,
+     "nodes": 18421,
+     "order": 3,
+     "total weight": 4261088.0
+    }
+   ],
+   "likelihood (log)": [
+    -83881272.54731023,
+    -36609432.82699594,
+    -33809542.67208045,
+    -33078060.911340322
+   ],
+   "selected order": {
+    "bayesian": 3,
+    "likelihood ratio": 3
+   },
+   "settings": {
+    "delta": 900,
+    "max_order": 3
+   },
+   "total weight of the observations": 4261088.0
+  },
+  "temporal_clusters.tedges": {
+   "evidence (log)": [
+    -1515.9495577407836,
+    -1271.68339056609,
+    -1263.497149776697,
+    -1290.0421832117272,
+    -1317.6724038229509,
+    -1343.3053169979094
+   ],
+   "free parameters": [
+    29,
+    556,
+    10410,
+    194529,
+    3635046,
+    67925101
+   ],
+   "free parameters, normalized per first node": [
+    29,
+    556,
+    10937,
+    205437,
+    3840454,
+    71765526
+   ],
+   "graph per order": [
+    {
+     "checksum": "226c0dcb17b4c4aee6e0b6e5a302cb96e8cb8921f39da85966389a5b8d1c6cef",
+     "edges": 30,
+     "nodes": 1,
+     "order": 0,
+     "total weight": 444.0
+    },
+    {
+     "checksum": "bfdfda506da6f91f6da41c7e4110e7a3587b109138af0239f1c72ee51d9ca4d3",
+     "checksum of the distinct walks": "08efad25f27b98d15f2b51f832e494a399eca0e23c8846b08e2ee945c3d4a949",
+     "distinct walks": 60000.0,
+     "edges": 557,
+     "nodes": 30,
+     "order": 1,
+     "total weight": 370.0
+    },
+    {
+     "checksum": "75deea0d04f64e81d8df75112e6d5a928c0dc8857a4fe72707a664ff06c51fa8",
+     "checksum of the distinct walks": "f15bb0fc50d7d610a5bebf3a1922691d094cca17ca9edbdd3e508edd957b20d7",
+     "distinct walks": 30968.0,
+     "edges": 6572,
+     "nodes": 557,
+     "order": 2,
+     "total weight": 296.0
+    },
+    {
+     "checksum": "4ec74ff17338e408e0f4f6f1159bbde49192f5507525ddf3095a9309d845fd88",
+     "checksum of the distinct walks": "b76e0c631e977c2f5f694d97ab9df5049476992dcc3f3dd8788ddc894cce4017",
+     "distinct walks": 1936.0,
+     "edges": 1926,
+     "nodes": 6572,
+     "order": 3,
+     "total weight": 222.0
+    },
+    {
+     "checksum": "6a9e651ad971227c8f80e2a877ad226b7eea86be1f2da5cba76e9c7a12ed24a7",
+     "checksum of the distinct walks": "84a2ab0cd85a5d77534f2ce64c58123c62128130ae93e2c2d45bb98edd46f20f",
+     "distinct walks": 1005.0,
+     "edges": 1005,
+     "nodes": 1926,
+     "order": 4,
+     "total weight": 148.0
+    },
+    {
+     "checksum": "fe39053a734fc39333701878f8f6cceb5207b4bf6fcc984a0000ae151f3eb52c",
+     "checksum of the distinct walks": "fe39053a734fc39333701878f8f6cceb5207b4bf6fcc984a0000ae151f3eb52c",
+     "distinct walks": 74.0,
+     "edges": 74,
+     "nodes": 1005,
+     "order": 5,
+     "total weight": 74.0
+    }
+   ],
+   "likelihood (log)": [
+    -1472.3442476299165,
+    -886.463512669905,
+    -446.98921236718,
+    -405.18740347550806,
+    -403.6833260787318,
+    -403.6833260787318
+   ],
+   "selected order": {
+    "bayesian": 2,
+    "likelihood ratio": 1
+   },
+   "settings": {
+    "delta": 1,
+    "max_order": 5
+   },
+   "total weight of the observations": 74.0
+  },
+  "tube_paths_train.ngram": {
+   "evidence (log)": [
+    -81850969.91223902,
+    -25561533.773556158,
+    -17354131.980425514,
+    -17032432.321361892,
+    -16900119.500707157,
+    -16792330.320029877
+   ],
+   "free parameters": [
+    267,
+    646,
+    1891,
+    5779,
+    19453,
+    66977
+   ],
+   "free parameters, normalized per first node": [
+    267,
+    646,
+    2268,
+    7771,
+    26928,
+    93543
+   ],
+   "graph per order": [
+    {
+     "checksum": "dc1d3f97b76ddcff6c438fdbac7eda4e6c5f994f47e5155d497b086039c57a5a",
+     "edges": 268,
+     "nodes": 1,
+     "order": 0,
+     "total weight": 16652202.0
+    },
+    {
+     "checksum": "224cd746eed2b9ba3eb6aca742d4510a616bf243fd1072a5fb08d45fd9535ea1",
+     "edges": 646,
+     "nodes": 268,
+     "order": 1,
+     "total weight": 14504337.0
+    },
+    {
+     "checksum": "2328c8a862ed1e168483e49918ad1908ea2bc34fa1940bca38ecfc8d8f6ef65f",
+     "edges": 1139,
+     "nodes": 646,
+     "order": 2,
+     "total weight": 12356472.0
+    },
+    {
+     "checksum": "8ac4dcefb37acec43297230a1b164366b42bf02b1a2ed1b14d5737d390adc607",
+     "edges": 1869,
+     "nodes": 1139,
+     "order": 3,
+     "total weight": 10308563.0
+    },
+    {
+     "checksum": "833565ed5e610d63f72e4ce50b2e62674b580edf1a23a18e8198dfb5b0e4daa7",
+     "edges": 2730,
+     "nodes": 1869,
+     "order": 4,
+     "total weight": 8434522.0
+    },
+    {
+     "checksum": "d68b9d4bb06709c717d1e3f69485c3e8261c5d7dea22593925128f2a96f0e620",
+     "edges": 3683,
+     "nodes": 2730,
+     "order": 5,
+     "total weight": 6791043.0
+    }
+   ],
+   "likelihood (log)": [
+    -81849372.1379098,
+    -25950281.267598532,
+    -17980986.796111293,
+    -17730220.616633154,
+    -17629275.76662819,
+    -17536548.958458144
+   ],
+   "selected order": {
+    "bayesian": 5,
+    "likelihood ratio": 5
+   },
+   "settings": {
+    "delta": null,
+    "max_order": 5
+   },
+   "total weight of the observations": 2147865.0
+  }
+ },
+ "origin": "recorded from pathpyG 0.3.1, commit 146c2dbd"
+}
