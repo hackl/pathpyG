@@ -9,6 +9,7 @@ on:
 jobs:
 
   release:
+    if: github.repository == 'pathpy/pathpyG'
     runs-on: ubuntu-latest
 
     environment:

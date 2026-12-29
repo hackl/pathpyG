@@ -12,6 +12,7 @@ concurrency:
 
 jobs:
   publish:
+    if: github.repository == 'pathpy/pathpyG'
     runs-on: ubuntu-latest
     steps:
       - name: Checkout repository
