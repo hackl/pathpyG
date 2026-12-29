@@ -9,6 +9,11 @@ and may break existing code. 1.0.0 is reserved for the final release.
 
 ## [Unreleased]
 
+## [0.3.1] - 2026-12-29
+
+Faster creation of graphs and higher-order models. A model of order 4 for 82,614 e-mails takes 0.1 s
+instead of 11 s.
+
 ### Changed
 
 - Building an event graph takes milliseconds instead of seconds for temporal graphs with many
@@ -23,6 +28,7 @@ and may break existing code. 1.0.0 is reserved for the final release.
   orders, for which they could run out of memory.
 - Creating a `Graph` or `TemporalGraph` with many edges is faster, because the mappings `edge_to_index`
   and `tedge_to_index` are created when they are first used.
+- The development environment and the tests use version 2.8.1 of PyG.
 
 ### Fixed
 
@@ -87,5 +93,6 @@ developers. The list compares with version 0.2.0 on upstream's `main` branch.
 - `TemporalGraph` sorted numeric node names differently from `Graph`.
 - Events with the same time stamp keep their order when a temporal graph is sorted by time.
 
-[Unreleased]: https://github.com/hackl/pathpyG/compare/v0.3.0...HEAD
+[Unreleased]: https://github.com/hackl/pathpyG/compare/v0.3.1...HEAD
+[0.3.1]: https://github.com/hackl/pathpyG/compare/v0.3.0...v0.3.1
 [0.3.0]: https://github.com/hackl/pathpyG/compare/02c0dc6a...v0.3.0
