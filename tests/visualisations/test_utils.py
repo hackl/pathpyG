@@ -354,7 +354,7 @@ class TestTempfileManagement:
             assert stored_cwd == original_cwd
             
             # Check that we're now in the temp directory
-            assert os.getcwd() == temp_dir
+            assert os.path.samefile(os.getcwd(), temp_dir)
             
         finally:
             # Clean up: restore original directory
@@ -376,7 +376,7 @@ class TestTempfileManagement:
             
             # Verify we changed directory
             assert current_cwd != original_cwd
-            assert current_cwd == temp_dir
+            assert os.path.samefile(current_cwd, temp_dir)
             
         finally:
             os.chdir(original_cwd)

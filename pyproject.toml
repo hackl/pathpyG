@@ -52,7 +52,7 @@ cu129 = [
 
 cpu = [
   "torch==2.8.0",         # PyTorch for deep learning
-  "pyg_lib",              # PyTorch Geometric library for efficient graph operations
+  "pyg_lib; sys_platform != 'darwin'", # PyTorch Geometric library for efficient graph operations (no macOS wheels)
   "torch_scatter",        # PyTorch Geometric library for scatter operations
   "torch_sparse",         # PyTorch Geometric library for sparse matrix operations
   "torch_cluster",        # PyTorch Geometric library for clustering operations
