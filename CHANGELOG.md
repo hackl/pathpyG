@@ -21,12 +21,15 @@ and may break existing code. 1.0.0 is reserved for the final release.
 - `MultiOrderModel.degrees_of_freedom` counts the possible paths of each order without creating them.
   `estimate_order` and `likelihood_ratio_test` now need little time and memory for dense graphs and high
   orders, for which they could run out of memory.
+- Creating a `Graph` or `TemporalGraph` with many edges is faster, because the mappings `edge_to_index`
+  and `tedge_to_index` are created when they are first used.
 
 ### Fixed
 
 - A decimal `delta` was rounded to single precision, so that events further apart than `delta` were
   connected in temporal graphs with large timestamps, such as Unix time. Decimal timestamps whose
   difference is exactly `delta` are now always connected; rounding errors decided this before.
+- `TemporalGraph.tedge_to_index` follows `shuffle_time` instead of keeping the old timestamps.
 
 ## [0.3.0] - 2026-12-29
 

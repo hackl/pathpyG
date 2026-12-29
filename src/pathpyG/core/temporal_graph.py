@@ -1,5 +1,6 @@
 """Temporal Graph class for handling time-stamped edges."""
 
+from functools import cached_property
 from typing import Any, Iterable, Optional, Tuple, Union
 
 import numpy as np
@@ -74,12 +75,11 @@ class TemporalGraph(Graph):
         else:
             self.mapping = IndexMap()
 
-        # create mapping between edge index and edge tuples
-        self.edge_to_index = {(e[0].item(), e[1].item()): i for i, e in enumerate(self.data.edge_index.t())}
-        self.tedge_to_index = {
-            (e[0].item(), e[1].item(), t.item()): i
-            for i, (e, t) in enumerate(zip([e for e in self.data.edge_index.t()], self.data.time))
-        }
+    @cached_property
+    def tedge_to_index(self) -> dict[tuple, int]:
+        """Mapping from temporal edge tuples to their indices, created on first use."""
+        source, target = to_numpy(self.data.edge_index).tolist()
+        return {edge: i for i, edge in enumerate(zip(source, target, self.data.time.tolist()))}
 
     @staticmethod
     def from_edge_list(  # type: ignore[override]  # temporal edges carry a timestamp, unlike those of `Graph`
@@ -210,6 +210,8 @@ class TemporalGraph(Graph):
     def shuffle_time(self) -> None:
         """Randomly shuffle the temporal order of edges by randomly permuting timestamps."""
         self.data.time = self.data.time[torch.randperm(len(self.data.time))]
+        # The mapping refers to the timestamps before the permutation.
+        self.__dict__.pop("tedge_to_index", None)
 
     def to_static_graph(self, weighted: bool = False, time_window: Optional[Tuple[int, int]] = None) -> Graph:
         """Return weighted time-aggregated instance of [`Graph`][pathpyG.Graph] graph.

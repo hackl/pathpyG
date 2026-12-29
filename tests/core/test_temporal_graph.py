@@ -100,6 +100,18 @@ def test_shuffle_time(long_temporal_graph):
     assert g_2.m == g_2.m
 
 
+def test_edge_mappings(long_temporal_graph):
+    """The mappings hold the index of the last occurrence of each edge and follow a permutation of the timestamps."""
+    graph = long_temporal_graph
+    for _ in range(2):
+        source, target = graph.data.edge_index.as_tensor()
+        assert graph.edge_to_index == {(u.item(), v.item()): i for i, (u, v) in enumerate(zip(source, target))}
+        assert graph.tedge_to_index == {
+            (u.item(), v.item(), t.item()): i for i, (u, v, t) in enumerate(zip(source, target, graph.data.time))
+        }
+        graph.shuffle_time()
+
+
 def test_to_static_graph(long_temporal_graph):
     g = long_temporal_graph.to_static_graph()
     assert g.n == long_temporal_graph.n

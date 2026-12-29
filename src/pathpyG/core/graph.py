@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import logging
+from functools import cached_property
 from pprint import pformat
 from typing import (
     Any,
@@ -23,6 +24,7 @@ from torch_geometric.data import Data
 from torch_geometric.utils import scatter, to_undirected
 
 from pathpyG.core.index_map import IndexMap
+from pathpyG.utils import to_numpy
 
 logger = logging.getLogger("root")
 
@@ -137,13 +139,14 @@ class Graph:
 
         data.edge_index.validate()
 
-        # create mapping between edge tuples and edge indices
-        self.edge_to_index = {
-            (e[0].item(), e[1].item()): i for i, e in enumerate([e for e in self.data.edge_index.t()])
-        }
-
         ((self.row_ptr, self.col), _) = self.data.edge_index.get_csr()
         ((self.col_ptr, self.row), _) = self.data.edge_index.get_csc()
+
+    @cached_property
+    def edge_to_index(self) -> dict[tuple, int]:
+        """Mapping from edge tuples to their indices, created on first use."""
+        source, target = to_numpy(self.data.edge_index).tolist()
+        return {edge: i for i, edge in enumerate(zip(source, target))}
 
     @staticmethod
     def from_edge_index(

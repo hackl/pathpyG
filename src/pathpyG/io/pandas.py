@@ -269,8 +269,8 @@ def add_edge_attributes(df: pd.DataFrame, g: Graph, time_attr: str | None = None
         )
 
     # extract indices of source/target node of edges
-    src = g.mapping.to_idxs(df["v"].tolist())
-    tgt = g.mapping.to_idxs(df["w"].tolist())
+    src = g.mapping.to_idxs(df["v"].tolist()).tolist()
+    tgt = g.mapping.to_idxs(df["w"].tolist()).tolist()
 
     edge_attrs = [attr for attr in df.columns if attr not in ["v", "w"]]
 
@@ -279,27 +279,25 @@ def add_edge_attributes(df: pd.DataFrame, g: Graph, time_attr: str | None = None
             logger.error("Data frame must have column %s for time stamps", time_attr)
             raise ValueError(f"Data frame must have column {time_attr} for time stamps")
 
-        time = df[time_attr].values
+        time = df[time_attr].values.tolist()
         edge_attrs.remove(time_attr)
 
         # find indices of edges in temporal edge_index
         edge_idx = []
         for src_i, tgt_i, time_i in zip(src, tgt, time):
-            edge = g.tedge_to_index.get((src_i.item(), tgt_i.item(), time_i.item()), None)  # type: ignore
+            edge = g.tedge_to_index.get((src_i, tgt_i, time_i), None)  # type: ignore
             if edge is None:
                 logger.error("found non-existing edge in temporal graph")
-                raise ValueError(
-                    f"Edge ({src_i.item()}, {tgt_i.item()}) does not exist at time {time_i.item()} in the graph."
-                )
+                raise ValueError(f"Edge ({src_i}, {tgt_i}) does not exist at time {time_i} in the graph.")
             edge_idx.append(edge)
     else:
         # find indices of edges in edge_index
         edge_idx = []
         for src_i, tgt_i in zip(src, tgt):
-            edge = g.edge_to_index.get((src_i.item(), tgt_i.item()), None)
+            edge = g.edge_to_index.get((src_i, tgt_i), None)
             if edge is None:
                 logger.error("found non-existing edge in temporal graph")
-                raise ValueError(f"Edge ({src_i.item()}, {tgt_i.item()}) does not exist in the graph.")
+                raise ValueError(f"Edge ({src_i}, {tgt_i}) does not exist in the graph.")
             edge_idx.append(edge)
 
     for attr in edge_attrs:
