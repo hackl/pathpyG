@@ -331,6 +331,9 @@ def df_to_temporal_graph(
     mapped to one temporal edge. Additional columns in the DataFrame will be
     mapped to edge attributes.
 
+    Time stamps given as text or dates are converted to whole seconds since the
+    first time stamp. Numeric time stamps keep their unit.
+
     Args:
         df: pandas.DataFrame with rows containing time-stamped edges and optional edge
             attributes.
@@ -425,7 +428,7 @@ def graph_to_df(graph: Graph, node_indices: Optional[bool] = False) -> pd.DataFr
     else:
         vs = graph.mapping.to_ids(to_numpy(graph.data.edge_index[0]))
         ws = graph.mapping.to_ids(to_numpy(graph.data.edge_index[1]))
-    df = pd.DataFrame({**{"v": vs, "w": ws}, **{a: to_numpy(graph.data[a]) for a in graph.edge_attrs()}})
+    df = pd.DataFrame({**{"v": vs, "w": ws}, **{a: to_numpy(graph.data[a]).tolist() for a in graph.edge_attrs()}})
 
     return df
 
@@ -464,7 +467,7 @@ def temporal_graph_to_df(graph: TemporalGraph, node_indices: Optional[bool] = Fa
     df = pd.DataFrame(
         {
             **{"v": vs, "w": ws, "t": graph.data.time.tolist()},
-            **{a: graph.data[a].tolist() for a in graph.edge_attrs()},
+            **{a: to_numpy(graph.data[a]).tolist() for a in graph.edge_attrs()},
         }
     )
 
@@ -524,6 +527,7 @@ def read_csv_temporal_graph(
     `TemporalGraph` object. The csv file is expected to have a header with columns
     `v`, `w`, and `t` containing source nodes, target nodes, and time stamps of edges,
     respectively. Additional columns in the csv file will be interpreted as edge attributes.
+    Time stamps given as text are converted to whole seconds since the first time stamp.
 
     Args:
         filename: The path to the csv file containing the temporal graph data.

@@ -94,7 +94,7 @@ def test_parse_timestamp_datetime64():
 def test_parse_timestamp_rescale():
     df = pd.DataFrame({"t": ["2023-01-01 12:00:00", "2023-01-01 13:00:00"]})
     _parse_timestamp(df, time_rescale=60)  # convert to minutes
-    # Should be seconds since epoch
+    # one hour apart
     assert np.all(df["t"].diff().dropna() == 60)
 
 
@@ -370,6 +370,17 @@ def test_graph_to_df_with_multiple_edge_attrs(simple_graph):
     assert "edge_weight" in df.columns
     assert "edge_label" in df.columns
     assert list(df["edge_label"]) == [0, 1, 2]
+
+
+def test_to_df_with_multi_column_edge_attr(simple_graph, simple_temporal_graph):
+    # attributes with several values per edge become lists, and plain lists are accepted as attributes
+    for g, to_df in ((simple_graph, graph_to_df), (simple_temporal_graph, temporal_graph_to_df)):
+        values = [[i, i + 1] for i in range(g.m)]
+        g.data["edge_vec"] = torch.tensor(values)
+        g.data["edge_list"] = list(range(g.m))
+        df = to_df(g)
+        assert df["edge_vec"].tolist() == values
+        assert df["edge_list"].tolist() == list(range(g.m))
 
 
 def test_temporal_graph_to_df_basic(simple_temporal_graph):

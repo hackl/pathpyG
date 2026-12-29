@@ -14,6 +14,7 @@ from pathpyG.io.pandas import (
     temporal_graph_to_df,
     write_csv,
 )
+from pathpyG.io.sql import read_sql, write_sql
 
 __all__ = [
     "example_data",
@@ -30,4 +31,6 @@ __all__ = [
     "read_csv_temporal_graph",
     "temporal_graph_to_df",
     "write_csv",
+    "read_sql",
+    "write_sql",
 ]

@@ -84,6 +84,7 @@ def write_sql(g: Graph, db_path: str | Path, edge_table: str = "edges", node_tab
     to specified tables in the database. By default, it writes to "edges" and "nodes" tables,
     storing edges and edge attributes, as well as nodes and node attributes, respectively.
     For a [temporal graph][pathpyG.TemporalGraph], the time attribute is also included in the edges table.
+    SQLite stores one value per cell, so attributes with several values per node or edge cannot be written.
 
     Args:
         g: The [graph][pathpyG.Graph] to write to the database.
