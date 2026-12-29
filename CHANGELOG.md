@@ -9,6 +9,18 @@ and may break existing code. 1.0.0 is reserved for the final release.
 
 ## [Unreleased]
 
+### Added
+
+- Reference tests in `tests/reference/` compare pathpyG with results that do not come from pathpyG:
+  networkx, brute-force counts and closed formulas on a set of small graphs, and recorded results of
+  the higher-order models and of `DBGNN` for the data in `docs/data`. An error that pathpyG has today
+  is listed there as a known failure, together with the version that fixes it.
+- A CI job reports every change of the public interface since the last version tag.
+
+### Changed
+
+- The README says that this repository is an independent fork and how to install one of its versions.
+
 ## [0.3.1] - 2026-12-29
 
 Faster creation of graphs and higher-order models. A model of order 4 for 82,614 e-mails takes 0.1 s
