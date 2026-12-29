@@ -93,6 +93,6 @@ developers. The list compares with version 0.2.0 on upstream's `main` branch.
 - `TemporalGraph` sorted numeric node names differently from `Graph`.
 - Events with the same time stamp keep their order when a temporal graph is sorted by time.
 
-[Unreleased]: https://github.com/hackl/pathpyG/compare/v0.3.0...HEAD
-[0.3.1]: https://github.com/hackl/pathpyG/pull/1
+[Unreleased]: https://github.com/hackl/pathpyG/compare/v0.3.1...HEAD
+[0.3.1]: https://github.com/hackl/pathpyG/compare/v0.3.0...v0.3.1
 [0.3.0]: https://github.com/hackl/pathpyG/compare/02c0dc6a...v0.3.0
