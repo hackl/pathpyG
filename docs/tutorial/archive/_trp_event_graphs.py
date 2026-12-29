@@ -257,14 +257,14 @@ def _(pp, t_ants):
 @app.cell(hide_code=True)
 def _(mo):
     mo.md(r"""
-    For the E-Mail communication network, we use time-respecting paths up to length four with a maximum time difference of one hour. Note that the timestamps in this data set are given in microseconds rather than seconds, so we scale $\delta$ accordingly.
+    For the E-Mail communication network, we use time-respecting paths up to length four with a maximum time difference of one hour. The timestamps in this data set are given as dates and times, which `pathpyG` converts to seconds since the first timestamp, so $\delta$ is given in seconds as well.
     """)
     return
 
 
 @app.cell
 def _(pp, t_email):
-    m_3 = pp.MultiOrderModel.from_temporal_graph(t_email, delta=3600 * 1000000, max_order=4)
+    m_3 = pp.MultiOrderModel.from_temporal_graph(t_email, delta=3600, max_order=4)
     print(m_3.layers[1])
     print(m_3.layers[2])
     print(m_3.layers[3])
