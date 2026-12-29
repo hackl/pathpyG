@@ -52,6 +52,11 @@ nav:
   - Code Reference: reference/ # The rest is done automatically by literate-nav
   - Contributing: 
     - contributing.md
+  - Release 0.3.3:
+    - Design Decisions: design_decisions.md
+    - Interface: interface.md
+    - Migration from 0.3.2: migration.md
+    - Design Principles: design_principles.md
   - About: about.md
 
 # Copyright
