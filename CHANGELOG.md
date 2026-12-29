@@ -3,9 +3,10 @@
 Notable changes to this fork of [pathpyG](https://github.com/pathpy/pathpyG). The format follows
 [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
 
-The fork has its own version numbers. A patch version (0.X.Y) is a small step with fixes and
-additions, and existing code keeps working. A new minor version (0.X.0) completes a series of steps
-and may break existing code. 1.0.0 is reserved for the final release.
+The fork has its own version numbers, and below 1.0.0 they count steps of the work. A version may
+break existing code; when it does, its entry starts with a section "Breaking changes" and points to
+the [migration guide](docs/migration.md). 0.3.2 is the last version that runs code written for 0.3.0.
+1.0.0 is reserved for the final release.
 
 ## [Unreleased]
 
@@ -16,6 +17,10 @@ and may break existing code. 1.0.0 is reserved for the final release.
   the higher-order models and of `DBGNN` for the data in `docs/data`. An error that pathpyG has today
   is listed there as a known failure, together with the version that fixes it.
 - A CI job reports every change of the public interface since the last version tag.
+- The specification of release 0.3.3: [design decisions](docs/design_decisions.md) with the team's
+  decisions, the fork's choices and the progress of the work; [the interface](docs/interface.md)
+  with every public name in 0.3.2 and in 0.3.3; the [migration guide](docs/migration.md); and the
+  [design principles](docs/design_principles.md). No code changes yet.
 
 ### Changed
 
