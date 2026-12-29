@@ -17,7 +17,7 @@ from pathpyG.core.graph import Graph
 from pathpyG.core.index_map import IndexMap
 from pathpyG.core.path_data import PathData
 from pathpyG.core.temporal_graph import TemporalGraph
-from pathpyG.utils import unique_rows
+from pathpyG.utils import to_numpy, unique_rows
 
 logger = logging.getLogger("root")
 
@@ -217,8 +217,8 @@ class HigherOrderGraph(Graph):
             # Order-1 node indices are first-order node indices, so the mapping carries over.
             return first_order_mapping
         if first_order_mapping.has_ids:
-            return IndexMap([tuple(first_order_mapping.to_ids(v.cpu())) for v in node_sequence])
-        return IndexMap([tuple(v.tolist()) for v in node_sequence])
+            return IndexMap([tuple(path) for path in first_order_mapping.to_ids(to_numpy(node_sequence))])
+        return IndexMap([tuple(path) for path in node_sequence.tolist()])
 
     @classmethod
     def aggregate(
