@@ -5,3 +5,4 @@ logging, conversion between data formats, and other common tasks needed in pathp
 """
 
 from .convert import to_numpy  # noqa: F401
+from .tensor import unique_rows  # noqa: F401

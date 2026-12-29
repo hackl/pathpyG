@@ -4,6 +4,8 @@ import torch
 from torch_geometric.data import Data
 from torch_geometric.utils import coalesce, cumsum, degree
 
+from pathpyG.utils import unique_rows
+
 
 def aggregate_node_attributes(
     edge_index: torch.Tensor, node_attribute: torch.Tensor, aggr: str = "src"
@@ -223,7 +225,7 @@ def aggregate_edge_index(
             num_nodes = max(num_nodes, min_num_nodes)
         unique_nodes = torch.arange(num_nodes, device=node_sequence.device).unsqueeze(1)
     else:
-        unique_nodes, instance_to_node = torch.unique(node_sequence, dim=0, return_inverse=True)
+        unique_nodes, instance_to_node, _ = unique_rows(node_sequence)
         num_nodes = unique_nodes.size(0)
 
     extra_attributes = list((edge_attrs or {}).items())

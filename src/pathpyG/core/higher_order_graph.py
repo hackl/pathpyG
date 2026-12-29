@@ -17,6 +17,7 @@ from pathpyG.core.graph import Graph
 from pathpyG.core.index_map import IndexMap
 from pathpyG.core.path_data import PathData
 from pathpyG.core.temporal_graph import TemporalGraph
+from pathpyG.utils import unique_rows
 
 logger = logging.getLogger("root")
 
@@ -662,7 +663,7 @@ class HigherOrderGraph(Graph):
         key = edge_index
         if data.node_sequence.size(1) == 0:
             key = torch.cat([edge_index, data.edge_first_order_node.unsqueeze(0)])
-        unique_key, inverse = torch.unique(key, dim=1, return_inverse=True)
+        unique_key, inverse, _ = unique_rows(key, dim=1)
         num_edges = unique_key.size(1)
 
         if "edge_weight" not in data:

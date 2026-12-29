@@ -22,6 +22,7 @@ from torch_geometric.utils import degree
 
 from pathpyG.core.graph import Graph
 from pathpyG.core.index_map import IndexMap
+from pathpyG.utils import unique_rows
 
 logger = logging.getLogger("root")
 
@@ -324,7 +325,7 @@ def watts_strogatz(
 
     if not allow_duplicate_edges:
         # Remove duplicate edges
-        final_edges, counts = edges.unique(dim=1, return_counts=True)
+        final_edges, _, counts = unique_rows(edges, dim=1)
         if final_edges.shape[0] < edges.shape[1]:
             for i, edge in enumerate(final_edges[:, counts > 1].T):
                 for _ in range(counts[counts > 1][i] - 1):

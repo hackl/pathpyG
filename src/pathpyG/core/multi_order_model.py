@@ -22,6 +22,7 @@ from pathpyG.core.higher_order_graph import HigherOrderGraph
 from pathpyG.core.index_map import IndexMap
 from pathpyG.core.path_data import PathData
 from pathpyG.core.temporal_graph import TemporalGraph
+from pathpyG.utils import unique_rows
 
 logger = logging.getLogger("root")
 
@@ -74,7 +75,7 @@ def _align_rows(source_rows: torch.Tensor, target_rows: torch.Tensor) -> torch.T
         return torch.full((source_rows.size(0),), -1, dtype=torch.long, device=device)
 
     combined = torch.cat([target_rows, source_rows], dim=0)
-    _, inverse = torch.unique(combined, dim=0, return_inverse=True)
+    _, inverse, _ = unique_rows(combined)
     target_key, source_key = inverse[:num_target], inverse[num_target:]
     lookup = torch.full((int(inverse.max().item()) + 1,), -1, dtype=torch.long, device=device)
     lookup[target_key] = torch.arange(num_target, device=device)
@@ -717,7 +718,7 @@ class MultiOrderModel:
             empty = torch.empty((2, 0), dtype=torch.long, device=layer_zero.data.edge_index.device)
             return empty, layer_zero.n_first_order
         layer_one = self._require_layer(1)
-        observed_edges = torch.unique(_as_tensor(layer_one.data.edge_index), dim=1)
+        observed_edges, _, _ = unique_rows(layer_one.data.edge_index, dim=1)
         if constraint_graph is None:
             return _sorted_by_source(observed_edges), layer_one.n_first_order
 
@@ -725,7 +726,7 @@ class MultiOrderModel:
         translation = _index_translation(
             constraint_graph.mapping, layer_one.first_order_mapping, constraint_graph.n, device
         )
-        edge_index = torch.unique(translation[_as_tensor(constraint_graph.data.edge_index).to(device)], dim=1)
+        edge_index, _, _ = unique_rows(translation[_as_tensor(constraint_graph.data.edge_index).to(device)], dim=1)
         num_first_order_nodes = layer_one.n_first_order
         if translation.numel() > 0:
             num_first_order_nodes = max(num_first_order_nodes, int(translation.max().item()) + 1)

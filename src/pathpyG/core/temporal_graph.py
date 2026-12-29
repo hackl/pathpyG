@@ -12,7 +12,7 @@ from torch_geometric.data import Data
 from pathpyG import Graph
 from pathpyG.core.graph import infer_mapping
 from pathpyG.core.index_map import IndexMap
-from pathpyG.utils import to_numpy
+from pathpyG.utils import to_numpy, unique_rows
 
 
 class TemporalGraph(Graph):
@@ -364,7 +364,7 @@ class TemporalGraph(Graph):
         """Return a one-line summary of the temporal graph."""
         return "Temporal Graph with {0} nodes, {1} unique edges and {2} events in [{3}, {4}]".format(
             self.data.num_nodes,
-            self.data.edge_index.unique(dim=1).size(dim=1),
+            unique_rows(self.data.edge_index, dim=1)[0].size(dim=1),
             self.data.edge_index.size(1),
             self.start_time,
             self.end_time,

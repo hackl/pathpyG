@@ -15,6 +15,9 @@ and may break existing code. 1.0.0 is reserved for the final release.
   timestamps. `EventGraph.build_edge_index` sorts the events once instead of comparing them with all
   others for every timestamp. This speeds up everything that uses time-respecting paths, such as
   `MultiOrderModel.from_temporal_graph`.
+- Merging identical higher-order nodes and edges is several times faster, which speeds up creating
+  higher-order graphs from any data. The new function `pathpyG.utils.unique_rows` replaces
+  `torch.unique` with the argument `dim`.
 
 ### Fixed
 
