@@ -99,8 +99,6 @@ def _known(measure: str, reason: str, names: str) -> dict[tuple[str, str], str]:
 
 
 _EMPTY = "0.3.3 block 2: IndexMap refuses an empty list of node IDs (IndexError)"
-_AS_DIRECTED = "0.3.2: the forwarding passes an undirected graph to networkx as a directed one"
-_REFUSED = "0.3.2: networkx refuses the undirected graph, because the forwarding passes it as a directed one"
 _MIXED_IDS = "0.3.3 block 1: adding graphs with integer and text IDs turns the integers into text (KeyError)"
 _ONE_SIDED = "0.3.3 block 3: features given for only one graph are ignored without a message"
 
@@ -108,10 +106,6 @@ _UNDIRECTED_WITH_EDGES = (
     "edge_u path3_u triangle_u star_u diamond_u complete4_u isolated_last_u isolated_first_u two_components_u "
     "self_loop_u parallel_u toy_u int_ids_u"
 )
-_UNDIRECTED_NOT_REGULAR = (
-    "path3_u star_u isolated_last_u isolated_first_u two_components_u self_loop_u parallel_u toy_u int_ids_u"
-)
-_ALL_UNDIRECTED_NOT_EMPTY = "one_node_u two_isolated_u " + _UNDIRECTED_WITH_EDGES
 _DIRECTED_WITH_EDGES = (
     "edge_d path3_d triangle_d star_d diamond_d complete4_d isolated_last_d isolated_first_d two_components_d "
     "self_loop_d parallel_d toy_d int_ids_d bidirectional_d two_sources_d cycle_tail_d"
@@ -128,11 +122,6 @@ KNOWN_FAILURES: KnownFailures = {
     **_known("degree", _EMPTY, "empty_d empty_u"),
     **_known("in_degree", _EMPTY, "empty_d empty_u"),
     **_known("out_degree", _EMPTY, "empty_d empty_u"),
-    **_known("degree", _AS_DIRECTED, _UNDIRECTED_WITH_EDGES),
-    **_known("laplacian", _AS_DIRECTED, "edge_u " + _UNDIRECTED_NOT_REGULAR),
-    **_known("global_reaching", _AS_DIRECTED, _UNDIRECTED_NOT_REGULAR),
-    **_known("betweenness_subset", _AS_DIRECTED, "path3_u diamond_u toy_u int_ids_u"),
-    **_known("subgraph", _REFUSED, _ALL_UNDIRECTED_NOT_EMPTY),
     **_known(
         "edge_betweenness",
         "0.3.3 block 3: the forwarding maps edges as if they were node indices (IndexError)",

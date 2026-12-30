@@ -27,6 +27,12 @@ Example:
     bw_s = pp.algorithms.betweenness_centrality(static_graph)
     bw_s = pp.algorithms.closeness_centrality(static_graph)
     ```
+
+Centralities that this module does not define, such as `degree_centrality` or `katz_centrality`, are computed
+by the `networkx` function of the same name. For these functions:
+
+- An undirected graph is passed on as an undirected graph. In `degree_centrality`, `networkx` counts an
+  undirected self-loop twice, while `Graph.degrees()` counts it once.
 """
 
 from collections import defaultdict, deque
@@ -345,6 +351,15 @@ def temporal_closeness_centrality(graph: TemporalGraph, delta: int) -> dict[str,
     return centralities
 
 
+# networkx has these for directed graphs only; for an undirected graph they get an edge in each direction
+_DIRECTED_ONLY = {
+    "in_degree_centrality",
+    "out_degree_centrality",
+    "group_in_degree_centrality",
+    "group_out_degree_centrality",
+}
+
+
 def __getattr__(name: str) -> Any:
     """Map to corresponding functions in centrality module of networkx.
 
@@ -353,6 +368,10 @@ def __getattr__(name: str) -> Any:
     corresponding function in the networkx module `centrality`. Please
     refer to the [networkx documentation](https://networkx.org/documentation/stable/reference/algorithms/centrality.html)
     for a reference of available functions.
+
+    An undirected graph is passed to networkx as an undirected graph, except for the in- and out-degree
+    centralities, which networkx only has for directed graphs. The result is that of networkx. In
+    `degree_centrality`, an undirected self-loop therefore counts twice, while `Graph.degrees()` counts it once.
 
     Args:
         name: the name of the function that shall be called
@@ -365,7 +384,9 @@ def __getattr__(name: str) -> Any:
             raise NotImplementedError(f"Missing implementation of {name} for temporal graphs")
         # if first argument is of type Graph, delegate to networkx function
         if isinstance(args[0], Graph):
-            g = to_networkx(args[0].data)
+            as_undirected = args[0].is_undirected() and name not in _DIRECTED_ONLY
+            # "upper" adds only one of the two stored directions of each edge, and self-loops once
+            g = to_networkx(args[0].data, to_undirected="upper" if as_undirected else False)
             r = getattr(centrality, name)(g, *args[1:], **kwargs)
             if name.index("centrality") > 0 and isinstance(r, dict):
                 return map_to_nodes(args[0], r)

@@ -1,5 +1,7 @@
 from __future__ import annotations
 
+import pytest
+
 from pathpyG.algorithms import centrality
 from pathpyG.algorithms.centrality import (
     path_node_traversals,
@@ -7,6 +9,7 @@ from pathpyG.algorithms.centrality import (
     temporal_betweenness_centrality,
     temporal_closeness_centrality,
 )
+from pathpyG.core.graph import Graph
 
 
 def test_closeness_centrality(simple_graph):
@@ -17,6 +20,13 @@ def test_closeness_centrality(simple_graph):
 def test_betweenness_centrality(simple_graph):
     r = centrality.betweenness_centrality(simple_graph)
     assert r == {"a": 0.0, "b": 0.0, "c": 0.0}
+
+
+@pytest.mark.parametrize("name", ["group_in_degree_centrality", "group_out_degree_centrality"])
+def test_group_degree_centrality_of_undirected_graph(name):
+    # networkx refuses undirected graphs here, so it gets both directions of every edge
+    graph = Graph.from_edge_list([("a", "b"), ("b", "c"), ("c", "d")]).to_undirected()
+    assert getattr(centrality, name)(graph, [0, 1]) == 0.5
 
 
 def test_node_traversals(simple_walks):
