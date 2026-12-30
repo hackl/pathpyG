@@ -170,7 +170,8 @@ class EventGraph(Graph):
             dict: mapping from attribute names in the event graph to their values.
         """
         attrs: dict[str, Any] = {}
-        for key in temporal_graph.data.keys():
+        # `data.keys()` returns the names in another order in every run
+        for key, _ in temporal_graph.data:
             if key in EventGraph._RESERVED_ATTRS or key == "time":
                 continue
             if key.startswith("node_"):
@@ -341,7 +342,7 @@ class EventGraph(Graph):
             node_sequence=self.data.node_sequence.clone(),
             node_time=self.data.node_time.clone(),
         )
-        for key in self.data.keys():
+        for key, _ in self.data:
             if key in self._RESERVED_ATTRS:
                 continue
             if key.startswith("edge_"):

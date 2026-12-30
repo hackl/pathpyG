@@ -489,10 +489,11 @@ class Graph:
         of a [`HigherOrderGraph`][pathpyG.HigherOrderGraph]).
 
         Returns:
-            list: list of node attributes
+            list: list of node attributes, in the order in which they were added
         """
         attrs = []
-        for k in self.data.keys():
+        # `data.keys()` returns the names in another order in every run
+        for k, _ in self.data:
             if k not in self._internal_node_attrs and k.startswith("node_"):
                 attrs.append(k)
         return attrs
@@ -504,10 +505,11 @@ class Graph:
         ignoring the special `edge_index` attribute.
 
         Returns:
-            list: list of edge attributes
+            list: list of edge attributes, in the order in which they were added
         """
         attrs = []
-        for k in self.data.keys():
+        # `data.keys()` returns the names in another order in every run
+        for k, _ in self.data:
             if k != "edge_index" and k.startswith("edge_"):
                 attrs.append(k)
         return attrs

@@ -1060,3 +1060,26 @@ def test_whole_numbers_in_text_are_read_exactly(values, expected):
     # protects what was right before
     df = pd.DataFrame({"v": ["a", "b", "c"], "w": ["b", "c", "a"], "x": pd.Series(values, dtype=object)})
     assert df_to_graph(df).data.edge_x.tolist() == expected
+
+
+def test_columns_are_exported_in_the_order_of_the_attributes(tmp_path):
+    names = [f"edge_{name}" for name in ("size", "x", "cost", "b", "weight", "a", "label", "kind")]
+    df = pd.DataFrame({"v": ["a", "b"], "w": ["b", "c"], **{name: [i, i + 10] for i, name in enumerate(names)}})
+    static, temporal = df_to_graph(df), df_to_temporal_graph(df.assign(t=[1, 2]))
+    for g in (static, static.to_undirected()):
+        assert graph_to_df(g).columns.tolist() == ["v", "w", *names]
+    for g in (temporal, temporal.to_undirected(), temporal.get_window(1, 2), temporal.get_batch(0, 1)):
+        assert temporal_graph_to_df(g).columns.tolist() == ["v", "w", "t", *names]
+    # events are nodes of the event graph, and its own `edge_delta` precedes the attributes that are added later
+    events = EventGraph.from_temporal_graph(temporal, delta=1)
+    assert events.node_attrs() == ["node_time", *(name.replace("edge_", "node_") for name in names)]
+    for name in names:
+        events.data[name] = torch.tensor([1])
+    assert events.edge_attrs() == events.reduce_delta(0).edge_attrs() == ["edge_delta", *names]
+    # node attributes follow the order of the table as well
+    names = [name.removeprefix("edge_") for name in names]
+    add_node_attributes(pd.DataFrame({"v": ["a", "b", "c"], **{name: [1, 2, 3] for name in names}}), static)
+    assert static.node_attrs() == [f"node_{name}" for name in names]
+    # without a header, the order is the only way to tell the columns apart
+    write_csv(static, path_or_buf=tmp_path / "graph.csv", header=False)
+    assert (tmp_path / "graph.csv").read_text().splitlines() == ["a,b,0,1,2,3,4,5,6,7", "b,c,10,11,12,13,14,15,16,17"]
