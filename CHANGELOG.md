@@ -69,6 +69,54 @@ and may break existing code. 1.0.0 is reserved for the final release.
       be used: one with the prefix `edge_` that does not have a single value for each stored edge, or
       one without `edge` in its name if the graph has as many nodes as stored edges, because its values
       may be in another order than the edges. Before, the attribute was ignored.
+    - An edge table with a column `index` or `edge_index`, the name under which a graph stores its
+      edges, raises a `ValueError` that names the column. For the edges a→b, b→c, c→a,
+      `add_edge_attributes(table.reset_index(), g)` replaced the edges, and `g.edges` was
+      `[('a',), ('b',), ('c',)]`. The readers refused almost every such table before too, but the
+      message did not name the column. SQLite tables that pandas wrote without `index=False` usually
+      have this column.
+    - The same holds for the names with which higher-order graphs and event graphs store what their
+      nodes stand for: `sequence` in the node table of both and `time` in the node table of an event
+      graph, each also with its prefix. Other graphs accept these names as before.
+    - A column `delta` or `edge_delta` in the edge table of an event graph raises a `ValueError` if it
+      would change a waiting time. A column `delta = 50` made `edge_delta_map()` return 50 for every
+      edge. A column that repeats the stored values is accepted and the stored values are kept, so the
+      table that `graph_to_df` returns for an event graph can be given back with more columns as before,
+      also after it was written to a CSV file and read again. A column `first_order_node` or
+      `edge_first_order_node` for a graph of order 0 is checked in the same way; its rows must have the
+      order of the edges.
+    - A table with two columns that would get the same name in the graph, such as `weight` and
+      `edge_weight` or `size` and `node_size`, raises a `ValueError` that names both. The values of the
+      first column were lost.
+    - `add_edge_attributes` raises a `ValueError` for a temporal graph in which a pair of nodes has
+      several events, unless `time_attr` names the column with the timestamps. Events got the values of
+      other events: for the events (a, b, 1), (a, b, 5), (b, c, 7) the values 1, 2, 3 became 2, 2, 3.
+      Such a call now needs `time_attr` also if all events of a pair have the same value, where the
+      result was right for rows in the order of the graph.
+    - `add_edge_attributes` raises a `ValueError` if a table has the right number of rows but not one
+      row for each edge, and names the nodes of such an edge. A table that named one edge twice and
+      another one not at all was accepted: for the edges a→b, b→c, c→a and the rows a→b 1, a→b 2, b→c 3,
+      the edges got the values 1, 1, 2.
+    - `add_node_attributes` raises a `ValueError` for a table with the column `index` if only some nodes
+      of the graph have an ID and these IDs are not 0, 1, 2, ... in this order. The values could be
+      shifted: with the edges 1→2 and 2→3 and `num_nodes=4`, node 1 got the value of row 0.
+    - A number with decimals in a column that is read as whole numbers, because its first value is a
+      text such as `"1"`, raises a `ValueError` that names the column and the value. The values
+      `"1", 2.7, 3` became 1, 2, 3. SQLite columns without a declared type can hold such values.
+    - The readers of temporal graphs (`df_to_temporal_graph`, `read_csv_temporal_graph`, `read_sql` and
+      `read_netzschleuder_graph`) raise a `ValueError` for a table in which a row has no timestamp. The
+      message names the column and shows how to remove such rows. An event without a time got the time
+      `nan`: with `delta=5`, the events (a, b, 1), (b, c, missing), (c, d, 3) gave the path a→b→c. For
+      text and dates, the readers raised an error before too, but it did not name the cause.
+    - `time_rescale=0` raises a `ValueError`. The timestamps became infinite, and a timestamp 0, such as
+      the first one of a table with dates, became `nan`. Infinity and `nan` as `time_rescale` raise a
+      `ValueError` too; they turned every timestamp into 0, -1 or `nan`.
+    - `read_netzschleuder_graph` raises a `ValueError` if the edges have no attribute with the name in
+      `time_attr`, and lists their attributes. If the record had an attribute `t`, its values were used
+      after a typing error in `time_attr`.
+    - `read_netzschleuder_graph` raises a `ValueError` for a record with an edge to a node that the
+      record does not have. For two nodes and the single edge 0→5, it returned a graph in which node 5
+      had the name of node 1.
 - Three situations that gave no message now give a `UserWarning`:
     - `Graph(data)` sorts the edges, and the data has an attribute with one value for each stored edge
       and neither the prefix `edge_` nor `node_`. The warning names the attribute and says whether it
@@ -91,6 +139,30 @@ and may break existing code. 1.0.0 is reserved for the final release.
 - With the same random seed, `watts_strogatz(..., undirected=False)` can return another graph than
   before if `allow_duplicate_edges` or `allow_self_loops` is `False`. The other random graph models draw
   the same edges as before; with `multi_edges=True` or `multiedge=True` the repeated edges are now kept.
+- The readers of temporal graphs give a `UserWarning` in three situations that gave no message. Except
+  for the corrections under Fixed, the timestamps are the same as before:
+    - `time_rescale` leaves a remainder that is cut off. The times 5, 10, 15 with `time_rescale=10`
+      still become 0, 1, 1. The warning says how many timestamps are concerned, because events can
+      become equal, and equal events are dropped unless `multiedges=True`.
+    - A date loses a fraction of a second. Dates still become whole seconds since the first one, so
+      events at 00:00:00.100, .500, .900 and 00:00:01.100 have the times 0, 0, 0, 1.
+    - `timestamp_format` is another format than the default and the column holds numbers. The format is
+      used only for text, so the days 20240131 and 20240201 in a CSV file stay these numbers with
+      `timestamp_format="%Y%m%d"` and are 70 units apart. As text, they are 86,400 seconds apart.
+- `read_netzschleuder_graph` with `time_attr` returns an undirected `TemporalGraph` if the record is
+  undirected, as it does without `time_attr`. Each contact is stored in both directions, and `g.m`
+  counts it once. Before, each contact was one directed event: the contacts 0–1 at time 20 and 1–2 at
+  time 40 gave no event from 2 to 1. Code that adds the opposite events itself no longer needs to do so.
+  A contact that the file names as 0, 1 and as 1, 0 at the same time counts once and has the attributes
+  of the first row, unless `multiedges=True`.
+- `df_to_graph` and `df_to_temporal_graph` leave the data frame of the caller unchanged (see Fixed). A
+  table without a header therefore keeps its column names 0, 1, 2, and `df["v"]` after the call raises a
+  `KeyError`.
+- If `add_edge_attributes` or `add_node_attributes` refuses one column of a table, it stores none of
+  them. The columns before it were stored.
+- Timestamps given as whole numbers stay whole numbers with `time_rescale=1.0`, as with
+  `time_rescale=1`. They became decimal numbers with the same values, and values above 2**53 were
+  rounded. Dates and text still become decimal numbers with `time_rescale=1.0`.
 - Creating graphs, event graphs and models takes as long as before. Some calls take longer, because they
   now check or sort what they took for granted. For 200,000 events or edges on an Apple M-series CPU:
   `to_undirected()` 67 ms instead of 4 ms; on an undirected temporal graph, `shuffle_time()` 33 ms
@@ -109,6 +181,14 @@ and may break existing code. 1.0.0 is reserved for the final release.
   1.1 for an undirected ring of 4,000 nodes. `katz_index` takes as long as before if `beta` times the
   largest degree is below 1; otherwise it computes this eigenvalue too, which adds about 0.2 seconds for
   an undirected graph of this size.
+- `add_edge_attributes` is faster for large static graphs: for a table with 200,000 rows and integer
+  node IDs it takes about two thirds of the time, and with the rows in random order a little more than
+  half. With `time_attr` it takes about as long as before, and for a few rows about 0.2 ms instead of
+  0.05. Reading a table of this size with a column of dates takes about twice as long, about 75 ms
+  instead of 36 on an Apple M-series CPU, and with a decimal `time_rescale` about 10 percent longer. If
+  timestamps with decimals give quotients above 2**45 (about 3.5e13), it takes about 60 percent longer.
+  `read_netzschleuder_graph` with `time_attr` takes about twice as long for an undirected record,
+  because it stores twice as many events. Other tables of this size are not read more slowly.
 - The README says that this repository is an independent fork and how to install one of its versions.
 
 ### Fixed
@@ -177,8 +257,7 @@ Graphs:
   value. It was replaced by its only value, so that the colour `red` of the only edge of a CSV file was
   read as `r`. This concerned `Graph(data)`, `read_csv_graph` and `df_to_graph`. A table with a single
   edge and a text column can be read as an undirected graph, and `to_undirected()` works for such a
-  graph; both raised a `TypeError`. If the only edge is a self-loop, `to_undirected()` still replaces
-  the attribute by its value.
+  graph; both raised a `TypeError`.
 - `Graph.from_edge_list([])` keeps the nodes of the given `mapping` and the value of `is_undirected`.
   The graph had no nodes and was directed.
 - `Graph.laplacian()` has one row and one column for every node. The last nodes were missing if they had
@@ -300,6 +379,71 @@ Node similarities:
   undirected graph of four nodes and `beta=0.3333`, the Katz index of two nodes was 2499.40 and is now
   2499.81, the exact value.
 
+Tables and attributes:
+
+- `add_node_attributes` and `add_edge_attributes` store every value at the node, edge or event that its
+  row names. This holds for every order of the rows, and in `read_sql` for the node table. Unless the
+  rows had the order of the graph, the values could land on the wrong nodes and edges: the rows (b, 20),
+  (c, 30), (a, 10), (d, 40) gave a the value 30, b 10, c 20 and d 40, and 14 of the 24 orders of four
+  rows were wrong. Attributes should be added again if the rows of the table were not in the order of
+  `g.nodes` or `g.edges`. A graph sorts its edges, so this can also concern a table in the order of the
+  edge list from which the graph was made.
+- In `add_edge_attributes`, parallel edges and equal events get their own values: the first row of a
+  pair of nodes belongs to its first stored edge, the second row to the second one. Several of them
+  could get the same value: for the edges a→b, a→b, b→c the values 1, 2, 3 became 2, 2, 3.
+- `add_edge_attributes` accepts tables for undirected graphs, static and temporal: either one row per
+  edge, whose values count for both directions, or one row for each stored edge, as `graph_to_df` writes
+  them. The first form raised an `IndexError` or stored too few values, and the second one was refused.
+  For the result of `TemporalGraph.to_undirected()`, the first form was refused, and the second one gave
+  wrong values for most orders of the rows.
+- `add_edge_attributes` with `time_attr` compares with the current timestamps of a graph, also after a
+  new tensor was assigned to `g.data.time`. It could compare with the old ones.
+- `df_to_graph` and `df_to_temporal_graph` no longer change the data frame that they read. With the
+  times 50 and 100, a call with `time_rescale=10` wrote 5 and 10 into the table, and the same call again
+  gave the times 0 and 1.
+- `graph_to_df`, `temporal_graph_to_df`, `write_csv` and `write_sql` write the attributes in the order
+  in which the graph stores them, and `Graph.edge_attrs()` and `Graph.node_attrs()` return them in this
+  order. The order changed from run to run, so that the columns of a file without a header could not be
+  told apart.
+- `Graph.to_undirected()` and `EventGraph.reduce_delta` accept edge attributes that are lists or tuples;
+  they raised a `TypeError`. `reduce_delta` also works for an event graph with one edge and an attribute
+  that is a list, a tuple or a numpy array. It raised an `IndexError`, or stored the value itself if the
+  edge was removed.
+- If `read_sql` or `read_netzschleuder_graph` renames a column to `v`, `w` or `t` and the table has
+  another column with this name, the error names both columns. Before, it did not name the cause.
+
+Timestamps:
+
+- Without `time_rescale`, the readers of temporal graphs keep the decimals of timestamps that are
+  numbers. Every such time was rounded down: the events a→b at the times 0.1, 0.5 and 0.9 became one
+  event at the time 0. An infinite timestamp stays infinite; it became `nan`. Results for tables with
+  decimal timestamps should be computed again.
+- `time_rescale` divides whole timestamps exactly by the number that it stands for: the decimal number
+  as it is written, with up to 15 digits, or a simple fraction such as 2 / 3. The times 1, 2, 3 with
+  `time_rescale=0.1` became 9, 19, 29 and are now 10, 20, 30, and the time 10 with
+  `time_rescale=1 / 0.7` became 6 and is now 7. The time 1699999999999999999 with `time_rescale=1e9` was
+  rounded up to 1700000000 and is now 1699999999. The quotients are still rounded down. For timestamps
+  with decimals, a quotient that is whole up to rounding errors counts as whole: 0.3 with
+  `time_rescale=0.1` gave 2 and now gives 3. This covers the rounding of numbers as they are written.
+  Times from a calculation, such as 100.1 - 100, can be further from a multiple and are then rounded
+  down as before, with the warning. For a column of integers and an integer `time_rescale`, the results
+  are the same as before. The docstring of `df_to_temporal_graph` describes the precision; see also
+  Known problems.
+- A date with a fraction of a second is never rounded up to the next second. The time
+  `2024-04-30 23:59:59.999999999`, counted from 2024-01-01, became 10454400 seconds and is now 10454399.
+
+netzschleuder:
+
+- In a graph from `read_netzschleuder_graph`, the ID of every node is its position in the record, so
+  that names and other attributes belong to the right node and `g.nodes` works. A node without edges
+  shifted them: for the nodes zero, one, two, three and the edges 1→2 and 2→3, node 1 had the name zero,
+  and `g.nodes` raised an `IndexError`. Records in which a node before the last ones has no edge should
+  be read again.
+- `list_netzschleuder_records` joins several parameters with `&` and encodes their values. With
+  `tags="Temporal", full="true"` it sent one parameter `tags` with the value `Temporal?full=true`. A
+  list gives one parameter for each item: `tags=["x", "y"]` sent the text of the list and now sends
+  `tags=x&tags=y`. Give the values as plain text: a value that is already encoded is encoded twice.
+
 ### Known problems
 
 - A `RollingTimeWindow` can be iterated once: a second loop over the same object is empty. Version 0.3.3
@@ -314,8 +458,8 @@ Node similarities:
   `Graph(temporal_graph.data)`. Windows and batches contain only attributes with the prefix `edge_` or
   `node_`.
 - With parallel edges, `graph["edge_x", v, w]` reads and sets only the value of the last one.
-  `Graph.to_undirected()` keeps the value of the first of several edges that it merges, drops attributes
-  without a prefix, and raises a `TypeError` for an edge attribute that is a list.
+  `Graph.to_undirected()` keeps the value of the first of several edges that it merges, and drops
+  attributes without a prefix.
 - `laplacian`, `sparse_adj_matrix`, `connected_components` and `largest_connected_component` still raise
   an `AttributeError` if the edge index of the graph was replaced by a plain tensor.
 - The normalized Laplacian ignores self-loops and has 1 on the diagonal of a node without outgoing
@@ -344,6 +488,40 @@ Node similarities:
   ends, also if directed. In an undirected graph a node can end up with fewer than `s` edges, whatever
   the options. `generate_degree_sequence` never ends for a distribution without negative degrees that
   allows no possible sequence, such as `{1: 1.0}` for three nodes.
+- A `time_rescale` with more than 15 digits that is no simple fraction, such as the result of
+  `1 / 1234.567891`, is used as it is stored. A multiple of the number that was meant can therefore
+  become one too low, as in release 0.3.1, now with a warning: the time 1000000 gives 1234567890, not
+  1234567891.
+- With a decimal `time_rescale` the timestamps are decimal numbers, which cannot hold every whole number
+  above 2**53. The times 1700000000000000000 and 1700000000000000100 with `time_rescale=0.5` become
+  equal without a message.
+- For timestamps with decimals, `time_rescale` takes a quotient that is whole up to floating-point error
+  for whole. A time that is only a few floating-point steps below a multiple is therefore rounded up to
+  it. This concerns timestamps that use the full precision of a decimal number, such as
+  3805373432584348.5: with `time_rescale=4950.0` it gives 768762309613, and the later time
+  3805373432584349 gives 768762309612 with the warning.
+- `read_sql` drops parallel edges and equal events without a message and has no option to keep them. If
+  the edge table has no column with the name in `time_name`, for example after a typing error, it
+  returns a static graph without a message.
+- An undirected graph that is read from a table keeps one edge for each pair of nodes, also with
+  `multiedges=True`. If the rows a, b and b, a have different values, only one of them is kept for both
+  directions. This concerns `df_to_graph` and `read_csv_graph` with `is_undirected=True`, and
+  `read_netzschleuder_graph` without `time_attr`.
+- `df_to_graph(multiedges=True)` does not always keep the order of parallel edges, so that attributes
+  from this table and from a later `add_edge_attributes` can belong to different rows. Put all
+  attributes into the first table, or add columns to the table that `graph_to_df` returns.
+- The CSV readers turn node IDs into numbers if all IDs in a column look like numbers, so the nodes `01`
+  and `1` become one. To keep them apart, read the file with
+  `pandas.read_csv(..., dtype={"v": str, "w": str})` and give the table to `df_to_graph` or
+  `df_to_temporal_graph`.
+- `write_csv` does not store whether a graph is undirected. `read_csv_temporal_graph` reads the file of
+  an undirected temporal graph as a directed one with an event for each direction. For a static graph,
+  use `read_csv_graph(..., is_undirected=True)`.
+- A table without rows cannot be read, as before: `df_to_graph` raises an `IndexError` for an empty CSV
+  file, `add_edge_attributes` for the table of an event graph without edges that comes from a CSV file,
+  and `read_netzschleuder_graph` for a record without edges.
+- Lists of decimal numbers in the text cells of a CSV file or a database, such as `"[0.1, 0.2]"`, are
+  stored with 32 bits, about seven digits.
 
 ## [0.3.1] - 2026-12-29
 
