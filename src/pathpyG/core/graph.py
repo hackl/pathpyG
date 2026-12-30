@@ -452,10 +452,7 @@ class Graph(BaseGraph):
         Returns:
             list: list object yielding all edges using IDs or indices (if no mapping is used)
         """
-        edge_list = self.mapping.to_ids(self.data.edge_index.t()).tolist()
-        if self.mapping.has_tuple_ids:
-            return [tuple(map(tuple, x)) for x in edge_list]
-        return list(map(tuple, edge_list))
+        return self._node_pairs()
 
     def get_successors(self, row_idx: int) -> torch.Tensor:
         """Return a tensor containing the indices of all successor nodes for a given node identified by an index.

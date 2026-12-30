@@ -237,7 +237,8 @@ def temporal_betweenness_centrality(graph: TemporalGraph, delta: int = 1) -> dic
     # generate temporal event DAG
     edge_index = EventGraph.build_edge_index(graph, delta)
 
-    # an undirected graph stores one event for each direction of a contact, so this is not `graph.m`
+    # An undirected graph stores one event for each direction of a contact. A static graph with timestamps is
+    # counted in the same way, and it has no `num_events`.
     num_events = graph.data.edge_index.size(1)
 
     # Add indices of first-order nodes as src of paths in augmented

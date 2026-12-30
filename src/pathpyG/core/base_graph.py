@@ -234,6 +234,13 @@ class BaseGraph(ABC):
         else:
             raise KeyError("node and edge specific attributes should be prefixed with 'node_' or 'edge_'")
 
+    def _node_pairs(self) -> list:
+        """Return source and target of every stored edge or event, in the order in which they are stored."""
+        edge_list = self.mapping.to_ids(self.data.edge_index.t()).tolist()
+        if self.mapping.has_tuple_ids:
+            return [tuple(map(tuple, x)) for x in edge_list]
+        return list(map(tuple, edge_list))
+
     @property
     def n(self) -> int:
         """Return number of nodes.

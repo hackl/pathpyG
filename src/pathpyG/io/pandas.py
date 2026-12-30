@@ -590,9 +590,12 @@ def add_edge_attributes(df: pd.DataFrame, g: Graph, time_attr: str | None = None
     # check if the number of edges in the data frame is consistent with the graph
     # for a directed graph, the comparison of rows and edges also finds an edge whose number of rows is wrong
     num_stored = g.data.edge_index.size(1)
-    if g.is_undirected() and len(df) not in (g.m, num_stored):
+    source, target = _as_tensor(g.data.edge_index)
+    # an undirected edge or contact is stored in both directions, but a self-loop only once
+    num_undirected = (num_stored + int((source == target).sum())) // 2
+    if g.is_undirected() and len(df) not in (num_undirected, num_stored):
         raise ValueError(
-            f"DataFrame contains {len(df)} edges, but the graph has {g.m} edges, which are stored as {num_stored} "
+            f"DataFrame contains {len(df)} edges, but the graph has {num_undirected} edges, which are stored as {num_stored} "
             "directed edges. Please ensure the DataFrame matches the number of edges in the graph."
         )
 

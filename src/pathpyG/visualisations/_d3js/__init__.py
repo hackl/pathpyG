@@ -36,7 +36,7 @@ tedges = [
     ("a", "c", 3), ("b", "d", 3)
 ]
 tg = pp.TemporalGraph.from_edge_list(tedges)
-tg.data["edge_color"] = torch.arange(tg.m)  # Assign a unique color index to each edge
+tg.data["edge_color"] = torch.arange(tg.num_events)  # Assign a unique color index to each event
 
 pp.plot(
     tg,

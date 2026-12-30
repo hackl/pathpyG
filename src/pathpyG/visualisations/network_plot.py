@@ -170,8 +170,10 @@ class NetworkPlot(PathPyPlot):
         !!! warning "No support for networks with multiedges"
             For efficiency, duplicate edges are removed.
         """
-        # initialize values
-        edges: pd.DataFrame = pd.DataFrame(index=pd.MultiIndex.from_tuples(self.network.edges, names=["source", "target"]))
+        # initialize values; the plot of a temporal graph without its times has an edge for every event
+        edges: pd.DataFrame = pd.DataFrame(
+            index=pd.MultiIndex.from_tuples(self.network._node_pairs(), names=["source", "target"])
+        )
         # if higher-order network, convert node tuples to string representation
         if self.network.mapping.has_tuple_ids:
             edges.index = edges.index.map(lambda x: (self.config["separator"].join(map(str, x[0])), self.config["separator"].join(map(str, x[1]))))

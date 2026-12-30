@@ -122,7 +122,7 @@ def temporal_clusters(
     Examples:
         >>> from pathpyG.algorithms.temporal_generative_models import temporal_clusters
         >>> graph = temporal_clusters(num_nodes=12, num_edges=60, num_clusters=3, num_walks=200, seed=0)
-        >>> print(graph.m, graph.data.node_cluster.tolist().count(0))
+        >>> print(graph.num_events, graph.data.node_cluster.tolist().count(0))
         400 4
     """
     if num_clusters < 1 or num_nodes % num_clusters != 0:
@@ -255,7 +255,7 @@ def higher_order_block_walks(
         >>> graph = higher_order_block_walks(
         ...     num_nodes=12, num_clusters=3, num_walks=100, order=2, seed=0
         ... )
-        >>> print(graph.m)
+        >>> print(graph.num_events)
         200
     """
     if num_clusters < 1 or num_nodes % num_clusters != 0:

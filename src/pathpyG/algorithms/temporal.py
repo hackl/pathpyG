@@ -52,7 +52,8 @@ def temporal_shortest_paths(
         # generate temporal event DAG
         edge_index = EventGraph.build_edge_index(temporal_graph, delta)
 
-    # an undirected graph stores one event for each direction of a contact, so this is not `temporal_graph.m`
+    # An undirected graph stores one event for each direction of a contact. A static graph with timestamps is
+    # counted in the same way, and it has no `num_events`.
     num_events = temporal_graph.data.edge_index.size(1)
 
     # Add indices of first-order nodes as src and dst of paths in augmented
