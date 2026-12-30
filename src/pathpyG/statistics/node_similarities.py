@@ -217,6 +217,18 @@ def katz_index(graph: Graph, v: str | int, w: str | int, beta: float) -> float:
     return S[graph.mapping.to_idx(v), graph.mapping.to_idx(w)]
 
 
+def _cyclic_components(A: _sp.sparse.csr_matrix) -> list[_np.ndarray]:
+    """Return the node indices of every strongly connected component that contains a closed walk.
+
+    These are the components with more than one node and the single nodes with a self-loop.
+    """
+    n_components, labels = _sp.sparse.csgraph.connected_components(A, directed=True, connection="strong")
+    sizes = _np.bincount(labels, minlength=n_components)
+    components = _np.split(_np.argsort(labels, kind="stable"), _np.cumsum(sizes)[:-1])
+    self_loops = A.diagonal() != 0
+    return [nodes for nodes in components if len(nodes) > 1 or self_loops[nodes].any()]
+
+
 def LeichtHolmeNewman_index(graph: Graph, v: str | int, w: str | int, alpha: float) -> float:
     r"""Compute the Leicht-Holme-Newman index between two nodes.
     
@@ -228,6 +240,7 @@ def LeichtHolmeNewman_index(graph: Graph, v: str | int, w: str | int, alpha: flo
 
     where [$m$][pathpyG.core.graph.Graph.m] is the number of edges in the graph, $\lambda_1$ is the largest eigenvalue of the adjacency matrix $A$, $D$ is the diagonal degree matrix, and $I$ is the identity matrix.
     To obtain $S_{LHN}(v, w)$, the entry corresponding to nodes $v$ and $w$ is selected from the matrix $S_{LHN}$.
+    The index is not defined for a graph without a closed walk, such as a directed acyclic graph, because $\lambda_1$ is 0.
 
     ??? reference
         Proposed by Leicht, Holme, and Newman in "Vertex similarity in networks"[^1].
@@ -242,8 +255,16 @@ def LeichtHolmeNewman_index(graph: Graph, v: str | int, w: str | int, alpha: flo
 
     Returns:
         The Leicht-Holme-Newman index between nodes `v` and `w`.
+
+    Raises:
+        ValueError: If the graph has no closed walk.
     """
-    A = graph.sparse_adj_matrix()
+    A = graph.sparse_adj_matrix().tocsr()
+    if not _cyclic_components(A):
+        raise ValueError(
+            "The Leicht-Holme-Newman index is not defined for a graph without a closed walk (no cycle and no "
+            "self-loop), because the largest eigenvalue of its adjacency matrix is 0."
+        )
     ev = _sp.sparse.linalg.eigs(A, which="LM", k=2, return_eigenvectors=False)
     eigenvalues_sorted = _np.sort(_np.absolute(ev))
     m = graph.m

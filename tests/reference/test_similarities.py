@@ -77,17 +77,6 @@ KNOWN_FAILURES: KnownFailures = {
         "two_components_u self_loop_d self_loop_u parallel_u toy_d toy_u int_ids_u bidirectional_d cycle_tail_d",
         "0.3.2: a number or a crash for an alpha of 1 or more, where the series diverges",
     ),
-    **_known(
-        "leicht_holme_newman_acyclic",
-        "star_d diamond_d complete4_d two_components_d int_ids_d",
-        "0.3.2: random numbers instead of an error (divides by a spectral radius of 0)",
-    ),
-    **_known(
-        "leicht_holme_newman_acyclic",
-        "one_node_d one_node_u two_isolated_d two_isolated_u edge_d path3_d isolated_last_d isolated_first_d "
-        "parallel_d two_sources_d",
-        "0.3.2: crash without a clear error; the check that stops the random numbers of larger graphs removes it",
-    ),
 }
 
 #: Tolerance for the measures that pathpyG derives from its adjacency matrix in single precision.
