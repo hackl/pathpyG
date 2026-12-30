@@ -107,20 +107,15 @@ def weighted_static_graph(spec: TemporalSpec, start: float = -math.inf, end: flo
     return {"nodes": list(spec.nodes), "edges": dict(edges)}
 
 
-#: When a rolling analysis ends. NOT DECIDED: the documentation of pathpyG does not state it.
-#: "last start": as long as the window starts no later than the last event (pathpyG today).
-#: "covered": as soon as a window contains the last event.
-ROLLING_ENDS = ("last start", "covered")
-
-
-def rolling_windows(spec: TemporalSpec, size: float, step: float, end: str) -> list[list[float]]:
+def rolling_windows(spec: TemporalSpec, size: float, step: float) -> list[list[float]]:
     """Return the time windows [start, start + size) of a rolling analysis. By definition.
 
-    The first window starts at the first event, and the start moves by `step`. `end` is one of `ROLLING_ENDS`.
+    The first window starts at the first event, and the start moves by `step`. The last window starts no later than
+    the last event.
     """
     start, last = time_range(spec)
     windows = [[start, start + size]]
-    while start + step <= last and (end == "last start" or start + size <= last):
+    while start + step <= last:
         start += step
         windows.append([start, start + size])
     return windows

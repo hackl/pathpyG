@@ -152,8 +152,6 @@ RUNS: dict[str, list[Any]] = {
 
 ########################################################################################
 # Known errors of pathpyG
-#
-# Undecided conventions are not listed: where the oracle knows several readings, the test accepts each.
 ########################################################################################
 
 
@@ -225,18 +223,6 @@ def shuffled(spec: TemporalSpec, seed: int) -> TemporalSpec:
     The events of an undirected temporal graph contain both directions already.
     """
     return replace(spec, events=tuple(adapter.temporal_events(spec, seed)), directed=True)
-
-
-def assert_one_of(found: Any, readings: dict[str, Any]) -> None:
-    """Check a result that depends on an undecided convention: it must follow one reading throughout."""
-    for expected in readings.values():
-        try:
-            assert_same(found, expected)
-        except AssertionError:
-            continue
-        return
-    name, expected = next(iter(readings.items()))
-    assert_same(found, expected, where=f"no reading fits, compared with {name!r}")
 
 
 ########################################################################################
@@ -484,20 +470,12 @@ def test_undirected_stays_undirected(operation, spec):
 
 @run("rolling windows weighted")
 def test_rolling_windows_weighted(spec):
-    """Compare the windows and their static graphs. The end of the analysis is not decided, see the oracle."""
-    sizes = [(1, 1), (2, 1), (3, 2)]
-    found = {(size, step): adapter.rolling_window_graphs(spec, size, step) for size, step in sizes}
-    readings = {
-        end: {
-            (size, step): [
-                {"window": window, **oracle.weighted_static_graph(spec, *window)}
-                for window in oracle.rolling_windows(spec, size, step, end)
-            ]
-            for size, step in sizes
-        }
-        for end in oracle.ROLLING_ENDS
-    }
-    assert_one_of(found, readings)
+    for size, step in [(1, 1), (2, 1), (3, 2)]:
+        expected = [
+            {"window": window, **oracle.weighted_static_graph(spec, *window)}
+            for window in oracle.rolling_windows(spec, size, step)
+        ]
+        assert_same(adapter.rolling_window_graphs(spec, size, step), expected, where=f"size {size}, step {step}")
 
 
 @run("rolling windows twice")
