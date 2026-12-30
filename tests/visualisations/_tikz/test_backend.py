@@ -467,3 +467,128 @@ class TestTikzBackendLabels:
         target = tmp_path / "labels.pdf"
         static_backend(list(zip(names[:-1], names[1:]))).save(str(target))
         assert target.read_bytes().startswith(b"%PDF")
+
+
+@pytest.fixture
+def temporary_folders(tmp_path, monkeypatch):
+    """Start in an empty folder and let all temporary folders be created in another one."""
+    start = tmp_path / "start"
+    folders = tmp_path / "temporary"
+    start.mkdir()
+    folders.mkdir()
+    monkeypatch.chdir(start)
+    monkeypatch.setattr(tempfile, "tempdir", str(folders))
+    return folders
+
+
+@pytest.fixture
+def programs(monkeypatch):
+    """Replace the started programs: record their arguments and write their results."""
+    calls = []
+    failing = {}
+
+    def check_output(command, **kwargs):
+        calls.append((list(command), open("default.tex").read()))
+        if command[0] in failing:
+            raise failing[command[0]]
+        suffix = {"latexmk": "pdf" if "--pdf" in command else "dvi", "dvisvgm": "svg"}[command[0]]
+        with open(f"default.{suffix}", "w") as result:
+            result.write("<svg xmlns='http://www.w3.org/2000/svg'/>")
+
+    monkeypatch.setattr(subprocess, "check_output", check_output)
+    return calls, failing
+
+
+class TestTikzBackendRepeatedAndFailedRuns:
+    """A plot can be saved again, and a failure leaves nothing behind."""
+
+    @pytest.mark.parametrize("make_backend", [static_backend, unfolded_backend])
+    def test_to_tex_twice(self, make_backend):
+        """The stored data stay as they are, so a second call gives the same result."""
+        edges = [("a", "b"), ("b", "c")] if make_backend is static_backend else [("a", "b", 1), ("b", "c", 2)]
+        backend = make_backend(edges, node_color="red", edge_color="#00ff00")
+        before = {key: frame.copy() for key, frame in backend.data.items()}
+        first = backend.to_tex()
+        assert backend.to_tex() == first
+        for key, frame in before.items():
+            assert backend.data[key].equals(frame)
+
+    def test_save_after_to_tex_and_save_twice(self, temporary_folders, programs):
+        """to_tex, a tex file, a PDF file and an SVG file from the same plot."""
+        backend = static_backend([("a", "b")])
+        tex = backend.to_tex()
+        for filename in ("one.tex", "two.pdf", "three.svg", "four.pdf"):
+            backend.save(filename)
+            assert os.path.exists(filename)
+        assert open("one.tex").read() == tex
+        assert [source for _, source in programs[0]] == [tex] * 4
+        assert os.listdir(temporary_folders) == []
+
+    @pytest.mark.parametrize(("suffix", "program"), [("pdf", "latexmk"), ("svg", "latexmk"), ("svg", "dvisvgm")])
+    @pytest.mark.parametrize(
+        "error", [subprocess.CalledProcessError(1, "x", output=b"! error"), FileNotFoundError("x"), KeyboardInterrupt()]
+    )
+    def test_failed_program(self, temporary_folders, programs, suffix, error, program):
+        """The working directory is restored if a program fails or is missing."""
+        before = os.getcwd()
+        programs[1][program] = error
+        expected = AttributeError if isinstance(error, subprocess.CalledProcessError) else type(error)
+        with pytest.raises(expected):
+            static_backend([("a", "b")]).save(f"plot.{suffix}")
+        assert os.getcwd() == before
+        assert os.listdir(temporary_folders) == []
+        assert os.listdir(before) == []
+
+    @pytest.mark.parametrize("suffix", ["pdf", "svg"])
+    def test_failed_source(self, temporary_folders, programs, suffix):
+        """The same if the TeX source cannot be built, before any program starts."""
+        before = os.getcwd()
+        backend = static_backend([("a", "b")], width="wide")
+        with pytest.raises(ValueError):
+            backend.save(f"plot.{suffix}")
+        assert os.getcwd() == before
+        assert os.listdir(temporary_folders) == []
+        assert programs[0] == []
+
+    @pytest.mark.parametrize("suffix", ["pdf", "svg"])
+    def test_failed_copy(self, temporary_folders, programs, suffix):
+        """The temporary folder is removed if the target cannot be written."""
+        with pytest.raises(FileNotFoundError):
+            static_backend([("a", "b")]).save(f"missing/plot.{suffix}")
+        assert os.listdir(temporary_folders) == []
+
+    def test_failed_source_keeps_an_existing_tex_file(self, temporary_folders):
+        """An existing file is not emptied if the new source cannot be built."""
+        with open("plot.tex", "w") as existing:
+            existing.write("existing")
+        with pytest.raises(ValueError):
+            static_backend([("a", "b")], width="wide").save("plot.tex")
+        assert open("plot.tex").read() == "existing"
+
+    def test_show_removes_the_temporary_folder(self, temporary_folders, programs, monkeypatch):
+        """Showing a plot cleans up, also if the browser cannot be opened."""
+        from pathpyG.visualisations._tikz import backend as module
+
+        def fail(url):
+            raise OSError("no browser")
+
+        monkeypatch.setitem(module.config, "environment", {"interactive": False})
+        opened = []
+        monkeypatch.setattr(module.webbrowser, "open", opened.append)
+        backend = static_backend([("a", "b")])
+        backend.show()
+        assert len(opened) == 1
+        monkeypatch.setattr(module.webbrowser, "open", fail)
+        with pytest.raises(OSError, match="no browser"):
+            backend.show()
+        assert os.listdir(temporary_folders) == []
+
+    @needs_tex
+    def test_compile_twice(self, temporary_folders):
+        """The same with the real compiler."""
+        backend = static_backend([("a", "b")])
+        backend.save("one.pdf")
+        backend.save("two.pdf")
+        assert os.path.getsize("one.pdf") > 0
+        assert os.path.getsize("two.pdf") > 0
+        assert os.listdir(temporary_folders) == []

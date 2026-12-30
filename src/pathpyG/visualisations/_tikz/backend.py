@@ -42,8 +42,9 @@ import shutil
 import subprocess
 import time
 import webbrowser
+from contextlib import contextmanager
 from string import Template
-from typing import Any
+from typing import Any, Iterator
 
 import pandas as pd
 
@@ -85,6 +86,22 @@ _ESCAPED_CHARACTERS = {
     "`": r"\mbox{\normalfont\textquoteleft}",
     '"': r"\mbox{\normalfont\char34}",
 }
+
+
+@contextmanager
+def _compile_folder() -> Iterator[str]:
+    """Work inside a new temporary folder and return to the current one afterwards.
+
+    The folder stays, because it holds the result. It is removed if an error occurs.
+    """
+    temp_dir, current_dir = prepare_tempfile()
+    try:
+        yield temp_dir
+    except BaseException:
+        os.chdir(current_dir)
+        shutil.rmtree(temp_dir, ignore_errors=True)
+        raise
+    os.chdir(current_dir)
 
 
 def _escape_label(text: str) -> str:
@@ -181,22 +198,28 @@ class TikzBackend(PlotBackend):
             The method handles temporary file creation and cleanup automatically.
         """
         if filename.endswith("tex"):
+            # an error in to_tex must not leave an empty file behind
+            tex = self.to_tex()
             with open(filename, "w+") as new:
-                new.write(self.to_tex())
+                new.write(tex)
         elif filename.endswith("pdf"):
             # compile temporary pdf
             temp_file, temp_dir = self.compile_pdf()
-            # Copy a file with new name
-            shutil.copy(temp_file, filename)
-            # remove the temporal directory
-            shutil.rmtree(temp_dir)
+            try:
+                # Copy a file with new name
+                shutil.copy(temp_file, filename)
+            finally:
+                # remove the temporal directory
+                shutil.rmtree(temp_dir)
         elif filename.endswith("svg"):
             # compile temporary svg
             temp_file, temp_dir = self.compile_svg()
-            # Copy a file with new name
-            shutil.copy(temp_file, filename)
-            # remove the temporal directory
-            shutil.rmtree(temp_dir)
+            try:
+                # Copy a file with new name
+                shutil.copy(temp_file, filename)
+            finally:
+                # remove the temporal directory
+                shutil.rmtree(temp_dir)
         else:
             raise NotImplementedError
 
@@ -221,24 +244,25 @@ class TikzBackend(PlotBackend):
         # compile temporary pdf
         temp_file, temp_dir = self.compile_svg()
 
-        if config["environment"]["interactive"]:
-            from IPython.display import SVG, display
+        try:
+            if config["environment"]["interactive"]:
+                from IPython.display import SVG, display
 
-            # open the file, read the content and display it
-            # workaround because it is not possible to embed files in vs code
-            # https://github.com/microsoft/vscode-jupyter/discussions/13769
-            with open(temp_file, "r") as svg_file:
-                svg = SVG(svg_file.read())
-            display(svg)
-        else:
-            # open the file in the webbrowser
-            webbrowser.open(r"file:///" + temp_file)
+                # open the file, read the content and display it
+                # workaround because it is not possible to embed files in vs code
+                # https://github.com/microsoft/vscode-jupyter/discussions/13769
+                with open(temp_file, "r") as svg_file:
+                    svg = SVG(svg_file.read())
+                display(svg)
+            else:
+                # open the file in the webbrowser
+                webbrowser.open(r"file:///" + temp_file)
 
-        # Wait for .1 second before temp file is deleted
-        time.sleep(0.1)
-
-        # remove the temporal directory
-        shutil.rmtree(temp_dir)
+            # Wait for .1 second before temp file is deleted
+            time.sleep(0.1)
+        finally:
+            # remove the temporal directory
+            shutil.rmtree(temp_dir)
 
     def compile_svg(self) -> tuple:
         """Compile LaTeX source to SVG format using the LaTeX toolchain.
@@ -262,38 +286,35 @@ class TikzBackend(PlotBackend):
         Note:
             Both latexmk and dvisvgm must be available in the system PATH.
         """
-        temp_dir, current_dir = prepare_tempfile()
-        # save the tex file
-        self.save("default.tex")
+        with _compile_folder() as temp_dir:
+            # save the tex file
+            self.save("default.tex")
 
-        # latex compiler
-        command = [
-            "latexmk",
-            "-dvi",
-            "--interaction=nonstopmode",
-            "default.tex",
-        ]
-        try:
-            subprocess.check_output(command, stderr=subprocess.STDOUT)
-        except subprocess.CalledProcessError as e:
-            logger.error("latexmk compiler failed with output:\n%s", e.output.decode())
-            raise AttributeError from e
+            # latex compiler
+            command = [
+                "latexmk",
+                "-dvi",
+                "--interaction=nonstopmode",
+                "default.tex",
+            ]
+            try:
+                subprocess.check_output(command, stderr=subprocess.STDOUT)
+            except subprocess.CalledProcessError as e:
+                logger.error("latexmk compiler failed with output:\n%s", e.output.decode())
+                raise AttributeError from e
 
-        # dvisvgm command
-        command = [
-            "dvisvgm",
-            "default.dvi",
-            "-o",
-            "default.svg",
-        ]
-        try:
-            subprocess.check_output(command, stderr=subprocess.STDOUT)
-        except subprocess.CalledProcessError as e:
-            logger.error("dvisvgm command failed with output:\n%s", e.output.decode())
-            raise AttributeError from e
-        finally:
-            # change back to the current directory
-            os.chdir(current_dir)
+            # dvisvgm command
+            command = [
+                "dvisvgm",
+                "default.dvi",
+                "-o",
+                "default.svg",
+            ]
+            try:
+                subprocess.check_output(command, stderr=subprocess.STDOUT)
+            except subprocess.CalledProcessError as e:
+                logger.error("dvisvgm command failed with output:\n%s", e.output.decode())
+                raise AttributeError from e
 
         # return the name of the folder and temp svg file
         return os.path.join(temp_dir, "default.svg"), temp_dir
@@ -314,27 +335,23 @@ class TikzBackend(PlotBackend):
         Note:
             Requires latexmk and a PDF-capable LaTeX engine (pdflatex, xelatex, etc.).
         """
-        temp_dir, current_dir = prepare_tempfile()
-        # save the tex file
-        self.save("default.tex")
+        with _compile_folder() as temp_dir:
+            # save the tex file
+            self.save("default.tex")
 
-        # latex compiler
-        command = [
-            "latexmk",
-            "--pdf",
-            "-shell-escape",
-            "--interaction=nonstopmode",
-            "default.tex",
-        ]
-
-        try:
-            subprocess.check_output(command, stderr=subprocess.STDOUT)
-        except subprocess.CalledProcessError as e:
-            logger.error("latexmk compiler failed with output:\n%s", e.output.decode())
-            raise AttributeError from e
-        finally:
-            # change back to the current directory
-            os.chdir(current_dir)
+            # latex compiler
+            command = [
+                "latexmk",
+                "--pdf",
+                "-shell-escape",
+                "--interaction=nonstopmode",
+                "default.tex",
+            ]
+            try:
+                subprocess.check_output(command, stderr=subprocess.STDOUT)
+            except subprocess.CalledProcessError as e:
+                logger.error("latexmk compiler failed with output:\n%s", e.output.decode())
+                raise AttributeError from e
 
         # return the name of the folder and temp pdf file
         return os.path.join(temp_dir, "default.pdf"), temp_dir
@@ -421,8 +438,8 @@ class TikzBackend(PlotBackend):
                 )
             # Convert hex colors to rgb if necessary
             if self.data["nodes"]["color"].str.startswith("#").all():
-                self.data["nodes"]["color"] = self.data["nodes"]["color"].map(hex_to_rgb)
-                node_strings += "RGB,color={" + self.data["nodes"]["color"].astype(str).str.strip("()") + "},"
+                colors = self.data["nodes"]["color"].map(hex_to_rgb)
+                node_strings += "RGB,color={" + colors.astype(str).str.strip("()") + "},"
             else:
                 node_strings += "color=" + self.data["nodes"]["color"] + ","
             # add other options
@@ -474,7 +491,7 @@ class TikzBackend(PlotBackend):
                 tikz += label_strings.str.cat()
 
                 # add timestamps at the border
-                time_df = self.data["nodes"].assign(name=node_names).iloc[: self.data["nodes"]["end"].max()]
+                time_df = self.data["nodes"].assign(name=node_names).iloc[: self.data["nodes"]["end"].max()].copy()
                 time_df.loc[:, ["x", "y"]] = (time_df[["x", "y"]] + time_df[["x", "y"]].shift(-1)) / 2
                 time_df = time_df.iloc[:-1]
                 time_strings: pd.Series = "\\Vertex["
@@ -508,8 +525,8 @@ class TikzBackend(PlotBackend):
             if self.config["directed"]:
                 edge_strings += "Direct,"
             if self.data["edges"]["color"].str.startswith("#").all():
-                self.data["edges"]["color"] = self.data["edges"]["color"].map(hex_to_rgb)
-                edge_strings += "RGB,color={" + self.data["edges"]["color"].astype(str).str.strip("()") + "},"
+                colors = self.data["edges"]["color"].map(hex_to_rgb)
+                edge_strings += "RGB,color={" + colors.astype(str).str.strip("()") + "},"
             else:
                 edge_strings += "color=" + self.data["edges"]["color"] + ","
             edge_strings += "lw=" + self.data["edges"]["size"].astype(str) + ","
