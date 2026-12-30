@@ -246,11 +246,13 @@ def LeichtHolmeNewman_index(graph: Graph, v: str | int, w: str | int, alpha: flo
     The Leicht-Holme-Newman index for all pairs of nodes $V^2$ is defined as
 
     $$
-    S_{LHN} = 2m \lambda_1 D^{-1} \left(I - \frac{\alpha}{\lambda_1} A\right)^{-1} D^{-1}
+    S_{LHN} = 2m \lambda_1 D^{-1} \left(\sum_{l=0}^{\infty} \left(\frac{\alpha}{\lambda_1}\right)^l A^l\right) D^{-1}
+    = 2m \lambda_1 D^{-1} \left(I - \frac{\alpha}{\lambda_1} A\right)^{-1} D^{-1}
     $$
 
     where [$m$][pathpyG.core.graph.Graph.m] is the number of edges in the graph, $\lambda_1$ is the largest eigenvalue of the adjacency matrix $A$, $D$ is the diagonal degree matrix, and $I$ is the identity matrix.
     To obtain $S_{LHN}(v, w)$, the entry corresponding to nodes $v$ and $w$ is selected from the matrix $S_{LHN}$.
+    The series converges only for $\alpha < 1$; the paper uses $0 < \alpha < 1$.
     The index is not defined for a graph without a closed walk, such as a directed acyclic graph, because $\lambda_1$ is 0.
 
     ??? reference
@@ -262,14 +264,18 @@ def LeichtHolmeNewman_index(graph: Graph, v: str | int, w: str | int, alpha: flo
         graph: The input graph.
         v: The first node given the node label (or index if no label is provided).
         w: The second node given the node label (or index if no label is provided).
-        alpha: Parameter controlling the weight of longer paths.
+        alpha: Parameter controlling the weight of longer paths. Must be smaller than 1.
 
     Returns:
         The Leicht-Holme-Newman index between nodes `v` and `w`.
 
     Raises:
-        ValueError: If the graph has no closed walk.
+        ValueError: If `alpha` is 1 or more, or if the graph has no closed walk.
     """
+    if alpha >= 1:
+        raise ValueError(
+            f"alpha must be smaller than 1, got {alpha}: the series of the Leicht-Holme-Newman index diverges otherwise."
+        )
     A = graph.sparse_adj_matrix().tocsr().astype(_np.float64)
     if not _cyclic_components(A):
         raise ValueError(

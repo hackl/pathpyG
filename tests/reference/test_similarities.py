@@ -63,12 +63,6 @@ KNOWN_FAILURES: KnownFailures = {
         "isolated_last_u isolated_first_u",
         "0.3.3 block 3: RuntimeError (singular degree matrix) for every pair if one node is isolated",
     ),
-    **_known(
-        "leicht_holme_newman_divergent",
-        "edge_u path3_u triangle_d triangle_u star_u diamond_u complete4_u isolated_last_u isolated_first_u "
-        "two_components_u self_loop_d self_loop_u parallel_u toy_d toy_u int_ids_u bidirectional_d cycle_tail_d",
-        "0.3.2: a number or a crash for an alpha of 1 or more, where the series diverges",
-    ),
 }
 
 #: Tolerance for the measures that pathpyG derives from its adjacency matrix in single precision.
