@@ -288,6 +288,68 @@ class TestWriteSql:
             write_sql(g, db_path)
             mock_logger.warning.assert_called_once()
 
+    def test_write_sql_warning_names_what_is_replaced(self, tmp_path):
+        """Test that only the two tables are replaced and that the warning says so."""
+        db_path = tmp_path / "output.db"
+        conn = sqlite3.connect(db_path)
+        pd.DataFrame({"x": [1, 2]}).to_sql("other", conn, index=False)
+        pd.DataFrame({"x": [3]}).to_sql("my_edges", conn, index=False)
+        conn.close()
+
+        with patch("pathpyG.io.sql.logger") as mock_logger:
+            write_sql(Graph.from_edge_list([("A", "B")]), db_path, edge_table="my_edges", node_table="my_nodes")
+        message = mock_logger.warning.call_args.args[0]
+
+        assert str(db_path) in message
+        assert "overwritten" not in message
+        assert "The table 'my_edges' in it will be replaced" in message
+        assert "my_nodes" not in message
+        assert "other tables are kept" in message
+        conn = sqlite3.connect(db_path)
+        assert conn.execute("SELECT * FROM other").fetchall() == [(1,), (2,)]
+        assert conn.execute("SELECT * FROM my_edges").fetchall() == [("A", "B")]
+        conn.close()
+
+    def test_write_sql_does_not_warn_for_a_new_file(self, tmp_path):
+        """Test that there is no warning if there is nothing to replace."""
+        with patch("pathpyG.io.sql.logger") as mock_logger:
+            write_sql(Graph.from_edge_list([("A", "B")]), tmp_path / "new.db")
+        mock_logger.warning.assert_not_called()
+
+    @pytest.mark.parametrize("content", ["other tables", "nothing"])
+    def test_write_sql_does_not_warn_if_no_table_is_replaced(self, tmp_path, content):
+        """Test that a file without the two tables is no reason for a warning."""
+        db_path = tmp_path / "output.db"
+        g = Graph.from_edge_list([("A", "B")])
+        if content == "nothing":
+            db_path.touch()
+        else:
+            write_sql(g, db_path)
+        with patch("pathpyG.io.sql.logger") as mock_logger:
+            write_sql(g, db_path, edge_table="edges2", node_table="nodes2")
+        mock_logger.warning.assert_not_called()
+        assert read_sql(db_path, edge_table="edges2", source_name="v", target_name="w").m == 1
+
+    def test_write_sql_does_not_announce_a_table_that_sqlite_refuses(self, tmp_path):
+        """Test that a table is not reported as replaced if only the case of its name differs."""
+        db_path = tmp_path / "output.db"
+        g = Graph.from_edge_list([("A", "B")])
+        write_sql(g, db_path)
+        with patch("pathpyG.io.sql.logger") as mock_logger:
+            with pytest.raises(sqlite3.OperationalError, match="already exists"):
+                write_sql(g, db_path, edge_table="Edges", node_table="Nodes")
+        mock_logger.warning.assert_not_called()
+        assert read_sql(db_path, source_name="v", target_name="w").m == 1
+
+    def test_write_sql_refuses_a_file_that_is_no_database(self, tmp_path):
+        """Test that such a file fails with the error of pandas and is not changed."""
+        db_path = tmp_path / "output.db"
+        db_path.write_text("This is a text file and not a database. " * 50)
+        content = db_path.read_bytes()
+        with pytest.raises(pd.errors.DatabaseError, match="file is not a database"):
+            write_sql(Graph.from_edge_list([("A", "B")]), db_path)
+        assert db_path.read_bytes() == content
+
     @pytest.mark.parametrize(("edge_table", "node_table"), [("x", "x"), ("edges", "EDGES"), ("Nodes", "nodes")])
     def test_write_sql_refuses_one_name_for_both_tables(self, tmp_path, edge_table, node_table):
         """Test that one name for both tables is an error and that nothing is written."""

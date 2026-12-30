@@ -2,6 +2,7 @@
 
 import logging
 import sqlite3
+from contextlib import closing
 from pathlib import Path
 
 import pandas as pd
@@ -118,6 +119,10 @@ def write_sql(g: Graph, db_path: str | Path, edge_table: str = "edges", node_tab
     storing edges and edge attributes, as well as nodes and node attributes, respectively.
     For a [temporal graph][pathpyG.TemporalGraph], the time attribute is also included in the edges table.
     SQLite stores one value per cell, so attributes with several values per node or edge cannot be written.
+    If the file exists, the two tables are replaced and all other tables in it are kept. A message names the
+    tables that are replaced.
+    To replace a table, write its name with the same upper and lower case as in the file; if only the case
+    differs, SQLite refuses the new table with an error.
 
     Args:
         g: The [graph][pathpyG.Graph] to write to the database.
@@ -139,7 +144,15 @@ def write_sql(g: Graph, db_path: str | Path, edge_table: str = "edges", node_tab
     if isinstance(db_path, str):
         db_path = Path(db_path)
     if db_path.exists():
-        logger.warning(f"Database file {db_path} already exists and will be overwritten.")
+        with closing(sqlite3.connect(db_path)) as conn:
+            names = pd.read_sql_query("SELECT name FROM sqlite_master WHERE type = 'table'", conn)["name"].tolist()
+        # pandas replaces a table only if its name is written in the same way
+        replaced = [name for name in (edge_table, node_table) if name in names]
+        if replaced:
+            logger.warning(
+                f"Database file {db_path} already exists. The {'tables' if len(replaced) > 1 else 'table'} "
+                f"{' and '.join(map(repr, replaced))} in it will be replaced; all other tables are kept."
+            )
 
     conn = sqlite3.connect(db_path)
 
