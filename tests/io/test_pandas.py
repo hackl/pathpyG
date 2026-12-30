@@ -10,7 +10,7 @@ import pytest
 import torch
 from torch_geometric.data import Data
 
-from pathpyG import EventGraph, Graph, HigherOrderGraph, TemporalGraph
+from pathpyG import EventGraph, Graph, HigherOrderGraph, IndexMap, TemporalGraph
 from pathpyG.io.pandas import (
     _integer_re,
     _iterable_re,
@@ -819,3 +819,95 @@ def test_time_attr_is_refused_for_a_static_graph(simple_graph):
     df = pd.DataFrame({"v": ["a", "b", "a"], "w": ["b", "c", "c"], "t": [1, 2, 3]})
     with pytest.raises(ValueError, match="`time_attr` can only be used for a temporal graph"):
         add_edge_attributes(df, simple_graph, time_attr="t")
+
+
+def _waiting_events() -> EventGraph:
+    """Return an event graph whose three edges have the waiting times 1.5, 2.0 and 2.5, stored with 32 bits."""
+    contacts = TemporalGraph.from_edge_list([("a", "b", 1.0), ("b", "c", 2.5), ("c", "a", 4.5), ("a", "b", 7.0)])
+    contacts.data.time = contacts.data.time.float()
+    events = EventGraph.from_temporal_graph(contacts, delta=3)
+    assert events.data.edge_delta.tolist() == [1.5, 2.0, 2.5]
+    assert events.data.edge_delta.dtype == torch.float32
+    return events
+
+
+@pytest.mark.parametrize("name", ["delta", "edge_delta"])
+@pytest.mark.parametrize("order", [[0, 1, 2], [2, 0, 1]])
+def test_table_of_an_event_graph_can_be_given_back_with_another_column(name, order):
+    # protects what was right before, except for the type of the waiting times
+    events = _waiting_events()
+    df = graph_to_df(events).rename(columns={"edge_delta": name}).assign(x=[10, 20, 30])
+    add_edge_attributes(df.iloc[order], events)
+    assert events.data.edge_x.tolist() == [10, 20, 30]
+    assert events.data.edge_delta.tolist() == [1.5, 2.0, 2.5]
+    assert events.data.edge_delta.dtype == torch.float32
+
+
+@pytest.mark.parametrize("name", ["delta", "edge_delta"])
+@pytest.mark.parametrize("values", [[1.5, 2.0, 50.0], [2.5, 2.0, 1.5], [1.5, 2.0, None], ["x", "y", "z"]])
+def test_edge_column_that_would_change_the_waiting_times_is_refused(name, values):
+    events = _waiting_events()
+    df = graph_to_df(events).drop(columns="edge_delta").assign(**{"x": [10, 20, 30], name: values})
+    with pytest.raises(ValueError, match=f"column '{name}' would change the values of 'edge_delta'"):
+        add_edge_attributes(df, events)
+    assert events.data.edge_delta.tolist() == [1.5, 2.0, 2.5]
+    assert events.edge_attrs() == ["edge_delta"]
+
+
+def test_table_of_an_event_graph_can_be_given_back_after_a_csv_file(tmp_path):
+    # protects what was right before: pandas reads 0.19999999999999998 from a CSV file as 0.1999999999999999
+    contacts = TemporalGraph.from_edge_list([("a", "b", 0.1), ("b", "c", 0.3), ("c", "d", 0.7)])
+    events = EventGraph.from_temporal_graph(contacts, delta=1)
+    waiting_times = events.data.edge_delta.clone()
+    write_csv(events, path_or_buf=tmp_path / "events.csv")
+    add_edge_attributes(pd.read_csv(tmp_path / "events.csv").assign(x=[10, 20]), events)
+    assert events.data.edge_x.tolist() == [10, 20]
+    assert torch.equal(events.data.edge_delta, waiting_times)
+
+
+@pytest.mark.parametrize(("factor", "is_accepted"), [(1 + 1e-14, True), (1 - 1e-14, True), (1 + 1e-6, False)])
+def test_waiting_times_are_compared_up_to_the_rounding_of_a_text_file(factor, is_accepted):
+    contacts = TemporalGraph.from_edge_list([("a", "b", 0.1), ("b", "c", 0.3), ("c", "d", 0.7)])
+    events = EventGraph.from_temporal_graph(contacts, delta=1)
+    waiting_times = events.data.edge_delta.clone()
+    df = graph_to_df(events).assign(x=[10, 20])
+    df["edge_delta"] = df["edge_delta"] * factor
+    assert df["edge_delta"].tolist() != waiting_times.tolist()
+    if is_accepted:
+        add_edge_attributes(df, events)
+        assert events.data.edge_x.tolist() == [10, 20]
+    else:
+        with pytest.raises(ValueError, match="column 'edge_delta' would change the values of 'edge_delta'"):
+            add_edge_attributes(df, events)
+    assert torch.equal(events.data.edge_delta, waiting_times)
+
+
+def test_table_of_an_event_graph_without_edges_can_be_given_back():
+    # protects what was right before
+    events = EventGraph.from_temporal_graph(TemporalGraph.from_edge_list([("a", "b", 1), ("c", "d", 2)]), delta=1)
+    add_edge_attributes(graph_to_df(events), events)
+    assert events.data.edge_delta.tolist() == []
+
+
+@pytest.mark.parametrize("name", ["first_order_node", "edge_first_order_node"])
+def test_edge_column_with_the_nodes_of_order_zero_must_not_change_them(name):
+    weights = torch.tensor([3.0, 1.0, 2.0])
+    visits = HigherOrderGraph.from_node_weights(weights, first_order_mapping=IndexMap(["a", "b", "c"]))
+    df = pd.DataFrame({"v": [()] * 3, "w": [()] * 3, "x": [10, 20, 30], name: [0, 1, 2]})
+    # all edges connect the same node, so the rows are assigned in the order of the table
+    for wrong in (df.iloc[[2, 0, 1]], df.assign(**{name: 1})):
+        with pytest.raises(ValueError, match=f"column '{name}' would change the values of 'edge_first_order_node'"):
+            add_edge_attributes(wrong, visits)
+        assert "edge_x" not in visits.edge_attrs()
+    add_edge_attributes(df, visits)
+    assert visits.data.edge_first_order_node.tolist() == [0, 1, 2]
+    assert visits.data.edge_x.tolist() == [10, 20, 30]
+
+
+def test_edge_columns_called_delta_and_first_order_node_are_free_in_other_graphs():
+    # protects what was right before
+    contacts = TemporalGraph.from_edge_list([("a", "b", 1), ("b", "c", 2)])
+    for g in (df_to_graph(_table()), contacts, HigherOrderGraph.from_temporal_graph(contacts, order=1)):
+        add_edge_attributes(_table(delta=[50, 60], first_order_node=[7, 8]), g)
+        assert g.data.edge_delta.tolist() == [50, 60]
+        assert g.data.edge_first_order_node.tolist() == [7, 8]

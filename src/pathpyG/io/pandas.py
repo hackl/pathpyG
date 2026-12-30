@@ -14,6 +14,7 @@ from torch_geometric.data import Data
 
 from pathpyG.core.event_graph import EventGraph
 from pathpyG.core.graph import Graph, _as_tensor
+from pathpyG.core.higher_order_graph import HigherOrderGraph
 from pathpyG.core.index_map import IndexMap
 from pathpyG.core.path_data import PathData
 from pathpyG.core.temporal_graph import TemporalGraph
@@ -336,6 +337,20 @@ def _rows_of_edges(df: pd.DataFrame, g: Graph, time_attr: str | None) -> np.ndar
     return row_of_edge
 
 
+def _has_stored_values(df: pd.DataFrame, data: Data, attr: str, prefix: str) -> bool:
+    """Return whether a column, whose rows have the order of the edges, repeats the values that the graph stores."""
+    name = prefix + attr
+    parsed = Data(edge_index=data.edge_index)
+    _parse_df_column(df=df, data=parsed, attr=attr, prefix=prefix)
+    given, stored = to_numpy(parsed[name]), to_numpy(data[name])
+    if not np.issubdtype(given.dtype, np.number) or given.shape != stored.shape:
+        return False
+    if np.issubdtype(stored.dtype, np.integer):
+        return np.array_equal(given, stored)
+    # pandas does not read every decimal number of a CSV file back exactly; the tolerance is that of `math.isclose`
+    return bool(np.isclose(given, stored, rtol=1e-9, atol=0, equal_nan=True).all())
+
+
 def add_edge_attributes(df: pd.DataFrame, g: Graph, time_attr: str | None = None) -> None:
     """Add (temporal) edge attributes from [pandas.DataFrame][] to existing [graph][pathpyG.Graph].
 
@@ -361,7 +376,11 @@ def add_edge_attributes(df: pd.DataFrame, g: Graph, time_attr: str | None = None
         ValueError: If the edges in the table are not the edges of the graph, or if `time_attr` is missing
             although a pair of nodes has several events. Also if a column is called `index` or `edge_index`,
             the name under which the graph stores its edges, or if two columns would be stored under the same
-            name, such as `x` and `edge_x`.
+            name, such as `x` and `edge_x`. Also if a column would change the waiting times `edge_delta` of an
+            event graph or the `edge_first_order_node` of a higher-order graph of order 0, which the graph
+            computes itself. A column that repeats these values is accepted, such as `edge_delta` in the table
+            that `graph_to_df` returns for an event graph, also if a CSV file changed the last digits of
+            decimal numbers.
     """
     if "v" not in df or "w" not in df:
         logger.error("Data frame must have columns `v` and `w` for source and target nodes")
@@ -405,6 +424,21 @@ def add_edge_attributes(df: pd.DataFrame, g: Graph, time_attr: str | None = None
 
     # parse the columns in the order of the edges and add them to the graph
     df = df.iloc[_rows_of_edges(df, g, time_attr)]
+    # An event graph computes its waiting times itself, and a graph of order 0 the first-order nodes of its edges. The
+    # table from `graph_to_df` repeats such values. They are left out, so that the graph keeps them as they are.
+    computed = None
+    if isinstance(g, EventGraph):
+        computed = "edge_delta"
+    elif isinstance(g, HigherOrderGraph) and g.order == 0:
+        computed = "edge_first_order_node"
+    for col, col_prefix in list(prefixes.items()):
+        if col_prefix + col == computed:
+            if not _has_stored_values(df, g.data, col, col_prefix):
+                raise ValueError(
+                    f"The column '{col}' would change the values of '{computed}', which the graph computes itself. "
+                    "Please rename or remove the column."
+                )
+            del prefixes[col]
     for col, col_prefix in prefixes.items():
         _parse_df_column(df=df, data=g.data, attr=col, prefix=col_prefix)
 
