@@ -1668,3 +1668,29 @@ def test_time_helpers_of_pyg_are_not_used(monkeypatch):
     assert EventGraph.from_temporal_graph(t, delta=1).edges == [("b->c@2", "c->d@3")]
     model = MultiOrderModel.from_temporal_graph(t, delta=1, max_order=2)
     assert model.layers[2].edges == [(("b", "c"), ("c", "d"))]
+
+
+def _without_events():
+    return TemporalGraph.from_edge_list([], mapping=IndexMap(["a", "b", "c"]))
+
+
+@pytest.mark.parametrize("name", ["start_time", "end_time"])
+def test_graph_without_events_has_no_first_and_last_time(name):
+    with pytest.raises(ValueError, match=f"has no events, so it has no `{name}`"):
+        getattr(_without_events(), name)
+
+
+@pytest.mark.parametrize(
+    "build",
+    [
+        _without_events,
+        lambda: _without_events().to_undirected(),
+        lambda: TemporalGraph.from_edge_list([("a", "b", 1), ("b", "c", 2)]).get_window(5, 6),
+    ],
+    ids=["no events", "undirected", "window"],
+)
+def test_graph_without_events_can_be_printed(build):
+    """The line has no first and last time. A graph with events shows them."""
+    assert str(build()).splitlines()[0] == "Temporal Graph with 3 nodes, 0 unique edges and 0 events"
+    graph = TemporalGraph.from_edge_list([("a", "b", 1), ("b", "a", 4), ("a", "b", 2)])
+    assert str(graph).splitlines()[0] == "Temporal Graph with 2 nodes, 2 unique edges and 3 events in [1, 4]"

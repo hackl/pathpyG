@@ -432,13 +432,30 @@ class TemporalGraph(BaseGraph):
 
     @property
     def start_time(self) -> Union[int, float]:
-        """Return the timestamp of the first event in the temporal graph."""
+        """Return the timestamp of the first event in the temporal graph.
+
+        Raises:
+            ValueError: If the graph has no events.
+        """
+        self._check_has_events("start_time")
         return self.data.time.min().item()
 
     @property
     def end_time(self) -> Union[int, float]:
-        """Return the timestamp of the last event in the temporal graph."""
+        """Return the timestamp of the last event in the temporal graph.
+
+        Raises:
+            ValueError: If the graph has no events.
+        """
+        self._check_has_events("end_time")
         return self.data.time.max().item()
+
+    def _check_has_events(self, name: str) -> None:
+        """Raise a ValueError if there are no events and therefore no time for the property `name`."""
+        if self.num_events == 0:
+            raise ValueError(
+                f"the temporal graph has no events, so it has no `{name}`. Check that `num_events` is not 0 first."
+            )
 
     def shuffle_time(self) -> None:
         """Randomly shuffle the temporal order of edges by randomly permuting timestamps.
@@ -854,11 +871,8 @@ class TemporalGraph(BaseGraph):
                 )
 
     def _summary(self) -> str:
-        """Return a one-line summary of the temporal graph."""
-        return "Temporal Graph with {0} nodes, {1} unique edges and {2} events in [{3}, {4}]".format(
-            self.data.num_nodes,
-            unique_rows(self.data.edge_index, dim=1)[0].size(dim=1),
-            self.data.edge_index.size(1),
-            self.start_time,
-            self.end_time,
+        """Return a one-line summary of the temporal graph, with the time of its events if it has any."""
+        summary = "Temporal Graph with {0} nodes, {1} unique edges and {2} events".format(
+            self.data.num_nodes, unique_rows(self.data.edge_index, dim=1)[0].size(dim=1), self.num_events
         )
+        return f"{summary} in [{self.start_time}, {self.end_time}]" if self.num_events > 0 else summary

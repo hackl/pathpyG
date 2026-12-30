@@ -178,11 +178,6 @@ def _known(reason: str, measures: str, names: str = "", all_but: str | None = No
 KNOWN_FAILURES: KnownFailures = {
     **_known("0.3.3 block 1: RollingTimeWindow is empty on a second iteration", "rolling windows twice", all_but=""),
     # ---- 0.3.3
-    **_known(
-        "0.3.3 block 1: printing a temporal graph without events crashes (RuntimeError)",
-        "summary",
-        "t_no_events t_one_node",
-    ),
     **_known("0.3.3 block 1: from_edge_list refuses a generator (TypeError)", "events from generator", "t_chain"),
     **_known(
         "0.3.3 block 3: temporal_clusters pairs walk ends by position and misses matches in the same cluster",
