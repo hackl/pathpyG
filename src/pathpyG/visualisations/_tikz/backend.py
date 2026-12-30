@@ -37,11 +37,13 @@ from __future__ import annotations
 
 import logging
 import os
+import re
 import shutil
 import subprocess
 import time
 import webbrowser
 from string import Template
+from typing import Any
 
 import pandas as pd
 
@@ -59,6 +61,10 @@ SUPPORTED_KINDS = {
     NetworkPlot: "static",
     TimeUnfoldedNetworkPlot: "unfolded",
 }
+
+# names that TikZ reads as nothing but a name, also if two of them are joined by "->"
+_PLAIN_NAME = re.compile(r"[A-Za-z0-9]+(?:->[A-Za-z0-9]+)*")
+_PLAIN_TIME = re.compile(r"[0-9]+")
 
 
 class TikzBackend(PlotBackend):
@@ -365,6 +371,7 @@ class TikzBackend(PlotBackend):
             according to the specified document dimensions.
         """
         tikz = ""
+        node_names, source_names, target_names = self._tikz_names()
         # generate node strings
         if not self.data["nodes"].empty:
             node_strings: pd.Series = "\\Vertex["
@@ -397,11 +404,7 @@ class TikzBackend(PlotBackend):
                 + "]"
             )
             # add node name
-            node_strings += (
-                "{"
-                + self.data["nodes"].index.map(lambda x: f"{x[0]}{x[1]}" if isinstance(x, tuple) else str(x))
-                + "};\n"
-            )
+            node_strings += "{" + node_names + "};\n"
             tikz += node_strings.str.cat()
 
             if self.show_labels and self._kind == "unfolded":
@@ -409,7 +412,8 @@ class TikzBackend(PlotBackend):
                 min_time = self.data["nodes"]["start"].min()
                 offset = 0.06 * self.data["nodes"]["size"].mean()
                 sign = 1 if self.config["orientation"] in ["down", "left"] else -1
-                label_df = self.data["nodes"][self.data["nodes"]["start"] == min_time]
+                label_df = self.data["nodes"].assign(name=node_names)
+                label_df = label_df[label_df["start"] == min_time]
                 label_strings: pd.Series = "\\Vertex["
                 label_strings += "label=$" + label_df.index.map(lambda x: str(x[0])) + "$,"
                 label_strings += "fontsize=\\fontsize{" + str(int(label_df["size"].mean())) + "}{10}\\selectfont,"
@@ -430,11 +434,11 @@ class TikzBackend(PlotBackend):
                     ).astype(str)
                     + "]"
                 )
-                label_strings += "{" + label_df.index.map(lambda x: "label_" + str(x[0])) + "};\n"
+                label_strings += "{label_" + label_df["name"] + "};\n"
                 tikz += label_strings.str.cat()
 
                 # add timestamps at the border
-                time_df = self.data["nodes"].iloc[: self.data["nodes"]["end"].max()]
+                time_df = self.data["nodes"].assign(name=node_names).iloc[: self.data["nodes"]["end"].max()]
                 time_df.loc[:, ["x", "y"]] = (time_df[["x", "y"]] + time_df[["x", "y"]].shift(-1)) / 2
                 time_df = time_df.iloc[:-1]
                 time_strings: pd.Series = "\\Vertex["
@@ -457,7 +461,7 @@ class TikzBackend(PlotBackend):
                     ).astype(str)
                     + "]"
                 )
-                time_strings += "{" + time_df.index.map(lambda x: "time_" + str(x[0])) + "};\n"
+                time_strings += "{time_" + time_df["name"] + "};\n"
                 tikz += time_strings.str.cat()
 
         # generate edge strings
@@ -474,20 +478,47 @@ class TikzBackend(PlotBackend):
                 edge_strings += "color=" + self.data["edges"]["color"] + ","
             edge_strings += "lw=" + self.data["edges"]["size"].astype(str) + ","
             edge_strings += "opacity=" + self.data["edges"]["opacity"].astype(str) + "]"
-            edge_strings += (
-                "("
-                + self.data["edges"]
-                .index.to_frame()["source"]
-                .map(lambda x: f"{x[0]}{x[1]}" if isinstance(x, tuple) else str(x))
-                + ")("
-                + self.data["edges"]
-                .index.to_frame()["target"]
-                .map(lambda x: f"{x[0]}{x[1]}" if isinstance(x, tuple) else str(x))
-                + ");\n"
-            )
+            edge_strings += "(" + source_names + ")(" + target_names + ");\n"
             tikz += edge_strings.str.cat()
 
         return tikz
+
+    def _tikz_names(self) -> tuple[pd.Series, pd.Series, pd.Series]:
+        """Return the TikZ names of the nodes and of the two ends of every edge.
+
+        TikZ gives a meaning to many characters in the name of a node, for example to
+        a full stop or a colon. Only a name of plain letters and digits is therefore
+        kept, also if several of them are joined by `->`. In a time-unfolded plot, the
+        time follows after a hyphen. Every other node is called `node--<number>`. No
+        name that is kept contains two hyphens in a row.
+        """
+
+        def key(node: Any) -> tuple:
+            return (str(node[0]), node[1]) if isinstance(node, tuple) else (str(node),)
+
+        nodes = [key(node) for node in self.data["nodes"].index]
+        edges = [(key(source), key(target)) for source, target in self.data["edges"].index]
+        known = set(nodes)
+        # an end of an edge without a row in the node data gets a name of its own
+        others = [end for end in dict.fromkeys(end for edge in edges for end in edge) if end not in known]
+
+        names: list[str] = []
+        used: set[str] = set()
+        for number, node in enumerate(nodes + others):
+            name = "-".join(map(str, node))
+            is_plain = _PLAIN_NAME.fullmatch(node[0]) and all(_PLAIN_TIME.fullmatch(str(time)) for time in node[1:])
+            if not is_plain or name in used:
+                name = f"node--{number}"
+            used.add(name)
+            names.append(name)
+
+        name_of = dict(zip(nodes + others, names))
+        edge_index = self.data["edges"].index
+        return (
+            pd.Series(names[: len(nodes)], index=self.data["nodes"].index, dtype=object),
+            pd.Series([name_of[source] for source, _ in edges], index=edge_index, dtype=object),
+            pd.Series([name_of[target] for _, target in edges], index=edge_index, dtype=object),
+        )
 
     def _replace_with_LaTeX_math_symbol(self, node_label: str) -> str:
         """Replace certain symbols with LaTeX math symbols."""

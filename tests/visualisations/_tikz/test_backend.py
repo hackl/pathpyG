@@ -1,10 +1,12 @@
 """Unit tests for TikZ backend in pathpyG.visualisations."""
 
 import os
+import re
 import shutil
 import tempfile
 
 import pytest
+import torch
 
 from pathpyG.core.graph import Graph
 from pathpyG.core.temporal_graph import TemporalGraph
@@ -12,6 +14,28 @@ from pathpyG.visualisations._tikz.backend import TikzBackend
 from pathpyG.visualisations.network_plot import NetworkPlot
 from pathpyG.visualisations.temporal_network_plot import TemporalNetworkPlot
 from pathpyG.visualisations.unfolded_network_plot import TimeUnfoldedNetworkPlot
+
+
+def static_backend(edges, show_labels=True, **kwargs):
+    """Backend for a static graph whose nodes lie on a zigzag line."""
+    g = Graph.from_edge_list(edges)
+    kwargs.setdefault("layout", {node: (float(i), float(i % 2)) for i, node in enumerate(g.nodes)})
+    return TikzBackend(NetworkPlot(g, **kwargs), show_labels=show_labels)
+
+
+def unfolded_backend(edges, show_labels=True, **kwargs):
+    """Backend for a time-unfolded plot."""
+    return TikzBackend(TimeUnfoldedNetworkPlot(TemporalGraph.from_edge_list(edges), **kwargs), show_labels=show_labels)
+
+
+def vertex_names(tikz_code):
+    """Names of all TikZ nodes, in the order in which they are drawn."""
+    return re.findall(r"\]\{([^{}]*)\};$", tikz_code, re.MULTILINE)
+
+
+def edge_ends(tikz_code):
+    """Names of the two TikZ nodes of every edge."""
+    return re.findall(r"^\s*\\Edge\[.*\]\(([^()]*)\)\(([^()]*)\);$", tikz_code, re.MULTILINE)
 
 
 def test_supports_unfolded_network_plot():
@@ -269,3 +293,84 @@ class TestTikzBackendEdgeCases:
         assert "\\Vertex[" in tikz_code
         assert isinstance(tikz_code, str)
         assert "\\to" in tikz_code
+
+
+class TestTikzBackendNodeNames:
+    """The name of a TikZ node is never raw text from the graph."""
+
+    def test_plain_names_are_kept(self):
+        """Letters and digits stay the name of the node, also joined by an arrow."""
+        code = static_backend([("a", "B2"), ("B2", "10"), ("10", "a->b")]).to_tikz()
+        assert set(vertex_names(code)) == {"a", "B2", "10", "a->b"}
+        assert set(edge_ends(code)) == {("a", "B2"), ("B2", "10"), ("10", "a->b")}
+
+    def test_graph_without_node_ids(self):
+        """The nodes of a graph without IDs are integers, and their numbers are the names."""
+        graph = Graph.from_edge_index(torch.tensor([[0, 1, 2], [1, 2, 0]]))
+        layout = {0: (0.0, 0.0), 1: (1.0, 0.5), 2: (0.5, 1.0)}
+        for show_labels in (True, False):
+            code = TikzBackend(NetworkPlot(graph, layout=layout), show_labels=show_labels).to_tikz()
+            assert vertex_names(code) == ["0", "1", "2"]
+            assert edge_ends(code) == [("0", "1"), ("1", "2"), ("2", "0")]
+
+    @pytest.mark.parametrize(
+        "name",
+        [
+            "30:1",
+            "0,1",
+            "1.5",
+            "a.north",
+            "a_b",
+            "a b",
+            "a-b",
+            "node--0",
+            "-1",
+            "a->",
+            "a\n",
+            "a)(b",
+            "Z\u00fcrich",
+            "\u65e5\u672c",
+            "\u0661",
+            "\\alpha",
+            "",
+        ],
+    )
+    @pytest.mark.parametrize("show_labels", [True, False])
+    def test_other_names_are_generated(self, name, show_labels):
+        """Any other node gets a generated name, and its edges use it."""
+        code = static_backend([("a", name), (name, "c")], show_labels=show_labels).to_tikz()
+        names = vertex_names(code)
+        assert len(names) == len(set(names)) == 3
+        (generated,) = set(names) - {"a", "c"}
+        assert re.fullmatch(r"node--[0-9]+", generated)
+        assert set(edge_ends(code)) == {("a", generated), (generated, "c")}
+
+    def test_generated_names_do_not_collide(self):
+        """A node that looks like a generated name does not take the name of another node."""
+        nodes = ["node--0", "node--1", "node--2", "node--3", "1.5", "a.b", "node"]
+        names = vertex_names(static_backend(list(zip(nodes[:-1], nodes[1:]))).to_tikz())
+        assert len(names) == len(set(names)) == len(nodes)
+
+    def test_nodes_with_the_same_text_get_different_names(self):
+        """Two higher-order nodes whose joined names are equal do not share a TikZ name."""
+        backend = static_backend([("a", "b"), ("b", "c")])
+        nodes = backend.data["nodes"]
+        nodes.index = ["a", "b", "b"]
+        names = vertex_names(backend.to_tikz())
+        assert len(names) == len(set(names)) == 3
+
+    def test_unfolded_names_separate_node_and_time(self):
+        """Node 1 at time 10 and node 11 at time 0 are different TikZ nodes."""
+        code = unfolded_backend([("1", "11", t) for t in range(12)]).to_tikz()
+        names = vertex_names(code)
+        assert len(names) == len(set(names))
+        assert {"1-10", "11-0"} <= set(names)
+        assert edge_ends(code) == [(f"1-{t}", f"11-{t + 1}") for t in range(12)]
+
+    def test_unfolded_names_are_generated(self):
+        """No text of a node reaches the names of a time-unfolded plot, hidden nodes included."""
+        code = unfolded_backend([("a.b", "c", 0), ("c", "x{y", 1), ("x{y", "a.b", 2)]).to_tikz()
+        names = vertex_names(code)
+        assert len(names) == len(set(names)) == code.count("\\Vertex[")
+        assert all(re.fullmatch(r"(label_|time_)?(c-[0-9]+|node--[0-9]+)", name) for name in names)
+        assert {end for edge in edge_ends(code) for end in edge} <= set(names)
