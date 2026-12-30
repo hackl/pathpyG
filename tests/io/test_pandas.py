@@ -990,3 +990,37 @@ def test_text_attribute_of_a_single_row_is_an_array():
     for part in (g, g.get_window(0, 2), g.get_batch(0, 1)):
         assert part.data.edge_label.tolist() == ["red"]
     assert g.get_window(2, 3).data.edge_label.tolist() == []
+
+
+@pytest.mark.parametrize("name", ["index_pair", "label_index", "pair"])
+@pytest.mark.parametrize("num_values", [2, 3])
+@pytest.mark.parametrize("as_text", [False, True])
+def test_lists_follow_their_edges_whatever_the_name_of_the_column(name, num_values, as_text):
+    # with three values per edge and three edges, the values form a square matrix
+    # the name pair, and index_pair with two values, protect what was right before
+    values = {"c": [3, 30, 300], "a": [1, 10, 100], "b": [2, 20, 200]}
+    values = {v: row[:num_values] for v, row in values.items()}
+    df = pd.DataFrame({"v": ["c", "a", "b"], "w": ["a", "b", "c"], name: values.values()})
+    if as_text:
+        # as in a CSV file
+        df[name] = df[name].astype(str)
+
+    def assert_at_their_edges(g: Graph) -> None:
+        assert g.data[f"edge_{name}"].tolist() == [values[edge[0]] for edge in g.edges]
+
+    assert_at_their_edges(df_to_graph(df))
+    # the events a-b, b-c, c-a happen in the order of their times, not in the order of the rows
+    temporal = df_to_temporal_graph(df.assign(t=[3, 1, 2]))
+    assert temporal.data.time.tolist() == [1, 2, 3]
+    assert_at_their_edges(temporal)
+    undirected = df_to_graph(df, is_undirected=True)
+    source = {frozenset(edge): edge[0] for edge in zip(df["v"], df["w"])}
+    assert undirected.data[f"edge_{name}"].tolist() == [values[source[frozenset(edge)]] for edge in undirected.edges]
+
+
+def test_attribute_without_prefix_follows_the_events():
+    # protects what was right before
+    edge_index = torch.tensor([[0, 1, 2, 0], [1, 2, 0, 2]])
+    weight = torch.tensor([30, 10, 20, 0])
+    g = TemporalGraph(Data(edge_index=edge_index, time=torch.tensor([3, 1, 2, 0]), weight=weight, num_nodes=3))
+    assert g.data.weight.tolist() == [0, 10, 20, 30]

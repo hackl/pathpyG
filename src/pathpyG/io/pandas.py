@@ -204,17 +204,21 @@ def df_to_graph(
     data = Data(
         edge_index=mapping.to_idxs(df[["v", "w"]].values.T),
         num_nodes=num_nodes if num_nodes is not None else mapping.node_ids.shape[0],  # type: ignore
+        edge_row=torch.arange(len(df)),
     )
-
-    # Parse all columns except 'v' and 'w' as edge attributes
-    for col, col_prefix in prefixes.items():
-        _parse_df_column(df=df, data=data, attr=col, prefix=col_prefix)
 
     # Create graph object
     g = Graph(data=data, mapping=mapping)
     # If the graph should be undirected, convert it to an undirected graph
     if is_undirected:
         g = g.to_undirected()
+
+    # Parse all columns except 'v' and 'w' as edge attributes, in the order in which the graph stores the edges.
+    # The graph cannot sort them itself, because PyG does not take the rows for the edges if the name contains `index`.
+    row_of_edge = to_numpy(g.data.edge_row)
+    del g.data["edge_row"]
+    for col, col_prefix in prefixes.items():
+        _parse_df_column(df=df, data=g.data, attr=col, idx=row_of_edge, prefix=col_prefix)
 
     return g
 
