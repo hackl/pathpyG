@@ -24,8 +24,6 @@ NO_EDGE = "0.3.3 block 3: ZeroDivisionError for a graph without edges (the resul
 BACKLINK_DEFINITION = (
     "0.3.3 block 3: the modes follow different readings of 'exclude the backlink' (one reading for all modes is needed)"
 )
-SELF_LOOP = "0.3.2: a self-loop counts as a neighbour and closes triads (coefficients up to 1.5)"
-PARALLEL = "0.3.2: parallel edges count in the degree but not in the triads, 1/3 instead of 1"
 INTEGER = "0.3.3 block 3: TypeError for an integer x, although 1.0 is accepted"
 
 KNOWN_FAILURES: KnownFailures = {
@@ -40,13 +38,6 @@ KNOWN_FAILURES: KnownFailures = {
     **known(BACKLINK_DEFINITION, "one reading", "backlink"),
     # generating function
     **known(INTEGER, "integer argument", "0 1 2"),
-    # clustering
-    **known(
-        SELF_LOOP,
-        "local clustering, average clustering, closed triads",
-        "self_loop_d self_loop_u loop_triangle_u loop_triangle_d",
-    ),
-    **known(PARALLEL, "local clustering, average clustering", "parallel_triangle_u parallel_triangle_d"),
 }
 
 MODES = ("in", "out", "total")

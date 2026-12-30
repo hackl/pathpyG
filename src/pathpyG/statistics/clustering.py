@@ -7,11 +7,20 @@ import torch
 from pathpyG.core.graph import Graph
 
 
+def _neighbors(g: Graph, v: str) -> Set:
+    """Return the successors of a node without the node itself, each of them once."""
+    # the mapping accepts a tuple ID also as a list or an array, which cannot be compared with the successors
+    node = g.mapping.to_id(g.mapping.to_idx(v))  # type: ignore[arg-type]
+    return {x for x in g.successors(v) if x != node}
+
+
 def local_clustering_coefficient(g: Graph, u: str) -> float:
     """Calculates the local clustering coefficient $C_u$ for a given node $u$ from a [graph][pathpyG.core.graph.Graph] $G=(V, E)$.
 
     The local clustering coefficient is defined as the fraction of closed
-    triads around node $u$ over the number of possible triads.
+    triads around node $u$ over the number of possible triads. In a directed graph,
+    the neighbors of a node are its successors. Self-loops are ignored, and parallel
+    edges count once.
 
     Args:
         g (Graph): The graph in which to calculate the clustering coefficient.
@@ -19,22 +28,20 @@ def local_clustering_coefficient(g: Graph, u: str) -> float:
 
     Returns:
         float: The local clustering coefficient of node u.
-    """
-    # Compute number of directly connected neighbour pairs
-    k_u = float(len(closed_triads(g, u)))
 
-    # Normalise fraction based on number of possible edges
-    if g.is_directed():
-        if g.out_degrees[u] > 1:
-            return k_u / (g.out_degrees[u] * (g.out_degrees[u] - 1))
-        else:
-            return 0.0
-    else:
-        k_u /= 2.0
-        if g.degrees()[u] > 1:  # type: ignore[index]
-            return 2.0 * k_u / (g.degrees()[u] * (g.degrees()[u] - 1))  # type: ignore[index]
-        else:
-            return 0.0
+    Raises:
+        KeyError: If the node does not exist.
+    """
+    # without node IDs, the mapping returns every index unchanged, also one that belongs to no node
+    if not g.mapping.has_ids and not 0 <= u < g.n:  # type: ignore[operator]
+        raise KeyError(u)
+
+    # In an undirected graph, every edge between two neighbors is counted in both directions,
+    # and so is every pair of neighbors in the denominator
+    k_u = len(_neighbors(g, u))
+    if k_u > 1:
+        return len(closed_triads(g, u)) / (k_u * (k_u - 1))
+    return 0.0
 
 
 def avg_clustering_coefficient(g: Graph) -> float:
@@ -70,19 +77,13 @@ def avg_clustering_coefficient(g: Graph) -> float:
 def closed_triads(g: Graph, v: str) -> Set:
     """Calculates the set of edges that represent a closed triad around a given node $v$.
 
+    These are the edges between two different neighbors of $v$. In a directed graph, the neighbors
+    of a node are its successors. In an undirected graph, each edge is contained in both directions.
+    Self-loops belong to no triad, and parallel edges are contained once.
+
     Args:
         g (Graph): The graph in which to calculate the list of closed triads.
         v (str): The node around which to calculate the closed triads.
     """
-    c_triads: set = set()
-    edges = set()
-
-    # Collect all edges of successors
-    for x in g.successors(v):
-        for y in g.successors(x):
-            edges.add((x, y))
-
-    for x, y in edges:
-        if y in g.successors(v):
-            c_triads.add((x, y))
-    return c_triads
+    neighbors = _neighbors(g, v)
+    return {(x, y) for x in neighbors for y in _neighbors(g, x) if y in neighbors}
