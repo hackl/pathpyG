@@ -215,9 +215,6 @@ _STORED = ("walks", "walk weights", "walk lengths", "walk edges")
 _IN_FILE = ("file walks", "file weights", "file edges", "file nodes")
 _ID_LOOKUPS = ("number of IDs", "ID to index", "index to ID", "indices to IDs", "IDs to indices")
 
-_LETTERS = "0.3.2: get_walk splits the ID of a one-node walk into letters"
-_ONE_INT = "0.3.2: get_walk raises TypeError for a one-node walk with an integer ID"
-_TUPLE = "0.3.2: get_walk splits the tuple ID of a one-node walk into its parts"
 _DROPPED = "0.3.2: an empty first walk drops the last edge of another walk"
 _MINUS_ONE = "0.3.2: append_walks counts -1 edges for an empty walk"
 _LENGTHS = "0.3.2: walks and weights of different lengths are accepted"
@@ -246,7 +243,6 @@ _NO_EDGES = "0.3.3 block 3: no edges and no num_nodes raise RuntimeError"
 #: other exception is a real failure, so a new crash or a broken adapter cannot hide behind an entry.
 SILENT = (AssertionError, pytest.fail.Exception)
 CRASHES: dict[str, type[Exception] | tuple[type[Exception], ...]] = {
-    _ONE_INT: TypeError,
     _NO_WALKS: RuntimeError,
     _EMPTY_CRASH: IndexError,
     _EMPTY_LAST: IndexError,
@@ -267,10 +263,6 @@ CRASHES: dict[str, type[Exception] | tuple[type[Exception], ...]] = {
 
 KNOWN_FAILURES: KnownFailures = {
     # walks
-    **_known(_LETTERS, ("walks",), _via("one_name_alone", *_APPEND, "from_walks")),
-    **_known(_ONE_INT, ("walks",), _via("int_id_alone", *_APPEND, "from_walks")),
-    **_known(_ONE_INT, ("walks",), _via("no_mapping_alone", *_APPEND, "from_walks")),
-    **_known(_TUPLE, ("walks",), _via("tuple_id_alone", *_APPEND, "from_walks")),
     **_known(_DROPPED, ("walk edges",), _via("empty_first", "append_walks")),
     **_known(_MINUS_ONE, ("walk lengths",), _via("empty_first", "append_walks", "both")),
     **_known(_MINUS_ONE, ("walk lengths",), _via("empty_middle", "append_walks")),
@@ -293,7 +285,6 @@ KNOWN_FAILURES: KnownFailures = {
     **_known(_EMPTY_INDEX, _STORED, _via("empty_last", "from_walks")),
     ("mapped nodes", "no_mapping"): _NO_IDENTITY,
     # path files
-    ("file walks", "one_name_alone"): _LETTERS,
     ("file edges", "empty_first"): _DROPPED,
     ("file walks", "empty_first"): _EMPTY_CRASH,
     ("file weights", "large_weights"): _ROUNDED,

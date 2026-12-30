@@ -246,7 +246,7 @@ class PathData:
         """
         start = self.data.dag_num_nodes[:i].sum().item()
         end = start + self.data.dag_num_nodes[i].item()
-        return tuple(self.mapping.to_ids(self.data.node_sequence[start:end].squeeze()).tolist())
+        return tuple(self.mapping.to_ids(self.data.node_sequence[start:end].squeeze(1)).tolist())
 
     def map_node_seq(self, node_seq: list | tuple) -> list:
         """Map a sequence of node indices (e.g. representing a higher-order node) to node IDs.
