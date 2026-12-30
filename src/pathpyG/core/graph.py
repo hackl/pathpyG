@@ -67,6 +67,34 @@ def _stacklevel_of_caller() -> int:
     return level
 
 
+def _warn_if_directedness_differs(first: BaseGraph, second: BaseGraph) -> None:
+    """Warn that the sum of the two graphs is directed if only one of them is undirected."""
+    if first.is_directed() != second.is_directed():
+        warnings.warn(
+            "The sum of a directed and an undirected graph is directed, and each undirected edge appears in it "
+            "in both directions.",
+            stacklevel=_stacklevel_of_caller(),
+        )
+
+
+def _refuse_temporal_graph(graph: Any, function: str) -> None:
+    """Raise a TypeError if a function for static graphs was called with a temporal graph.
+
+    Args:
+        graph: The argument of the function.
+        function: Name of the function that was called, as a user writes it.
+    """
+    # the module of the temporal graph imports this one
+    from pathpyG.core.temporal_graph import TemporalGraph
+
+    if isinstance(graph, TemporalGraph):
+        raise TypeError(
+            f"{function}() needs a static graph and not a {type(graph).__name__}; convert it with "
+            "to_time_aggregated_graph(). The aggregated graph has one edge per pair of nodes, and its edge "
+            "attribute edge_count holds the number of events."
+        )
+
+
 def _take(values: Any, index: torch.Tensor, dim: int = 0) -> Any:
     """Return the values at the given positions of a tensor, an array, a list or a tuple.
 
@@ -713,6 +741,9 @@ class Graph(BaseGraph):
             reduce: Reduction method for node attributes of nodes that are present in both graphs.
                 Can be one of "sum", "mean", "mul", "min", "max". Default is "sum".
 
+        Raises:
+            TypeError: If `other` is a temporal graph.
+
         Examples:
             Adding two graphs without node IDs:
 
@@ -747,16 +778,12 @@ class Graph(BaseGraph):
             Directed graph with 5 nodes and 4 edges
             {'Edge Attributes': {}, 'Graph Attributes': {'num_nodes': "<class 'int'>"}, 'Node Attributes': {}}
         """
-        if self.is_directed() != other.is_directed():
-            warnings.warn(
-                "The sum of a directed and an undirected graph is directed, and each undirected edge appears in it "
-                "in both directions.",
-                stacklevel=_stacklevel_of_caller(),
-            )
+        _refuse_temporal_graph(other, "Graph.__add__")
+        _warn_if_directedness_differs(self, other)
         data, mapping = self._add_data(other, reduce)
         if "time" not in data or not torch.is_tensor(data.time) or data.time.size()[:1] != (data.edge_index.size(1),):
             return Graph(data, mapping=mapping)
-        # The sum of temporal graphs has one timestamp per edge. The constructor cannot tell timestamps of edges
+        # Both graphs can have one timestamp per edge. The constructor cannot tell timestamps of edges
         # from values of nodes with the same name, so it gets them under the name of an edge attribute.
         event_time = "edge_time of the sum"
         data[event_time] = data.time

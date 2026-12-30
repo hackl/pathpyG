@@ -178,12 +178,6 @@ def _known(reason: str, measures: str, names: str = "", all_but: str | None = No
 KNOWN_FAILURES: KnownFailures = {
     **_known("0.3.3 block 1: RollingTimeWindow is empty on a second iteration", "rolling windows twice", all_but=""),
     # ---- 0.3.3
-    # wrong and silent, but the repair changes the return type of `+`
-    **_known(
-        "0.3.3 block 1: t1 + t2 is a static Graph instead of a TemporalGraph",
-        "sum type",
-        all_but="",
-    ),
     **_known(
         "0.3.3 block 1: successors and predecessors crash on a temporal graph (AttributeError: row_ptr)",
         "neighbours",

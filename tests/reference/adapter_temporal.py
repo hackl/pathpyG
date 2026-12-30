@@ -246,8 +246,7 @@ def undirected_events(spec: TemporalSpec) -> dict[str, Any]:
 def temporal_sum(first: TemporalSpec, second: TemporalSpec) -> dict[str, list]:
     """Return the nodes and events of the sum of two temporal graphs."""
     result = _temporal_graph(first) + _temporal_graph(second)
-    events = [(*edge, time) for edge, time in zip(result.edges, plain(result["time"]))]
-    return {"nodes": plain(result.nodes), "events": _by_time(events)}
+    return {"nodes": plain(result.nodes), "events": _by_time(result.temporal_edges)}
 
 
 def sum_is_temporal(spec: TemporalSpec) -> bool:

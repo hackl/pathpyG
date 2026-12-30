@@ -1,5 +1,6 @@
 """Temporal Graph class for handling time-stamped edges."""
 
+import warnings
 from copy import copy
 from functools import cached_property
 from typing import Any, Iterable, Optional, Tuple, Union
@@ -13,7 +14,15 @@ from torch_geometric.data import Data
 from torch_geometric.utils import cumsum
 
 from pathpyG import Graph
-from pathpyG.core.graph import _as_tensor, _take, infer_mapping
+from pathpyG.core.base_graph import BaseGraph
+from pathpyG.core.graph import (
+    _PYG_NODE_ATTRS,
+    _as_tensor,
+    _stacklevel_of_caller,
+    _take,
+    _warn_if_directedness_differs,
+    infer_mapping,
+)
 from pathpyG.core.index_map import IndexMap
 from pathpyG.utils import to_numpy, unique_rows
 
@@ -743,6 +752,110 @@ class TemporalGraph(Graph):
             # The mappings refer to the previous timestamps.
             self.__dict__.pop("tedge_to_index", None)
             self.__dict__.pop("_tedge_to_indices", None)
+
+    def __add__(  # type: ignore[override]  # the sum of temporal graphs is temporal, unlike that of `Graph`
+        self, other: "TemporalGraph", *, reduce: str = "sum"
+    ) -> "TemporalGraph":
+        """Return a temporal graph with the events of this graph and of `other` in the order of time.
+
+        Nodes with the same ID are the same node, and the result has the nodes of both graphs. If the graphs have
+        no node IDs, nodes with the same index are the same node. An event that both graphs have appears twice in
+        the result. Events at the same time are in the order of the graphs.
+
+        The values of the edge attributes stay with their events. An attribute without the prefix `edge_` is also
+        sorted with the events if it has one value per event in both graphs. The one exception is that both graphs and
+        the sum have as many nodes as events, because the values can then belong to the nodes. They are left as they
+        are, with a warning unless PyG uses the name for node attributes, such as `x`.
+
+        A tensor with two or more dimensions is always joined in its columns if its name contains `index` or is
+        `face`, as PyG does it. If such a tensor has one row per event, the sum mixes up its values or raises a
+        `RuntimeError`. A tensor with one row per event needs another name.
+
+        The sum of two undirected graphs is undirected. The sum of a directed and an undirected graph is directed and
+        has each undirected contact in both directions; a warning says so.
+
+        Args:
+            other: Other temporal graph to be combined with this graph
+            reduce: Reduction method for node attributes of nodes that are present in both graphs.
+                Can be one of "sum", "mean", "mul", "min", "max". Default is "sum".
+
+        Raises:
+            TypeError: If `other` is not a temporal graph.
+
+        Examples:
+            >>> import pathpyG as pp
+            >>> t1 = pp.TemporalGraph.from_edge_list([("a", "b", 1), ("b", "c", 4)])
+            >>> t2 = pp.TemporalGraph.from_edge_list([("c", "d", 2)])
+            >>> (t1 + t2).temporal_edges
+            [('a', 'b', 1), ('c', 'd', 2), ('b', 'c', 4)]
+        """
+        if not isinstance(other, BaseGraph):
+            # Python then raises its usual TypeError for operands that cannot be added
+            return NotImplemented
+        if not isinstance(other, TemporalGraph):
+            raise TypeError(
+                f"a TemporalGraph can only be added to another TemporalGraph, got {type(other).__name__}. To add a "
+                "static graph, convert the temporal graph with to_time_aggregated_graph() first; the aggregated "
+                "graph has one edge per pair of nodes, and its edge attribute edge_count holds the number of events."
+            )
+        _warn_if_directedness_differs(self, other)
+        data, mapping = self._add_data(other, reduce)
+        graph = TemporalGraph(data, mapping=mapping)
+        graph._sort_attrs_of_summands(data, self, other)
+        return graph
+
+    def _sort_attrs_of_summands(self, data: Data, first: "TemporalGraph", second: "TemporalGraph") -> None:
+        """Sort the values of events in the sum as the two graphs know them, or warn that it is not clear.
+
+        The constructor of the sum sees only the joined values. If the sum has as many events as nodes, it takes
+        values of events without the prefix `edge_` for values of nodes and does not sort them. It can also sort
+        values that have as many rows as the sum has events by chance, such as the two rows of an attribute with
+        one column per event. The two graphs know better, because PyG joined their values in the dimension of the
+        events.
+
+        Args:
+            data: The data that this graph, the sum, was constructed from. Its events are in the order of the graphs.
+            first: The first summand.
+            second: The second summand.
+        """
+
+        def has_value_per_event(graph: "TemporalGraph", attr: str, dim: int) -> bool:
+            values = graph.data[attr]
+            size = values.size(dim) if isinstance(values, torch.Tensor) else len(values)
+            return size == graph.data.edge_index.size(1)
+
+        order = torch.argsort(data.time, stable=True)
+        is_reordered = not torch.equal(order, torch.arange(len(order), device=order.device))
+        known = set(self._constructed_event_attrs)
+        for attr in sorted({*first.data.keys()} & {*second.data.keys()} - {"edge_index", "time"}):
+            if attr.startswith("node_") or not isinstance(data[attr], (torch.Tensor, list)):
+                continue
+            # the dimension in which PyG joined the values; it joins lists and tuples to a list
+            dim = data.__cat_dim__(attr, data[attr]) if isinstance(data[attr], torch.Tensor) else 0
+            if not isinstance(dim, int):
+                continue
+            if not (has_value_per_event(first, attr, dim) and has_value_per_event(second, attr, dim)):
+                # these are no values of the events, whatever the size of the joined values
+                self.data[attr] = data[attr]
+                self._constructed_event_attrs = [name for name in self._constructed_event_attrs if name != attr]
+                continue
+            # the loaders of PyG add an `e_id`, which is always an attribute of the events
+            belongs_to_events = (
+                attr.startswith("edge_")
+                or attr == "e_id"
+                or attr in known
+                or any(attr in summand._event_attrs() or summand.num_events != summand.n for summand in (first, second))
+            )
+            if belongs_to_events:
+                self.data[attr] = _take(data[attr], order, dim)
+                if attr not in known:
+                    self._constructed_event_attrs = [*self._constructed_event_attrs, attr]
+            elif is_reordered and attr not in _PYG_NODE_ATTRS:
+                warnings.warn(
+                    f"The attribute '{attr}' was taken for a node attribute and not sorted with the events, because both "
+                    "graphs have as many nodes as events. The prefix 'edge_' makes it an attribute of the events.",
+                    stacklevel=_stacklevel_of_caller(),
+                )
 
     def _summary(self) -> str:
         """Return a one-line summary of the temporal graph."""

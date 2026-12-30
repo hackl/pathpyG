@@ -662,8 +662,7 @@ def test_sum_of_several_graphs_keeps_the_timestamps_with_their_edges():
     second = TemporalGraph.from_edge_list([("b", "c", 3), ("a", "c", 4)])
     third = TemporalGraph.from_edge_list([("a", "a", 5)])
     for total in (first + second + third, first + (second + third)):
-        events = [(*edge, time) for edge, time in zip(total.edges, total["time"].tolist())]
-        assert sorted(events, key=lambda event: event[2]) == [
+        assert total.temporal_edges == [
             *first.temporal_edges,
             *second.temporal_edges,
             *third.temporal_edges,
@@ -671,15 +670,64 @@ def test_sum_of_several_graphs_keeps_the_timestamps_with_their_edges():
 
 
 def test_sum_keeps_attributes_and_timestamps_together():
-    """Edge attributes and timestamps of a sum follow the edges in the same way."""
-    first = TemporalGraph.from_edge_list([("c", "a", 1), ("a", "b", 2)])
-    second = TemporalGraph.from_edge_list([("b", "c", 3), ("a", "c", 4)])
+    """Edge attributes and timestamps of a sum are in the order of time."""
+    first = TemporalGraph.from_edge_list([("c", "a", 1), ("a", "b", 4)])
+    second = TemporalGraph.from_edge_list([("b", "c", 3), ("a", "c", 2)])
     for graph in (first, second):
         graph["edge_x"] = graph["time"] * 10
     total = first + second
-    assert total.edges == [("a", "b"), ("a", "c"), ("b", "c"), ("c", "a")]
-    assert total["time"].tolist() == [2, 4, 3, 1]
-    assert total["edge_x"].tolist() == [20, 40, 30, 10]
+    assert total.temporal_edges == [("c", "a", 1), ("a", "c", 2), ("b", "c", 3), ("a", "b", 4)]
+    assert total["edge_x"].tolist() == [10, 20, 30, 40]
+
+
+def test_sum_is_a_temporal_graph():
+    """The sum has the nodes of both graphs, and an event of both graphs twice."""
+    first = TemporalGraph.from_edge_list([("a", "b", 1), ("b", "c", 4)], mapping=IndexMap(["a", "b", "c", "z"]))
+    second = TemporalGraph.from_edge_list([("b", "x", 2), ("b", "c", 4)])
+    first["node_y"], second["node_y"] = torch.tensor([1, 2, 3, 4]), torch.tensor([10, 20, 30])
+    total = first + second
+    assert type(total) is TemporalGraph
+    assert total.temporal_edges == [("a", "b", 1), ("b", "x", 2), ("b", "c", 4), ("b", "c", 4)]
+    assert total.nodes == ["a", "b", "c", "x", "z"]
+    assert total["node_y"].tolist() == [1, 12, 23, 30, 4]
+    assert first.__add__(second, reduce="max")["node_y"].tolist() == [1, 10, 20, 30, 4]
+    # the two graphs stay as they are
+    assert first.num_events == second.num_events == 2
+    assert first.nodes == ["a", "b", "c", "z"]
+    with pytest.raises(TypeError, match="positional argument"):
+        first.__add__(second, "max")
+
+
+def test_sum_sorts_new_timestamps():
+    """Timestamps that were assigned later do not have to be in the order of time."""
+    first = TemporalGraph.from_edge_list([("a", "b", 1), ("b", "c", 2)])
+    first["edge_x"] = torch.tensor([1, 2])
+    first["time"] = torch.tensor([9, 5])
+    second = TemporalGraph.from_edge_list([("a", "c", 7)])
+    second["edge_x"] = torch.tensor([3])
+    total = first + second
+    assert total.temporal_edges == [("b", "c", 5), ("a", "c", 7), ("a", "b", 9)]
+    assert total["edge_x"].tolist() == [2, 3, 1]
+
+
+def test_sum_with_a_graph_without_events():
+    """A graph without events adds its nodes."""
+    empty = TemporalGraph.from_edge_list([], mapping=IndexMap(["x"]))
+    graph = TemporalGraph.from_edge_list([("a", "b", 1)])
+    for total in (empty + graph, graph + empty):
+        assert (total.nodes, total.temporal_edges) == (["a", "b", "x"], [("a", "b", 1)])
+    assert (empty + empty).num_events == 0
+
+
+def test_sum_with_a_static_graph_is_refused():
+    """The sum of a temporal and a static graph has no meaning, in either order."""
+    temporal = TemporalGraph.from_edge_list([("a", "b", 1), ("b", "c", 2)])
+    static = temporal.to_static_graph()
+    for first, second in ((temporal, static), (static, temporal)):
+        with pytest.raises(TypeError, match=r"to_time_aggregated_graph\(\).*one edge per pair of nodes.*edge_count"):
+            first + second
+    with pytest.raises(TypeError, match="can only be added to another TemporalGraph, got EventGraph"):
+        temporal + EventGraph.from_temporal_graph(temporal, delta=1)
 
 
 def test_static_graph_keeps_times_of_nodes():
