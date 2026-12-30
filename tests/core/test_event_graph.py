@@ -541,3 +541,16 @@ def test_shortest_paths_do_not_depend_on_the_returned_temporal_graph():
     shuffled_distances, shuffled_predecessors = event_graph.shortest_paths()
     assert shuffled_distances.tolist() == distances.tolist()
     assert shuffled_predecessors.tolist() == predecessors.tolist()
+
+
+@pytest.mark.parametrize("values", [np.array(["red"]), np.array([[1, 2]]), [7]], ids=["text", "row", "list"])
+def test_reduce_delta_keeps_the_attribute_of_a_single_edge_in_a_sequence(values):
+    # the second event follows the first after two time units
+    temporal_graph = TemporalGraph.from_edge_list([("a", "b", 1), ("b", "c", 3)])
+    event_graph = EventGraph.from_temporal_graph(temporal_graph, delta=3)
+    event_graph.data["edge_x"] = values
+    for decrement, expected in ((1, values), (2, values[:0])):
+        reduced = event_graph.reduce_delta(decrement)
+        assert reduced.m == len(expected)
+        assert type(reduced.data.edge_x) is type(values)
+        assert np.array_equal(reduced.data.edge_x, expected)

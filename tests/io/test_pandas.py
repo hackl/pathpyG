@@ -979,3 +979,14 @@ def test_wrong_tables_of_an_undirected_graph_are_refused():
         with pytest.raises(ValueError, match=f"{num_rows} edges, but the graph has 2 edges.* stored as 4 directed"):
             add_edge_attributes(df, g)
     assert g.edge_attrs() == []
+
+
+def test_text_attribute_of_a_single_row_is_an_array():
+    edge, loop = (pd.DataFrame({"v": ["a"], "w": [w], "label": ["red"]}) for w in "ba")
+    assert df_to_graph(edge).data.edge_label.tolist() == ["red"]
+    assert df_to_graph(edge, is_undirected=True).data.edge_label.tolist() == ["red", "red"]
+    assert df_to_graph(loop, is_undirected=True).data.edge_label.tolist() == ["red"]
+    g = df_to_temporal_graph(edge.assign(t=1))
+    for part in (g, g.get_window(0, 2), g.get_batch(0, 1)):
+        assert part.data.edge_label.tolist() == ["red"]
+    assert g.get_window(2, 3).data.edge_label.tolist() == []

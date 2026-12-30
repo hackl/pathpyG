@@ -370,6 +370,16 @@ def test_from_edge_list_undirected():
     assert isinstance(g.edge_to_index, dict)
 
 
+@pytest.mark.parametrize(
+    "values", [np.array(["red"]), np.array([1.5]), np.array([[1, 2]]), [7]], ids=["text", "number", "row", "list"]
+)
+def test_to_undirected_keeps_the_only_value_of_an_attribute_in_a_sequence(values):
+    # numpy takes a tensor with one element for an integer, which selects the value itself
+    g = Graph(Data(edge_index=torch.tensor([[0], [0]]), num_nodes=1, edge_x=values)).to_undirected()
+    assert type(g.data.edge_x) is type(values)
+    assert np.array_equal(g.data.edge_x, values)
+
+
 def test_to_undirected(simple_graph):
     g_u = simple_graph.to_undirected()
     assert g_u.data.edge_index.is_undirected

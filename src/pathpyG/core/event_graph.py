@@ -14,7 +14,7 @@ from torch_geometric.utils import cumsum
 
 from pathpyG.core.graph import Graph
 from pathpyG.core.index_map import IndexMap
-from pathpyG.core.temporal_graph import TemporalGraph
+from pathpyG.core.temporal_graph import TemporalGraph, _select
 
 logger = logging.getLogger("root")
 
@@ -345,7 +345,7 @@ class EventGraph(Graph):
             if key in self._RESERVED_ATTRS:
                 continue
             if key.startswith("edge_"):
-                data[key] = self.data[key][mask]
+                data[key] = _select(self.data[key], mask)
             else:
                 data[key] = _copy_attr(self.data[key])
 

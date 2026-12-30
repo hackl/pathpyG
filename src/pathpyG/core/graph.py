@@ -421,7 +421,7 @@ class Graph:
             data[node_attr] = self.data[node_attr]
         for edge_attr in self.edge_attrs():
             if edge_attr != "edge_index":
-                data[edge_attr] = self.data[edge_attr][attr_idx]
+                data[edge_attr] = _take(self.data[edge_attr], attr_idx)
 
         return Graph(data, self.mapping)
 
