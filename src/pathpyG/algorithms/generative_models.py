@@ -559,10 +559,11 @@ def molloy_reed(
     n = len(degree_sequence)
     edges: list = []
 
-    if node_ids is None or len(node_ids) != n:
-        node_ids = []
-        for i in range(n):
-            node_ids.append(i)
+    if node_ids is None:
+        node_ids = list(range(n))
+    elif len(node_ids) != n:
+        msg = f"number of node_ids must match the number of nodes, got {len(node_ids)} IDs for {n} nodes"
+        raise ValueError(msg)
 
     # the mapping keeps the order of the nodes and the nodes without edges; there is no IndexMap without IDs.
     # It refuses repeated IDs, with which the loop below might never end

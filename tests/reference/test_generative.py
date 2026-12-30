@@ -23,7 +23,6 @@ from .checks import KnownFailures, assert_no_stale_entries, assert_same, cases
 # where each error is fixed and what is wrong
 NO_NODES = "0.3.3 block 2: a graph without nodes cannot be constructed, IndexMap([]) raises IndexError"
 NO_NODES_NO_EDGE = "0.3.3 block 3: division by zero possible edges, once IndexMap([]) no longer raises IndexError"
-NODE_IDS = "0.3.2: node_ids of the wrong length are discarded without an error"
 WS_FLIPS = "0.3.2: the directed model flips replacement edges, so that out-degrees differ from s"
 WS_FLIPS_ENDLESS = "0.3.2: the directed model flips replacement edges until a node has no free target, and never ends"
 DEFAULT_IDS = "0.3.3 block 3: the default node IDs are the strings '0', '1', ... instead of integers"
@@ -49,7 +48,6 @@ KNOWN_FAILURES: KnownFailures = {
         (NO_NODES, "gnp_log_likelihood", "empty_u"),
         (NO_NODES, "block_model", "no_nodes"),
         (NO_NODES, "molloy_reed_randomize", "empty_u"),
-        (NODE_IDS, "refused", "molloy_reed_ids_length k_regular_ids_length"),
         (MULTIEDGE, "molloy_reed_multi", "four_of_degree_2 six_of_degree_4"),
         (WS_FLIPS, "ws_own_edges", "no_parallel no_loops simple"),
         (WS_FLIPS_ENDLESS, "ws_dense", "n_5_s_4_d"),
