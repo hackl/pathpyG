@@ -249,7 +249,7 @@ class EventGraph(Graph):
         """Return the number of events in the graph."""
         return self.n
 
-    def to(self, device: torch.device) -> "EventGraph":
+    def to(self, device: torch.device | str) -> "EventGraph":
         """Move the event graph and its underlying temporal graph to the given device."""
         super().to(device)
         self.data.node_sequence = self.data.node_sequence.to(device)

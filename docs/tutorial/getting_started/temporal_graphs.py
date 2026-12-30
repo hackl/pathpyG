@@ -62,7 +62,7 @@ def _():
 @app.cell(hide_code=True)
 def _(mo):
     mo.md(r"""
-    We can create a temporal graph object from a list of time-stamped edges. Since `TemporalGraph` is a subclass of the `Graph` class, the internal structures are very similar:
+    We can create a temporal graph object from a list of time-stamped edges. The classes `TemporalGraph` and `Graph` share the class `BaseGraph`, so nodes, node IDs and attributes work in the same way. The edges of a temporal graph are events, and `num_events` returns their number:
     """)
     return
 
@@ -73,14 +73,14 @@ def _(pp):
     t = pp.TemporalGraph.from_edge_list(_tedges)
     print(t.mapping)
     print(t.n)
-    print(t.m)
+    print(t.num_events)
     return (t,)
 
 
 @app.cell(hide_code=True)
 def _(mo):
     mo.md(r"""
-    By default, all temporal graphs are directed. We can create an undirected version a temporal graph as follows:
+    By default, all temporal graphs are directed. We can create an undirected version of a temporal graph as follows. It stores every contact as two events, one in each direction, so `num_events` counts a contact between two different nodes twice:
     """)
     return
 
@@ -90,7 +90,7 @@ def _(t):
     x = t.to_undirected()
     print(x.mapping)
     print(x.n)
-    print(x.m)
+    print(x.num_events)
     return
 
 
@@ -123,7 +123,7 @@ def _(mo):
 def _(t):
     _t1 = t.get_window(0, 4)
     print(_t1)
-    print(_t1.m)
+    print(_t1.num_events)
     print(_t1.start_time)
     print(_t1.end_time)
     return
@@ -141,7 +141,7 @@ def _(mo):
 def _(t):
     _t1 = t.get_batch(1, 6)
     print(_t1)
-    print(_t1.m)
+    print(_t1.num_events)
     print(_t1.start_time)
     print(_t1.end_time)
     return
@@ -239,15 +239,8 @@ def _(t):
 @app.cell(hide_code=True)
 def _(mo):
     mo.md(r"""
-    With the generator functions `edges` and `temporal_edges` we can iterate through the time-ordered (temporal) multi-edges of a temporal graph.
+    With the list `temporal_edges` we can iterate through the time-ordered (temporal) multi-edges of a temporal graph.
     """)
-    return
-
-
-@app.cell
-def _(t):
-    for _v, _w in t.edges:
-        print(_v, _w)
     return
 
 

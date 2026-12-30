@@ -8,7 +8,7 @@ import re
 import warnings
 from decimal import Decimal
 from fractions import Fraction
-from typing import Any, Optional, Union
+from typing import Any, Optional
 
 import numpy as np
 import pandas as pd
@@ -16,6 +16,7 @@ import torch
 from pandas.io.common import get_handle
 from torch_geometric.data import Data
 
+from pathpyG.core.base_graph import BaseGraph
 from pathpyG.core.event_graph import EventGraph
 from pathpyG.core.graph import Graph, _as_tensor, _stacklevel_of_caller
 from pathpyG.core.higher_order_graph import HigherOrderGraph
@@ -396,7 +397,7 @@ def df_to_graph(
     return g
 
 
-def add_node_attributes(df: pd.DataFrame, g: Graph):
+def add_node_attributes(df: pd.DataFrame, g: BaseGraph):
     """Add node attributes from [pandas.DataFrame][] to existing [graph][pathpyG.Graph].
 
     Each row holds the attributes of the node whose ID is in column `v` or, if there is no such column, whose
@@ -460,7 +461,7 @@ def add_node_attributes(df: pd.DataFrame, g: Graph):
     _parse_df_columns(df, g.data, prefixes, idx=row_of_node)
 
 
-def _rows_of_edges(df: pd.DataFrame, g: Graph, time_attr: str | None) -> np.ndarray:
+def _rows_of_edges(df: pd.DataFrame, g: BaseGraph, time_attr: str | None) -> np.ndarray:
     """Return the row of a table that belongs to each stored edge of a graph.
 
     A row belongs to an edge with the same source and target and, with `time_attr`, the same timestamp. If the
@@ -541,7 +542,7 @@ def _has_stored_values(df: pd.DataFrame, data: Data, attr: str, prefix: str) -> 
     return bool(np.isclose(given, stored, rtol=1e-9, atol=0, equal_nan=True).all())
 
 
-def add_edge_attributes(df: pd.DataFrame, g: Graph, time_attr: str | None = None) -> None:
+def add_edge_attributes(df: pd.DataFrame, g: BaseGraph, time_attr: str | None = None) -> None:
     """Add (temporal) edge attributes from [pandas.DataFrame][] to existing [graph][pathpyG.Graph].
 
     Edge attributes are mapped based on source/target node IDs in columns `v` and `w`,
@@ -590,9 +591,12 @@ def add_edge_attributes(df: pd.DataFrame, g: Graph, time_attr: str | None = None
     # check if the number of edges in the data frame is consistent with the graph
     # for a directed graph, the comparison of rows and edges also finds an edge whose number of rows is wrong
     num_stored = g.data.edge_index.size(1)
-    if g.is_undirected() and len(df) not in (g.m, num_stored):
+    source, target = _as_tensor(g.data.edge_index)
+    # an undirected edge or contact is stored in both directions, but a self-loop only once
+    num_undirected = (num_stored + int((source == target).sum())) // 2
+    if g.is_undirected() and len(df) not in (num_undirected, num_stored):
         raise ValueError(
-            f"DataFrame contains {len(df)} edges, but the graph has {g.m} edges, which are stored as {num_stored} "
+            f"DataFrame contains {len(df)} edges, but the graph has {num_undirected} edges, which are stored as {num_stored} "
             "directed edges. Please ensure the DataFrame matches the number of edges in the graph."
         )
 
@@ -739,7 +743,7 @@ def df_to_temporal_graph(
     return g
 
 
-def graph_to_df(graph: Graph, node_indices: Optional[bool] = False) -> pd.DataFrame:
+def graph_to_df(graph: BaseGraph, node_indices: Optional[bool] = False) -> pd.DataFrame:
     """Return a [pandas.DataFrame][] for a given [graph][pathpyG.Graph].
 
     Contains all edges including edge attributes. Node and network-level
@@ -915,7 +919,7 @@ def read_csv_temporal_graph(
 
 
 def write_csv(
-    graph: Union[Graph, TemporalGraph], node_indices: bool = False, path_or_buf: Any = None, **pdargs: Any
+    graph: BaseGraph, node_indices: bool = False, path_or_buf: Any = None, **pdargs: Any
 ) -> None:
     """Store all edges of a graph or temporal graph in a csv file.
 

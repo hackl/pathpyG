@@ -16,6 +16,7 @@ from torch_geometric.data import Data
 from torch_geometric.edge_index import EdgeIndex
 from torch_geometric.testing import get_random_edge_index
 
+import pathpyG as pp
 from pathpyG import Graph, HigherOrderGraph, IndexMap, MultiOrderModel, TemporalGraph
 
 
@@ -219,7 +220,7 @@ def test_sum_of_temporal_graphs_keeps_times_with_edges():
     t2 = TemporalGraph.from_edge_list([("b", "c", 3)])
     with no_warning():
         g = t1 + t2
-    assert list(zip(g.edges, g["time"].tolist())) == [(("a", "b"), 2), (("b", "c"), 3), (("c", "a"), 1)]
+    assert g.temporal_edges == [("c", "a", 1), ("a", "b", 2), ("b", "c", 3)]
 
 
 def unsorted_temporal_graph(events, **attributes):
@@ -236,8 +237,7 @@ def test_sum_of_temporal_graphs_reorders_all_attrs_once(last):
     t2 = unsorted_temporal_graph(second, edge_list=[str(t) for t in times], edge_x=10 * torch.tensor(times))
     with no_warning():
         g = t1 + t2
-    times = dict(zip([1, 2, 3, 5], [("c", "a"), ("a", "b"), ("b", "c"), ("a", "b")]))
-    assert g.edges == [times[t] for t in g["time"].tolist()]
+    assert g.temporal_edges == [("c", "a", 1), ("a", "b", 2), ("b", "c", 3), ("a", "b", 5)][: 3 + len(last)]
     assert g["edge_x"].tolist() == [10 * t for t in g["time"].tolist()]
     assert g["edge_list"] == [str(t) for t in g["time"].tolist()]
     assert set(g.data.keys()) == {"edge_index", "num_nodes", "time", "edge_list", "edge_x"}
@@ -246,11 +246,269 @@ def test_sum_of_temporal_graphs_reorders_all_attrs_once(last):
 def test_sum_of_temporal_graphs_reorders_attrs_without_prefix():
     t1 = unsorted_temporal_graph([(2, 0, 1), (0, 1, 2)], weight=torch.tensor([10, 20]))
     t2 = unsorted_temporal_graph([(1, 2, 3), (0, 1, 5)], weight=torch.tensor([30, 50]))
-    with pytest.warns(UserWarning, match="'weight' was reordered") as record:
+    with no_warning():
+        g = t2 + t1
+    assert g["weight"].tolist() == [10, 20, 30, 50]
+    assert g.temporal_edges == [("c", "a", 1), ("a", "b", 2), ("b", "c", 3), ("a", "b", 5)]
+
+
+def test_sum_of_temporal_graphs_reorders_attrs_without_prefix_if_there_are_as_many_nodes_as_events():
+    # the number of values no longer tells whether they belong to the nodes or to the events, but both graphs know it
+    t1 = unsorted_temporal_graph([(2, 0, 4), (0, 1, 2)], weight=torch.tensor([40, 20]), x=torch.tensor([7, 8, 9]))
+    t2 = unsorted_temporal_graph([(1, 2, 3)], weight=torch.tensor([30]), x=torch.tensor([4, 5, 6]))
+    with no_warning():
         g = t1 + t2
-    assert len(record) == 1
-    assert g["weight"].tolist() == [10 * t for t in g["time"].tolist()]
-    assert g.edges == [("a", "b"), ("a", "b"), ("b", "c"), ("c", "a")]
+        assert (g + t2)["weight"].tolist() == [20, 30, 30, 40]
+    assert g.n == g.num_events == 3
+    assert g["weight"].tolist() == [20, 30, 40]
+    # values of the nodes are put one after the other
+    assert g["x"].tolist() == [7, 8, 9, 4, 5, 6]
+
+
+def temporal_graph_with_weight(events, assign=True):
+    """Return a temporal graph of the nodes in `events`, whose attribute `weight` is ten times the timestamp."""
+    graph = TemporalGraph.from_edge_list(events)
+    weight = 10 * graph.data.time
+    if assign:
+        graph["weight"] = weight
+        return graph
+    return TemporalGraph(Data(**graph.data.to_dict(), weight=weight), mapping=graph.mapping)
+
+
+@pytest.mark.parametrize("assign", [True, False], ids=["assigned afterwards", "given to the constructor"])
+@pytest.mark.parametrize(
+    "first, second",
+    [
+        # only the sum has as many nodes as events
+        ([("a", "b", 3), ("b", "c", 4)], [("c", "d", 1), ("d", "a", 2)]),
+        # one of the two graphs has as many nodes as events as well
+        ([("a", "b", 2), ("b", "c", 3), ("c", "a", 4)], [("d", "a", 1)]),
+        # two graphs with one event
+        ([("a", "b", 2)], [("b", "a", 1)]),
+    ],
+)
+def test_sum_of_temporal_graphs_keeps_weights_with_events_if_one_graph_tells(first, second, assign):
+    t1, t2 = temporal_graph_with_weight(first, assign), temporal_graph_with_weight(second, assign)
+    with no_warning():
+        sums = [t1 + t2, t2 + t1]
+    for g in sums:
+        assert g.n == g.num_events
+        assert g["time"].tolist() == sorted(g["time"].tolist())
+        assert g["weight"].tolist() == [10 * time for time in g["time"].tolist()]
+
+
+def test_sum_of_temporal_graphs_warns_if_values_can_belong_to_nodes():
+    # both graphs and the sum have as many nodes as events
+    t1 = temporal_graph_with_weight([("a", "b", 3), ("b", "a", 4)])
+    t2 = temporal_graph_with_weight([("c", "d", 1), ("d", "c", 2)])
+    for graph in (t1, t2):
+        graph["x"], graph["e_id"], graph["edge_x"] = (graph["weight"].clone() for _ in range(3))
+    with pytest.warns(UserWarning) as record:
+        g = t1 + t2
+    [warning] = record
+    assert "'weight' was taken for a node attribute and not sorted with the events" in str(warning.message)
+    assert "prefix 'edge_'" in str(warning.message)
+    assert warning.filename == __file__
+    assert g["weight"].tolist() == g["x"].tolist() == [30, 40, 10, 20]
+    assert g["edge_x"].tolist() == g["e_id"].tolist() == [10, 20, 30, 40]
+    # nothing has to be sorted
+    with no_warning():
+        assert (t2 + t1)["weight"].tolist() == [10, 20, 30, 40]
+
+
+def test_sum_of_temporal_graphs_keeps_values_of_nodes_in_place():
+    # the values of the nodes have the length of the events only when they are put one after the other
+    t1 = TemporalGraph.from_edge_list([("a", "b", 4), ("b", "a", 5), ("a", "b", 6)])
+    t2 = TemporalGraph.from_edge_list([("c", "d", 1), ("d", "e", 2)])
+    t1["size"], t2["size"] = torch.tensor([1, 2]), torch.tensor([3, 4, 5])
+    with no_warning():
+        g = t1 + t2
+    assert g.n == g.num_events == 5
+    assert g["size"].tolist() == [1, 2, 3, 4, 5]
+
+
+def test_sum_of_temporal_graphs_is_known_as_a_summand():
+    # the sum has as many nodes as events, but it still knows that the weights belong to the events
+    t = unsorted_temporal_graph([(2, 0, 4), (0, 1, 2)], weight=torch.tensor([40, 20]))
+    t += unsorted_temporal_graph([(1, 2, 3)], weight=torch.tensor([30]))
+    # with one event and four nodes, or with as many nodes as events
+    loop = Data(edge_index=torch.tensor([[0], [0]]), time=torch.tensor([1]), num_nodes=1, weight=torch.tensor([10]))
+    for last in (temporal_graph_with_weight([("d", "a", 1)]), TemporalGraph(loop, mapping=IndexMap(["d"]))):
+        with no_warning():
+            g = t + last
+        assert g.n == g.num_events == 4
+        assert g["weight"].tolist() == [10, 20, 30, 40]
+
+
+def test_sum_of_temporal_graphs_keeps_the_order_of_simultaneous_events():
+    t1 = unsorted_temporal_graph([(0, 1, 5), (1, 2, 5)], weight=torch.tensor([1, 2]))
+    t2 = unsorted_temporal_graph([(2, 0, 1)], weight=torch.tensor([3]))
+    g = t1 + t2
+    assert g.temporal_edges == [("c", "a", 1), ("a", "b", 5), ("b", "c", 5)]
+    assert g["weight"].tolist() == [3, 1, 2]
+
+
+@pytest.mark.parametrize("assign", [True, False])
+@pytest.mark.parametrize("num_events", [1, 2, 3])
+def test_sum_of_temporal_graphs_sorts_values_in_the_last_dimension(assign, num_events):
+    # PyG joins an attribute along its last dimension if its name contains "index", so the events are there,
+    # also if the sum has two events and the attribute two rows
+    def graph(events):
+        t = TemporalGraph.from_edge_list(events, mapping=IndexMap(["a", "b", "c", "d"]))
+        pairs = torch.stack([t.data.time, 10 * t.data.time])
+        if assign:
+            t["pair_index"] = pairs
+            return t
+        return TemporalGraph(Data(**t.data.to_dict(), pair_index=pairs), mapping=t.mapping)
+
+    g = graph([("a", "b", 3), ("b", "c", 4), ("b", "d", 5)][:num_events]) + graph([("c", "d", 1)])
+    times = g.data.time.tolist()
+    assert times == [1, 3, 4, 5][: num_events + 1]
+    assert g["pair_index"].tolist() == [times, [10 * time for time in times]]
+
+
+def _temporal_graph_with(times, name, values, num_nodes=4):
+    """Return a temporal graph with one event per timestamp, in the given order, and an attribute."""
+    num_events = len(times)
+    edge_index = torch.stack([torch.arange(num_events), torch.arange(1, num_events + 1)]) % num_nodes
+    return TemporalGraph(Data(edge_index=edge_index, time=torch.tensor(times), num_nodes=num_nodes, **{name: values}))
+
+
+@pytest.mark.parametrize("name", ["edge_label_index", "edge_pair_index"])
+def test_sum_of_temporal_graphs_keeps_rows_that_are_no_events(name):
+    # two rows and two events in the sum, but three and two columns for one event each
+    first, second = torch.tensor([[0, 0, 0], [1, 2, 3]]), torch.tensor([[1, 1], [2, 3]])
+    total = _temporal_graph_with([3], name, first) + _temporal_graph_with([1], name, second)
+    assert total.data.time.tolist() == [1, 3]
+    assert total[name].tolist() == torch.cat([first, second], dim=1).tolist()
+
+
+@pytest.mark.parametrize("rows", [2, 3])
+@pytest.mark.parametrize("num_events", [1, 2, 3])
+def test_sum_of_temporal_graphs_sorts_columns_with_a_prefix(num_events, rows):
+    def values(times):
+        return torch.stack([10**row * torch.tensor(times) for row in range(rows)])
+
+    times = [3, 4, 5][:num_events]
+    # the constructor of the sum takes the rows for the events if there are as many
+    first = _temporal_graph_with(times, "edge_pair_index", values(times))
+    second = _temporal_graph_with([1], "edge_pair_index", values([1]))
+    assert (first + second)["edge_pair_index"].tolist() == values([1, *times]).tolist()
+
+
+def test_sum_of_temporal_graphs_is_known_as_a_summand_for_values_in_columns():
+    def graph(events, nodes):
+        source, target, times = zip(*events)
+        data = Data(edge_index=torch.tensor([source, target]), time=torch.tensor(times), num_nodes=len(nodes))
+        data["pair_index"] = torch.tensor([times, [10 * time for time in times]])
+        return TemporalGraph(data, mapping=IndexMap(nodes))
+
+    with no_warning():
+        nodes = ["a", "b", "c"]
+        total = graph([(2, 0, 4), (0, 1, 2)], nodes) + graph([(1, 2, 3)], nodes) + graph([(0, 0, 1)], ["d"])
+    assert total.n == total.num_events
+    assert total["pair_index"].tolist() == [[1, 2, 3, 4], [10, 20, 30, 40]]
+
+
+def test_sum_of_temporal_graphs_does_not_warn_about_values_that_it_sorted():
+    # both graphs have as many nodes as events, the sum does not
+    def graph(times):
+        data = Data(edge_index=torch.tensor([[0, 1], [1, 0]]), time=torch.tensor(times), num_nodes=2)
+        return TemporalGraph(data.update({"pair_index": torch.tensor([times, [10 * time for time in times]])}))
+
+    with no_warning():
+        total = graph([3, 5]) + graph([1, 4])
+    assert total["pair_index"].tolist() == [[1, 3, 4, 5], [10, 30, 40, 50]]
+
+
+@pytest.mark.parametrize("name", ["label", "edge_label"])
+@pytest.mark.parametrize("types", [(tuple, tuple), (list, tuple), (tuple, list), (list, list)])
+def test_sum_of_temporal_graphs_sorts_lists_and_tuples(name, types):
+    first = _temporal_graph_with([2, 5], name, types[0](["two", "five"]))
+    second = _temporal_graph_with([3], name, types[1](["three"]))
+    assert (first + second)[name] == ["two", "three", "five"]
+
+
+def test_sum_of_temporal_graphs_sorts_sparse_values():
+    def graph(time):
+        t = TemporalGraph.from_edge_list([("a", "b", time)])
+        t.data["weight"] = torch.tensor([[time, 10 * time]]).to_sparse()
+        return t
+
+    total = graph(5) + graph(2)
+    assert total.data.time.tolist() == [2, 5]
+    assert total.data["weight"].to_dense().tolist() == [[2, 20], [5, 50]]
+
+
+def test_sum_of_temporal_graphs_joins_values_if_only_one_graph_has_one_per_event():
+    first = _temporal_graph_with([3, 4], "weight", torch.tensor([3, 4]))
+    second = _temporal_graph_with([1], "weight", torch.tensor([7, 8, 9]))
+    assert (first + second)["weight"].tolist() == [3, 4, 7, 8, 9]
+    assert (second + first)["weight"].tolist() == [7, 8, 9, 3, 4]
+
+
+def test_sum_of_temporal_graphs_joins_lists_that_are_no_events():
+    first = _temporal_graph_with([3], "names", ["x", "y"])
+    second = _temporal_graph_with([1, 2], "names", ["z"])
+    # three events and three names in the sum
+    assert (first + second)["names"] == ["x", "y", "z"]
+
+
+def test_sum_of_temporal_graphs_does_not_take_joined_values_for_events():
+    # three events and three values in the sum, which new timestamps do not move
+    total = _temporal_graph_with([1], "size", torch.tensor([1, 2])) + _temporal_graph_with(
+        [2, 3], "size", torch.tensor([3])
+    )
+    total["time"] = torch.tensor([3, 2, 1])
+    assert total._in_time_order()["size"].tolist() == [1, 2, 3]
+
+
+def _pair_of_nodes_with(times, nodes, **attrs):
+    """Return a temporal graph with as many nodes as events, in which each attribute holds the timestamps."""
+    data = Data(edge_index=torch.tensor([[0, 1], [1, 0]]), time=torch.tensor(times), num_nodes=2)
+    for name in attrs:
+        data[name] = torch.tensor(times)
+    graph = TemporalGraph(data, mapping=IndexMap(nodes))
+    return graph
+
+
+def test_sum_of_temporal_graphs_does_not_warn_about_values_with_the_prefix_of_nodes():
+    with no_warning():
+        total = _pair_of_nodes_with([3, 4], ["a", "b"], node_x=True) + _pair_of_nodes_with(
+            [1, 2], ["c", "d"], node_x=True
+        )
+    assert total.data.time.tolist() == [1, 2, 3, 4]
+    assert total["node_x"].tolist() == [3, 4, 1, 2]
+
+
+def test_sum_of_temporal_graphs_warns_in_the_order_of_the_names():
+    names = [f"{letter}_value" for letter in "zyxwvu"]
+    first, second = _pair_of_nodes_with([3, 4], ["a", "b"]), _pair_of_nodes_with([1, 2], ["c", "d"])
+    for graph in (first, second):
+        for name in names:
+            graph.data[name] = graph.data.time.clone()
+    with pytest.warns(UserWarning, match="was taken for a node attribute") as record:
+        first + second
+    assert [str(warning.message).split("'")[1] for warning in record] == sorted(names)
+
+
+def test_sum_of_temporal_graphs_is_a_temporal_graph_for_plots_and_files(tmp_path):
+    total = TemporalGraph.from_edge_list([("a", "b", 3)]) + TemporalGraph.from_edge_list([("b", "c", 1)])
+    file = tmp_path / "sum.csv"
+    pp.io.write_csv(total, path_or_buf=file)
+    assert file.read_text().split() == ["v,w,t", "b,c,1", "a,b,3"]
+    # the events are shown over time, which matplotlib cannot draw
+    with pytest.raises(ValueError, match="not supported"):
+        pp.plot(total, filename=str(tmp_path / "sum.png"))
+
+
+@pytest.mark.parametrize("other", [5, None, "graph"])
+def test_sum_of_a_temporal_graph_and_no_graph(other):
+    t = TemporalGraph.from_edge_list([("a", "b", 1)])
+    with pytest.raises(TypeError, match="unsupported operand"):
+        t + other
+    with pytest.raises(TypeError, match="unsupported operand"):
+        sum([t, t])
 
 
 def test_sum_keeps_times_in_a_column_with_edges():
@@ -615,7 +873,8 @@ def test_add_directed_and_undirected_graph_warns(graph_class, time):
         with pytest.warns(UserWarning, match="is directed, and each undirected edge .* in both directions") as record:
             g = first + second
         assert g.is_directed()
-        assert sorted(g.edges) == [("a", "b"), ("a", "b"), ("b", "a"), ("b", "c")]
+        edges = g.edges if graph_class is Graph else [(v, w) for v, w, _ in g.temporal_edges]
+        assert sorted(edges) == [("a", "b"), ("a", "b"), ("b", "a"), ("b", "c")]
         [warning] = record
         assert warning.filename == __file__
         assert "g = first + second" in linecache.getline(__file__, warning.lineno)

@@ -54,7 +54,7 @@ class TestReadSql:
         g = read_sql(str(db_path), time_name="timestamp")
 
         assert len(g.nodes) == 3
-        assert len(g.edges) == 3
+        assert len(g.temporal_edges) == 3
         assert "time" in g.data
         assert g.data["time"].tolist() == [0, 10, 25]
 

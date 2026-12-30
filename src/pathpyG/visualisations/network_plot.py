@@ -42,7 +42,7 @@ from pathpyG.visualisations.utils import image_to_base64, rgb_to_hex
 
 # pseudo load class for type checking
 if TYPE_CHECKING:
-    from pathpyG.core.graph import Graph
+    from pathpyG.core.base_graph import BaseGraph
 
 
 # create logger
@@ -57,7 +57,7 @@ class NetworkPlot(PathPyPlot):
     simple and higher-order networks with flexible attribute assignment.
 
     Attributes:
-        network: Graph instance being visualized
+        network: Graph or TemporalGraph instance being visualized
         node_args: Node-specific styling arguments
         edge_args: Edge-specific styling arguments
         attributes: Standard visual attributes (color, size, opacity, image)
@@ -69,7 +69,7 @@ class NetworkPlot(PathPyPlot):
 
     _kind = "network"
 
-    def __init__(self, network: Graph, **kwargs: Any) -> None:
+    def __init__(self, network: BaseGraph, **kwargs: Any) -> None:
         """Initialize network plot with graph and styling options.
 
         Processes node/edge arguments, updates configuration, and generates
@@ -77,7 +77,7 @@ class NetworkPlot(PathPyPlot):
         are automatically assigned to respective components.
 
         Args:
-            network: Graph instance to visualize
+            network: Graph or TemporalGraph instance to visualize. The events of a temporal graph are drawn as edges.
             **kwargs: Styling options (node_color, edge_size, layout, etc.)
         """
         super().__init__()
@@ -170,8 +170,10 @@ class NetworkPlot(PathPyPlot):
         !!! warning "No support for networks with multiedges"
             For efficiency, duplicate edges are removed.
         """
-        # initialize values
-        edges: pd.DataFrame = pd.DataFrame(index=pd.MultiIndex.from_tuples(self.network.edges, names=["source", "target"]))
+        # initialize values; the plot of a temporal graph without its times has an edge for every event
+        edges: pd.DataFrame = pd.DataFrame(
+            index=pd.MultiIndex.from_tuples(self.network._node_pairs(), names=["source", "target"])
+        )
         # if higher-order network, convert node tuples to string representation
         if self.network.mapping.has_tuple_ids:
             edges.index = edges.index.map(lambda x: (self.config["separator"].join(map(str, x[0])), self.config["separator"].join(map(str, x[1]))))

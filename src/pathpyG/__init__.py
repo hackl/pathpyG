@@ -7,6 +7,7 @@ from importlib.metadata import version as get_version
 # We set the version in pyproject.toml because dynamic versioning is currently not supported by uv_build
 __version__ = get_version("pathpyG")
 
+from pathpyG.core.base_graph import BaseGraph
 from pathpyG.core.graph import Graph
 from pathpyG.core.higher_order_graph import HigherOrderGraph
 from pathpyG.core.index_map import IndexMap
@@ -21,6 +22,7 @@ from pathpyG.utils.progress import tqdm
 from pathpyG.visualisations import layout, plot
 
 __all__ = [
+    "BaseGraph",
     "Graph",
     "HigherOrderGraph",
     "TemporalGraph",

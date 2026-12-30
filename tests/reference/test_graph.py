@@ -66,7 +66,6 @@ KNOWN_FAILURES: KnownFailures = {
     ("from_generator", "path3_d"): "0.3.3 block 1: from_edge_list() raises a TypeError for a generator",
     ("sum_one_sided", "path3_d"): "0.3.3 block 1: AttributeError if only one of the graphs has an attribute",
     ("missing_neighbour_index", "path3_d"): "0.3.3 block 1: an index out of range gives a tensor of floats",
-    ("largest_temporal", "t_chain"): "0.3.3 block 1: a temporal graph becomes a static graph without time stamps",
     **failing(
         "average_path_length",
         NOT_CONNECTED,

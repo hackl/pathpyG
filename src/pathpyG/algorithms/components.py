@@ -14,7 +14,7 @@ from torch_geometric.data import Data
 from torch_geometric.typing import TensorFrame
 from torch_geometric.utils import subgraph
 
-from pathpyG.core.graph import Graph, _take
+from pathpyG.core.graph import Graph, _refuse_temporal_graph, _take
 from pathpyG.core.index_map import IndexMap
 
 
@@ -30,6 +30,7 @@ def connected_components(graph: Graph, connection="weak") -> Tuple[int, _np.ndar
         Tuple[int, np.ndarray]: A tuple containing the number of connected components and
             an array with component labels for each node.
     """
+    _refuse_temporal_graph(graph, "connected_components")
     m = graph.sparse_adj_matrix()
     n, labels = _cc(m, directed=graph.is_directed(), connection=connection, return_labels=True)
     return n, labels
@@ -58,6 +59,7 @@ def largest_connected_component(graph: Graph, connection="weak") -> Graph:
     Returns:
         Graph: A new graph instance containing only the largest connected component.
     """
+    _refuse_temporal_graph(graph, "largest_connected_component")
     m = graph.sparse_adj_matrix()
     _, labels = _cc(m, directed=graph.is_directed(), connection=connection, return_labels=True)
 

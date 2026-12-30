@@ -11,6 +11,9 @@ nav = mkdocs_gen_files.Nav()
 ignored_modules_path = Path("docs", "reference", "ignored_modules.yaml")
 ignored_modules = yaml.safe_load(ignored_modules_path.read_text("utf-8"))
 
+# On these pages, the members that the class inherits are listed as well
+pages_with_inherited_members = {"pathpyG.core.graph", "pathpyG.core.temporal_graph"}
+
 for path in sorted(Path("src").rglob("*.py")):
     if ignored_modules and str(path.relative_to(".")) in ignored_modules:
         print(f"Skipping {path} as it is in the ignored modules list.")
@@ -42,6 +45,8 @@ for path in sorted(Path("src").rglob("*.py")):
         with mkdocs_gen_files.open(full_doc_path, "w") as fd:
             ident = ".".join(parts)
             fd.write(f"::: {ident}")
+            if ident in pages_with_inherited_members:
+                fd.write("\n    options:\n      inherited_members: true\n")
     else:
         print(f"File {full_doc_path} already exists, skipping.")
 

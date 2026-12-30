@@ -58,6 +58,7 @@ from enum import Enum
 from typing import Any, Optional
 
 from pathpyG import config
+from pathpyG.core.base_graph import BaseGraph
 from pathpyG.core.graph import Graph
 from pathpyG.core.temporal_graph import TemporalGraph
 from pathpyG.visualisations._d3js.backend import D3jsBackend
@@ -159,7 +160,7 @@ def _get_plot_backend(backend: Optional[str], filename: Optional[str], default: 
     return getattr(module, f"{_backend.capitalize()}Backend")
 
 
-def plot(graph: Graph, kind: Optional[str] = None, show_labels=None, **kwargs: Any) -> PlotBackend:
+def plot(graph: BaseGraph, kind: Optional[str] = None, show_labels=None, **kwargs: Any) -> PlotBackend:
     """Make plot of pathpyG objects.
 
     Creates and displays a plot for a given `pathpyG` object. This function can

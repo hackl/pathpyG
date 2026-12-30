@@ -548,7 +548,7 @@ def _(mo):
 def _(cumsum, pp, t, torch):
     def build_edge_index_sorted(g: pp.TemporalGraph, delta: int = 1):  # noqa: D103
         src, dst = g.data.edge_index.as_tensor()
-        indices = torch.arange(g.m)
+        indices = torch.arange(g.num_events)
 
         # Replace the timestamps by their ranks and find the end of the time window for each of them
         unique_t, rank = torch.unique(g.data.time, return_inverse=True)

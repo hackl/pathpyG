@@ -16,6 +16,7 @@ from pathpyG.algorithms.centrality import (
     temporal_closeness_centrality,
 )
 from pathpyG.core.graph import Graph
+from pathpyG.core.temporal_graph import TemporalGraph
 
 
 def test_closeness_centrality(simple_graph):
@@ -189,3 +190,18 @@ def test_temporal_closeness(long_temporal_graph):
         "h": 28.0,
         "i": 24.0,
     }
+
+
+@pytest.mark.parametrize("undirected", [False, True])
+def test_temporal_centralities_of_a_static_graph_with_timestamps(undirected):
+    t = TemporalGraph.from_edge_list([("a", "b", 1), ("b", "c", 2), ("c", "a", 3), ("c", "d", 3), ("e", "f", 2)])
+    if undirected:
+        t = t.to_undirected()
+    # a static graph with one timestamp per edge, which has no `num_events`
+    g = Graph(t.data, t.mapping)
+    betweenness = temporal_betweenness_centrality(g, delta=1)
+    assert betweenness["b"] > 0
+    assert betweenness == temporal_betweenness_centrality(t, delta=1)
+    closeness = temporal_closeness_centrality(g, delta=1)
+    assert closeness["c"] > 0
+    assert closeness == temporal_closeness_centrality(t, delta=1)

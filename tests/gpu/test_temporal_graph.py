@@ -19,11 +19,11 @@ def test_get_window(long_temporal_graph, gpu):
 
     t_1 = long_temporal_graph.get_window(1, 9)
     assert t_1.n == 9
-    assert t_1.m == 4
+    assert t_1.num_events == 4
     t_2 = long_temporal_graph.get_window(9, 13)
     # N defined by largest node index!
     assert t_2.n == 9
-    assert t_2.m == 4
+    assert t_2.num_events == 4
 
     assert t_1.data.edge_index.device == gpu
     assert t_2.data.edge_index.device == gpu

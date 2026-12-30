@@ -4,7 +4,7 @@ from typing import Set
 
 import torch
 
-from pathpyG.core.graph import Graph
+from pathpyG.core.graph import Graph, _refuse_temporal_graph
 
 
 def _neighbors(g: Graph, v: str) -> Set:
@@ -32,6 +32,7 @@ def local_clustering_coefficient(g: Graph, u: str) -> float:
     Raises:
         KeyError: If the node does not exist.
     """
+    _refuse_temporal_graph(g, "local_clustering_coefficient")
     # without node IDs, the mapping returns every index unchanged, also one that belongs to no node
     if not g.mapping.has_ids and not 0 <= u < g.n:  # type: ignore[operator]
         raise KeyError(u)
@@ -71,6 +72,7 @@ def avg_clustering_coefficient(g: Graph) -> float:
     Returns:
         float: The average clustering coefficient of the graph.
     """
+    _refuse_temporal_graph(g, "avg_clustering_coefficient")
     return torch.mean(torch.tensor([local_clustering_coefficient(g, v) for v in g.nodes], dtype=torch.float32)).item()
 
 
@@ -85,5 +87,6 @@ def closed_triads(g: Graph, v: str) -> Set:
         g (Graph): The graph in which to calculate the list of closed triads.
         v (str): The node around which to calculate the closed triads.
     """
+    _refuse_temporal_graph(g, "closed_triads")
     neighbors = _neighbors(g, v)
     return {(x, y) for x in neighbors for y in _neighbors(g, x) if y in neighbors}

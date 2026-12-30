@@ -1,6 +1,7 @@
 # pylint: disable=missing-function-docstring,missing-module-docstring
 
 import numpy as np
+import pandas as pd
 import pytest
 import torch
 from torch_geometric import EdgeIndex
@@ -317,3 +318,14 @@ def test_to_dbgnn_data_rejects_order_zero():
     model = MultiOrderModel.from_path_data(weighted_paths(), max_order=1)
     with pytest.raises(ValueError, match="at least 1"):
         model.to_dbgnn_data(max_order=0)
+
+
+@pytest.mark.parametrize("sequence", [torch.tensor, np.array, pd.Index])
+def test_weights_follow_new_timestamps(sequence):
+    """The weights of the events stay with them in the model of the whole graph."""
+    t = TemporalGraph.from_edge_list([("a", "b", 1), ("b", "c", 2), ("c", "a", 3), ("a", "c", 4)])
+    t.data["edge_weight"] = sequence([10.0, 20.0, 30.0, 40.0])
+    t["time"] = torch.tensor([4, 3, 2, 1])
+    layer = MultiOrderModel.from_temporal_graph(t, delta=1, max_order=1).layers[1]
+    counts = dict(zip(layer.edges, layer.data.edge_num_walks.tolist()))
+    assert counts == {("a", "b"): 10, ("b", "c"): 20, ("c", "a"): 30, ("a", "c"): 40}

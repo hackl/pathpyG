@@ -12,6 +12,7 @@ from pathpyG.algorithms.temporal import (
     walk_counts,
 )
 from pathpyG.core.event_graph import EventGraph
+from pathpyG.core.graph import Graph
 from pathpyG.core.temporal_graph import TemporalGraph
 
 
@@ -155,7 +156,7 @@ def walk_ids(path_data):
 def test_walk_counts_match_enumeration(long_temporal_graph, delta, length):
     """The dynamic program must count exactly the walks an explicit enumeration finds."""
     event_graph = EventGraph.build_edge_index(long_temporal_graph, delta)
-    num_events = long_temporal_graph.m
+    num_events = long_temporal_graph.num_events
     following = walk_counts(event_graph, num_events, length)
     assert float(following[length].sum()) == len(enumerate_walks(long_temporal_graph, delta, length + 1))
 
@@ -165,7 +166,7 @@ def test_walk_counts_match_enumeration(long_temporal_graph, delta, length):
 def test_walk_counts_reverse_matches_forward_total(long_temporal_graph, delta, length):
     """Counting backwards finds the same walks, only anchored at the other end."""
     event_graph = EventGraph.build_edge_index(long_temporal_graph, delta)
-    num_events = long_temporal_graph.m
+    num_events = long_temporal_graph.num_events
     following = walk_counts(event_graph, num_events, length)
     preceding = walk_counts(event_graph, num_events, length, reverse=True)
     assert float(following[length].sum()) == pytest.approx(float(preceding[length].sum()))
@@ -255,3 +256,17 @@ def test_extract_causal_paths_does_not_warn_if_nothing_is_cut(edges, max_length)
 def test_extract_causal_paths_on_isolated_events():
     graph = TemporalGraph.from_edge_list([("a", "b", 1), ("c", "d", 99)])
     assert walk_ids(extract_causal_paths(graph, delta=1)) == [("a", "b"), ("c", "d")]
+
+
+@pytest.mark.parametrize("undirected", [False, True])
+def test_temporal_shortest_paths_of_a_static_graph_with_timestamps(undirected):
+    t = TemporalGraph.from_edge_list([("a", "b", 1), ("b", "c", 2), ("c", "a", 3), ("c", "d", 3), ("e", "f", 2)])
+    if undirected:
+        t = t.to_undirected()
+    # a static graph with one timestamp per edge, which has no `num_events`
+    g = Graph(t.data, t.mapping)
+    dist, pred = temporal_shortest_paths(g, delta=1)
+    expected_dist, expected_pred = temporal_shortest_paths(t, delta=1)
+    assert dist[0, 1] == 1
+    np.testing.assert_array_equal(dist, expected_dist)
+    np.testing.assert_array_equal(pred, expected_pred)

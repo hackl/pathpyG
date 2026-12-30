@@ -100,10 +100,20 @@ def data_before_and_after_construction(spec: TemporalSpec) -> tuple[dict, dict]:
     return before, {"edge_index": plain(data.edge_index), "time": plain(data.time)}
 
 
+def _number_of_contacts(graph: pp.TemporalGraph) -> int:
+    """Return the number of events, or of contacts in an undirected graph, which stores one in both directions."""
+    if graph.is_directed():
+        return graph.num_events
+    self_loops = sum(source == target for source, target, _ in graph.temporal_edges)
+    pairs, rest = divmod(graph.num_events - self_loops, 2)
+    assert rest == 0, "an event of an undirected graph has no opposite direction"
+    return pairs + self_loops
+
+
 def temporal_size(spec: TemporalSpec, seed: int | None = None) -> dict[str, int]:
     """Return the number of nodes and of edges."""
     graph = _temporal_graph(spec, seed)
-    return {"n": graph.n, "m": graph.m}
+    return {"n": graph.n, "m": _number_of_contacts(graph)}
 
 
 def temporal_time_range(spec: TemporalSpec, seed: int | None = None) -> list[float]:
@@ -120,17 +130,12 @@ def temporal_summary_numbers(spec: TemporalSpec) -> list[int]:
 
 def temporal_degrees(spec: TemporalSpec, mode: str) -> dict[Any, int]:
     """Return the number of events that end ("in") or start ("out") at each node."""
-    return per_node(spec, _temporal_graph(spec).degrees(mode=mode))
+    return per_node(spec, _temporal_graph(spec).to_static_graph().degrees(mode=mode))
 
 
 def temporal_neighbours(spec: TemporalSpec) -> dict[Any, dict[str, list]]:
-    """Return the different successors and predecessors of each node, sorted.
-
-    A temporal graph that does not offer these methods itself is asked through its static graph.
-    """
-    graph = _temporal_graph(spec)
-    if not hasattr(graph, "successors"):
-        graph = graph.to_static_graph()
+    """Return the different successors and predecessors of each node in the static graph, sorted."""
+    graph = _temporal_graph(spec).to_static_graph()
     return {
         node: {
             "successors": sorted(set(graph.successors(node))),
@@ -246,8 +251,7 @@ def undirected_events(spec: TemporalSpec) -> dict[str, Any]:
 def temporal_sum(first: TemporalSpec, second: TemporalSpec) -> dict[str, list]:
     """Return the nodes and events of the sum of two temporal graphs."""
     result = _temporal_graph(first) + _temporal_graph(second)
-    events = [(*edge, time) for edge, time in zip(result.edges, plain(result["time"]))]
-    return {"nodes": plain(result.nodes), "events": _by_time(events)}
+    return {"nodes": plain(result.nodes), "events": _by_time(result.temporal_edges)}
 
 
 def sum_is_temporal(spec: TemporalSpec) -> bool:
@@ -291,7 +295,8 @@ def direction_after(spec: TemporalSpec, operation: str) -> dict[str, Any]:
         result = graph.to_undirected()
     else:
         raise ValueError(operation)
-    return {"undirected": result.is_undirected(), "m": result.m}
+    number = _number_of_contacts(result) if isinstance(result, pp.TemporalGraph) else result.m
+    return {"undirected": result.is_undirected(), "m": number}
 
 
 def rolling_window_graphs(spec: TemporalSpec, size: float, step: float, weighted: bool) -> list[dict[str, Any]]:

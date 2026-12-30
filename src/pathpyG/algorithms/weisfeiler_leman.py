@@ -2,7 +2,7 @@
 
 from typing import Dict, List, Tuple
 
-from pathpyG.core.graph import Graph
+from pathpyG.core.graph import Graph, _refuse_temporal_graph
 
 
 def WeisfeilerLeman_test(
@@ -27,6 +27,8 @@ def WeisfeilerLeman_test(
         features_g1: Optional initial node features for graph 1.
         features_g2: Optional initial node features for graph 2.
     """
+    _refuse_temporal_graph(g1, "WeisfeilerLeman_test")
+    _refuse_temporal_graph(g2, "WeisfeilerLeman_test")
     if g1.mapping is None or g2.mapping is None:
         raise Exception("Graphs must contain IndexMap that assigns node IDs")
     if len(set(g1.mapping.node_ids).intersection(g2.mapping.node_ids)) > 0:  # type: ignore[arg-type]

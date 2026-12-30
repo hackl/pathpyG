@@ -113,7 +113,7 @@ def _(TemporalData, TemporalDataLoader, device, pp, torch):
     # The interactions of a TemporalGraph are sorted by time, as TGN expects.
     src, dst = t_clusters.data.edge_index.as_tensor()
     t = t_clusters.data.time.to(torch.long)
-    msg = torch.ones((t_clusters.m, 1), dtype=torch.float)
+    msg = torch.ones((t_clusters.num_events, 1), dtype=torch.float)
 
     data = TemporalData(src=src, dst=dst, t=t, msg=msg).to(device)
     train_loader = TemporalDataLoader(data, batch_size=500, neg_sampling_ratio=1.0)

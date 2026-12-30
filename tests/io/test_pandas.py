@@ -12,7 +12,7 @@ import pytest
 import torch
 from torch_geometric.data import Data
 
-from pathpyG import EventGraph, Graph, HigherOrderGraph, IndexMap, TemporalGraph
+from pathpyG import BaseGraph, EventGraph, Graph, HigherOrderGraph, IndexMap, TemporalGraph
 from pathpyG.io.pandas import (
     _integer_re,
     _iterable_re,
@@ -31,6 +31,11 @@ from pathpyG.io.pandas import (
     write_csv,
 )
 from pathpyG.io.sql import read_sql
+
+
+def _edges(g: BaseGraph) -> list[tuple]:
+    """Return source and target of every stored edge or event."""
+    return [(v, w) for v, w, _ in g.temporal_edges] if isinstance(g, TemporalGraph) else g.edges
 
 
 def test_iterable_regex():
@@ -299,7 +304,7 @@ def test_df_to_temporal_graph_basic():
     df = pd.DataFrame({"v": ["a", "b", "c"], "w": ["b", "c", "a"], "t": [1, 2, 3]})
     g = df_to_temporal_graph(df)
     assert g.n == 3
-    assert g.m == 3
+    assert g.num_events == 3
     assert torch.equal(g.data.time, torch.tensor([1, 2, 3]))
 
 
@@ -314,20 +319,20 @@ def test_df_to_temporal_graph_with_edge_attr():
 def test_df_to_temporal_graph_multiedges_false_removes_duplicates():
     df = pd.DataFrame({"v": ["a", "a", "b"], "w": ["b", "b", "c"], "t": [1, 1, 2]})
     g = df_to_temporal_graph(df, multiedges=False)
-    assert g.m == 2  # duplicate (a, b, 1) should be removed
+    assert g.num_events == 2  # duplicate (a, b, 1) should be removed
 
 
 def test_df_to_temporal_graph_multiedges_true_keeps_duplicates():
     df = pd.DataFrame({"v": ["a", "a", "b"], "w": ["b", "b", "c"], "t": [1, 1, 2]})
     g = df_to_temporal_graph(df, multiedges=True)
-    assert g.m == 3  # duplicate (a, b, 1) is kept
+    assert g.num_events == 3  # duplicate (a, b, 1) is kept
 
 
 def test_df_to_temporal_graph_no_header():
     df = pd.DataFrame([["a", "b", 1], ["b", "c", 2], ["c", "a", 3], ["a", "b", 4]])
     g = df_to_temporal_graph(df)
     assert g.n == 3
-    assert g.m == 4
+    assert g.num_events == 4
 
 
 def test_df_to_temporal_graph_time_rescale():
@@ -380,12 +385,12 @@ def test_graph_to_df_with_multiple_edge_attrs(simple_graph):
 def test_to_df_with_multi_column_edge_attr(simple_graph, simple_temporal_graph):
     # attributes with several values per edge become lists, and plain lists are accepted as attributes
     for g, to_df in ((simple_graph, graph_to_df), (simple_temporal_graph, temporal_graph_to_df)):
-        values = [[i, i + 1] for i in range(g.m)]
+        values = [[i, i + 1] for i in range(g.data.num_edges)]
         g.data["edge_vec"] = torch.tensor(values)
-        g.data["edge_list"] = list(range(g.m))
+        g.data["edge_list"] = list(range(g.data.num_edges))
         df = to_df(g)
         assert df["edge_vec"].tolist() == values
-        assert df["edge_list"].tolist() == list(range(g.m))
+        assert df["edge_list"].tolist() == list(range(g.data.num_edges))
 
 
 def test_temporal_graph_to_df_basic(simple_temporal_graph):
@@ -469,7 +474,7 @@ def test_read_csv_temporal_graph_basic(tmp_path):
     g = read_csv_temporal_graph(str(csv_path))
     assert isinstance(g, TemporalGraph)
     assert g.n == 5
-    assert g.m == 4
+    assert g.num_events == 4
     assert set(g.nodes) == {"a", "b", "c", "d", "e"}
     assert set(g.data.time.tolist()) == {0, 4, 8, 8} or set(g.data.time.tolist()) == {1, 5, 9}
 
@@ -489,7 +494,7 @@ def test_read_csv_temporal_graph_no_header(tmp_path):
     df.to_csv(csv_path, index=False, header=False)
     g = read_csv_temporal_graph(str(csv_path), header=False)
     assert g.n == 4
-    assert g.m == 3
+    assert g.num_events == 3
     assert set(g.nodes) == {"a", "b", "c", "d"}
 
 
@@ -595,11 +600,11 @@ def test_column_that_would_replace_the_edges_is_refused(name):
         df_to_temporal_graph(_table(t=[1, 2], **{name: values}))
     static, temporal = df_to_graph(_table()), df_to_temporal_graph(_table(t=[1, 2]))
     for g, options in ((static, {}), (temporal, {"time_attr": "t"})):
-        before = g.edges
+        before = _edges(g)
         times = {"t": [1, 2]} if options else {}
         with pytest.raises(ValueError, match=f"column '{name}' would replace 'edge_index'"):
             add_edge_attributes(_table(x=[1, 2], **times, **{name: [0, 1]}), g, **options)
-        assert g.edges == before
+        assert _edges(g) == before
         assert g.edge_attrs() == []
 
 
@@ -916,16 +921,16 @@ def test_edge_columns_called_delta_and_first_order_node_are_free_in_other_graphs
         assert g.data.edge_first_order_node.tolist() == [7, 8]
 
 
-def _undirected_graphs() -> list[tuple[Graph, dict]]:
+def _undirected_graphs() -> list[tuple[BaseGraph, dict]]:
     """Return the undirected graph a-b, b-c, c-c without and with times, and the options to add attributes."""
     static = Graph.from_edge_list([("a", "b"), ("b", "c"), ("c", "c")]).to_undirected()
     temporal = TemporalGraph.from_edge_list([("a", "b", 1), ("b", "c", 2), ("c", "c", 3)]).to_undirected()
     return [(static, {}), (temporal, {"time_attr": "t"})]
 
 
-def _values(g: Graph, name: str) -> dict:
+def _values(g: BaseGraph, name: str) -> dict:
     """Return the value of every stored edge of a graph without parallel edges."""
-    return dict(zip(g.edges, g.data[name].tolist()))
+    return dict(zip(_edges(g), g.data[name].tolist()))
 
 
 def test_one_row_per_undirected_edge_counts_for_both_directions():
@@ -1008,8 +1013,8 @@ def test_lists_follow_their_edges_whatever_the_name_of_the_column(name, num_valu
         # as in a CSV file
         df[name] = df[name].astype(str)
 
-    def assert_at_their_edges(g: Graph) -> None:
-        assert g.data[f"edge_{name}"].tolist() == [values[edge[0]] for edge in g.edges]
+    def assert_at_their_edges(g: BaseGraph) -> None:
+        assert g.data[f"edge_{name}"].tolist() == [values[edge[0]] for edge in _edges(g)]
 
     assert_at_their_edges(df_to_graph(df))
     # the events a-b, b-c, c-a happen in the order of their times, not in the order of the rows
@@ -1126,7 +1131,7 @@ def test_missing_timestamp_is_refused(times, multiedges):
     assert (hint in str(error.value)) == any(time in ("", "NaT") for time in times)
     # the way out that the message names
     df["t"] = df["t"].replace(["", "NaT"], None)
-    assert df_to_temporal_graph(df.dropna(subset=["t"])).m == 2
+    assert df_to_temporal_graph(df.dropna(subset=["t"])).num_events == 2
 
 
 def test_missing_timestamp_names_the_column_of_the_user(tmp_path):

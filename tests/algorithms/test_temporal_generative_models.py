@@ -26,7 +26,7 @@ def walk_nodes(graph, order):
 def test_temporal_clusters_has_the_published_shape():
     graph = temporal_clusters(seed=0)
     assert graph.n == 30
-    assert graph.m == 60000
+    assert graph.num_events == 60000
     assert torch.unique(graph.data.edge_index.as_tensor(), dim=1).size(1) == 560
     assert graph.data.node_cluster.tolist() == [node // 10 for node in range(30)]
 

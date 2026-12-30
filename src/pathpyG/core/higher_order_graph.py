@@ -14,7 +14,7 @@ from torch_geometric.utils import coalesce, scatter
 
 from pathpyG.algorithms.lift_order import aggregate_edge_index
 from pathpyG.core.event_graph import EventGraph
-from pathpyG.core.graph import Graph, _stacklevel_of_caller
+from pathpyG.core.graph import Graph, _refuse_temporal_graph, _stacklevel_of_caller
 from pathpyG.core.index_map import IndexMap
 from pathpyG.core.path_data import PathData
 from pathpyG.core.temporal_graph import TemporalGraph
@@ -185,11 +185,11 @@ class HigherOrderGraph(Graph):
         """Return the order of the graph, i.e. the number of first-order nodes in each node's path."""
         return self.data.node_sequence.size(1)
 
-    def to(self, device: torch.device) -> HigherOrderGraph:
+    def to(self, device: torch.device | str) -> HigherOrderGraph:
         """Move all tensors to the given device.
 
         Args:
-            device: torch device to which all tensors shall be moved
+            device: torch device to which all tensors shall be moved, or its name, for example `"cpu"`
 
         Returns:
             HigherOrderGraph: self
@@ -352,7 +352,11 @@ class HigherOrderGraph(Graph):
 
         Returns:
             HigherOrderGraph: A higher-order graph of order 1.
+
+        Raises:
+            TypeError: If `g` is a temporal graph.
         """
+        _refuse_temporal_graph(g, "HigherOrderGraph.from_graph")
         edge_index = g.data.edge_index.as_tensor()
         if weight in g.data:
             edge_weight = g.data[weight]
@@ -532,8 +536,10 @@ class HigherOrderGraph(Graph):
             torch.Tensor: Edge index of shape `(2, ·)`, higher-order nodes in the first row.
 
         Raises:
+            TypeError: If `first_order_graph` is a temporal graph.
             ValueError: If the graph has order 0, whose only node refers to no first-order node.
         """
+        _refuse_temporal_graph(first_order_graph, "HigherOrderGraph.bipartite_edge_index")
         if self.order == 0:
             raise ValueError("an order-0 graph has no first-order nodes to connect to")
         if device is None:

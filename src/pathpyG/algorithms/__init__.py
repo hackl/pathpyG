@@ -12,6 +12,9 @@ statistics for temporal graphs tractable, or extracted explicitly
 [`temporal_generative_models`][pathpyG.algorithms.temporal_generative_models] generates temporal
 graphs with structure planted in their causal topology.
 
+Functions for static graphs, such as those of [`shortest_paths`][pathpyG.algorithms.shortest_paths], raise a
+`TypeError` for a temporal graph. Convert it to a static graph first.
+
 Example:
     ```py
     # Import pathpyG

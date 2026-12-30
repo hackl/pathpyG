@@ -3,7 +3,7 @@
 import numpy as _np
 import torch
 
-from pathpyG.core.graph import Graph, _as_tensor
+from pathpyG.core.graph import Graph, _as_tensor, _refuse_temporal_graph
 
 
 def degree_sequence(graph: Graph, mode: str = "total") -> torch.Tensor:
@@ -41,6 +41,7 @@ def degree_sequence(graph: Graph, mode: str = "total") -> torch.Tensor:
     Raises:
         ValueError: If the graph is directed and `mode` is neither 'in', 'out' nor 'total'
     """
+    _refuse_temporal_graph(graph, "degree_sequence")
     if mode not in ("in", "out", "total") and graph.is_directed():
         raise ValueError(f"mode must be 'in', 'out' or 'total', got {mode!r}")
 
@@ -83,6 +84,7 @@ def degree_distribution(graph: Graph, mode: str = "total") -> torch.Tensor:
     Returns:
         torch.Tensor: A tensor containing the degree distribution
     """
+    _refuse_temporal_graph(graph, "degree_distribution")
     return degree_sequence(graph, mode=mode).bincount() / graph.n
 
 
@@ -108,6 +110,7 @@ def degree_raw_moment(graph: Graph, k: int = 1, mode: str = "total") -> float:
     Returns:
         float: The k-th raw moment of the degree distribution
     """
+    _refuse_temporal_graph(graph, "degree_raw_moment")
     p_k = degree_distribution(graph, mode=mode)
     x = torch.arange(len(p_k), dtype=torch.float32)
     m = torch.sum((x**k) * p_k).item()
@@ -137,6 +140,7 @@ def mean_degree(graph: Graph, mode: str = "total") -> float:
     Returns:
         float: The mean degree of the graph
     """
+    _refuse_temporal_graph(graph, "mean_degree")
     return torch.mean(degree_sequence(graph, mode=mode).float()).item()
 
 
@@ -184,6 +188,7 @@ def mean_neighbor_degree(graph: Graph, mode: str = "total", exclude_backlink: bo
     Returns:
         float: The mean neighbor degree of the graph
     """
+    _refuse_temporal_graph(graph, "mean_neighbor_degree")
     # the product of two degrees may not fit into the 32 bits of the degree sequence
     in_degree = degree_sequence(graph, mode="in").long()
     degree_seq = degree_sequence(graph, mode=mode).long()
@@ -221,6 +226,7 @@ def degree_central_moment(graph: Graph, k: int = 1, mode: str = "total") -> floa
     Returns:
         float: The k-th central moment of the degree distribution
     """
+    _refuse_temporal_graph(graph, "degree_central_moment")
     p_k = degree_distribution(graph, mode=mode)
     mean = mean_degree(graph, mode=mode)
     x = torch.arange(len(p_k), dtype=torch.float32)
@@ -278,6 +284,7 @@ def degree_assortativity(graph: Graph, mode: str = "total") -> float:
     Returns:
         float: The degree assortativity coefficient of the graph, or `nan` if it is undefined
     """
+    _refuse_temporal_graph(graph, "degree_assortativity")
     edge_index = _as_tensor(graph.data.edge_index).cpu()
     # double precision, because the degrees may hardly vary; on the CPU, because not every device has it
     degree_seq = degree_sequence(graph, mode=mode).cpu().double()
@@ -351,6 +358,7 @@ def degree_generating_function(
         tensor([  0.0000,   1.0000,   5.3333,  15.0000,  32.0000,  58.3333,  96.0000,
         147.0000, 213.3333, 297.0000])
     """
+    _refuse_temporal_graph(graph, "degree_generating_function")
     p_k = degree_distribution(graph, mode=mode)
 
     if isinstance(x, float):

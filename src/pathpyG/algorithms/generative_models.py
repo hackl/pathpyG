@@ -20,7 +20,7 @@ import scipy.special
 import torch
 from torch_geometric.utils import degree
 
-from pathpyG.core.graph import Graph
+from pathpyG.core.graph import Graph, _refuse_temporal_graph
 from pathpyG.core.index_map import IndexMap
 from pathpyG.utils import unique_rows
 
@@ -160,6 +160,7 @@ def erdos_renyi_gnm_randomize(graph: Graph, self_loops: bool = False, multi_edge
         r = pp.algorithms.generative_models.G_nm_randomize(g)
         ```
     """
+    _refuse_temporal_graph(graph, "erdos_renyi_gnm_randomize")
     return erdos_renyi_gnm(
         graph.n,
         graph.m,
@@ -223,6 +224,7 @@ def erdos_renyi_gnp_randomize(graph: Graph, self_loops: bool = False) -> Graph:
     Returns:
         Graph: A randomized version of the given graph based on the G(n,p) model.
     """
+    _refuse_temporal_graph(graph, "erdos_renyi_gnp_randomize")
     M = max_edges(graph.n, directed=graph.is_directed(), self_loops=self_loops)
     p = graph.m / M
     return erdos_renyi_gnp(n=graph.n, p=p, directed=graph.is_directed(), self_loops=self_loops, mapping=graph.mapping)
@@ -238,6 +240,7 @@ def erdos_renyi_gnp_likelihood(p: float, graph: Graph) -> float:
     Returns:
         float: The likelihood of parameter p for the G(n,p) model and the given graph.
     """
+    _refuse_temporal_graph(graph, "erdos_renyi_gnp_likelihood")
     if graph.is_directed():
         raise NotImplementedError("erdos_renyi_gnp_likelihood does not support directed graphs")
     return p**graph.m * (1 - p) ** (scipy.special.binom(graph.n, 2) - graph.m)
@@ -255,6 +258,7 @@ def erdos_renyi_gnp_log_likelihood(p: float, graph: Graph) -> float:
     Returns:
         float: The log-likelihood of parameter p for the G(n,p) model and the given graph.
     """
+    _refuse_temporal_graph(graph, "erdos_renyi_gnp_log_likelihood")
     if graph.is_directed():
         raise NotImplementedError("erdos_renyi_gnp_log_likelihood does not support directed graphs")
     # a factor 0 in front of the logarithm gives 0, also where the logarithm is -inf
@@ -270,6 +274,7 @@ def erdos_renyi_gnp_mle(graph: Graph) -> float:
     Returns:
         float: The maximum likelihood estimate of parameter p for the G(n,p) model and the given graph.
     """
+    _refuse_temporal_graph(graph, "erdos_renyi_gnp_mle")
     if graph.is_directed():
         raise NotImplementedError("erdos_renyi_gnp_mle does not support directed graphs")
     return graph.m / scipy.special.binom(graph.n, 2)
@@ -613,6 +618,7 @@ def molloy_reed_randomize(graph: Graph) -> Optional[Graph]:
     Returns:
         Graph: A randomized version of the given graph based on the Molloy-Reed model
     """
+    _refuse_temporal_graph(graph, "molloy_reed_randomize")
     if graph.is_directed():
         raise NotImplementedError("molloy_reed_randomize is only implemented for undirected graphs")
     # degrees are listed in order of node indices
