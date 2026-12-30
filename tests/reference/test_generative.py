@@ -31,7 +31,6 @@ WS_NO_EDGES = "0.3.3 block 3: s = 0 crashes (RuntimeError) instead of returning 
 WS_CAPACITY = "0.3.3 block 3: too many edges for an undirected graph are not refused, and the call never ends"
 WS_DENSE = "0.3.3 block 3: the call never ends once the kept end of a replacement edge is linked to every node"
 IMPOSSIBLE = "0.3.3 block 3: a distribution without any graphic sequence is not refused, and the call never ends"
-MULTIEDGE = "0.3.2: multiedge=True of Molloy-Reed merges parallel edges, so that degrees are too small"
 WS_LOSES_EDGE = (
     "0.3.3 block 3: a replacement edge keeps its smaller end, not the node it belongs to, which can fall below s"
 )
@@ -48,7 +47,6 @@ KNOWN_FAILURES: KnownFailures = {
         (NO_NODES, "gnp_log_likelihood", "empty_u"),
         (NO_NODES, "block_model", "no_nodes"),
         (NO_NODES, "molloy_reed_randomize", "empty_u"),
-        (MULTIEDGE, "molloy_reed_multi", "four_of_degree_2 six_of_degree_4"),
         (WS_FLIPS, "ws_own_edges", "no_parallel no_loops simple"),
         (WS_FLIPS_ENDLESS, "ws_dense", "n_5_s_4_d"),
         (WS_LOSES_EDGE, "ws_own_edges_undirected", "simple"),

@@ -526,6 +526,7 @@ def molloy_reed(
         degree_sequence: List of integer node degrees. The number of nodes of the generated
             network corresponds to `#!python len(degree_sequence)`.
         multiedge: If True, allow multiple edges between the same node pair.
+            They are merged if `relax` is True as well.
         relax: If True, we conceptually allow self-loops and multi-edges, but do not
             add them to the network. This implies that the generated graph may not
             have exactly `#!python sum(degree_sequence)/2` edges, but it ensures that the algorithm
@@ -594,6 +595,12 @@ def molloy_reed(
             stubs.remove(v)
             stubs.remove(w)
 
+    if multiedge and not relax:
+        # to_undirected() would merge parallel edges, so both directions are added here
+        edges.extend([(w, v) for v, w in edges])
+        if mapping is not None:
+            edges.sort(key=lambda edge: mapping.to_idx(edge[1]))
+        return Graph.from_edge_list(edges, is_undirected=True, mapping=mapping)
     return Graph.from_edge_list(edges, mapping=mapping).to_undirected()
 
 

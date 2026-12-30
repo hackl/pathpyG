@@ -135,6 +135,15 @@ def test_molloy_reed_repeated_node_ids():
             molloy_reed(degrees, node_ids=["a", "b", "c", "c"])
 
 
+def test_molloy_reed_multiedge_relax():
+    # relax=True adds no parallel edges to the graph, also with multiedge=True
+    for seed in range(20):
+        np.random.seed(seed)
+        g = molloy_reed([2, 2, 2, 2], multiedge=True, relax=True)
+        assert g.n == 4
+        assert len(set(g.edges)) == len(g.edges)
+
+
 def test_erdos_renyi_gnm_randomize():
     n = 100
     m = 200
