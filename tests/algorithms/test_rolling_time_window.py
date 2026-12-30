@@ -322,3 +322,48 @@ def test_values_of_the_whole_graph_are_in_windows_of_any_size(size):
     total = windows[0] + windows[1]
     assert total["edge_count"].tolist() == [min(size, 6), min(size, 5)]
     assert not {*values} & {*total.data.keys()}
+
+
+@pytest.mark.parametrize("step", [0.1, 0.3, 0.7])
+@pytest.mark.parametrize("size", [0.25, 0.5, 1, 2])
+@pytest.mark.parametrize(
+    "times",
+    [
+        torch.arange(20),
+        torch.arange(20) + 1_700_000_000,
+        torch.arange(40, dtype=torch.float64) / 10,
+        torch.arange(40, dtype=torch.float32) / 10,
+    ],
+    ids=["whole", "seconds since 1970", "float64", "float32"],
+)
+def test_windows_with_decimal_limits_against_plain_python(times, size, step):
+    """No event is in a wrong window: whole-number times are compared exactly, and limits are rounded like others."""
+    edge_index = torch.stack([torch.arange(len(times)), torch.zeros_like(times).long()])
+    t = TemporalGraph(Data(edge_index=edge_index, edge_time=times, num_nodes=len(times)))
+    stored = times.tolist()
+    start, expected = stored[0], []
+    while start <= stored[-1]:
+        window = (start, start + size)
+        first, last = torch.tensor(window, dtype=times.dtype).tolist() if times.is_floating_point() else window
+        expected.append((window, [i for i, time in enumerate(stored) if first <= time < last]))
+        start += step
+    windows = RollingTimeWindow(t, size, step_size=step, return_window=True)
+    assert [(window, g.data.edge_index[0].tolist()) for g, window in windows] == expected
+
+
+def test_windows_over_decimal_times_in_float32():
+    """Every window of the size of the step has one event. A limit such as 0.7 is rounded like the time 0.7."""
+    times = torch.tensor([k / 10 for k in range(100)])
+    t = TemporalGraph(Data(edge_index=torch.zeros((2, 100), dtype=torch.long), edge_time=times, num_nodes=1))
+    counts = [g["edge_count"].tolist() for g in RollingTimeWindow(t, 0.1, step_size=0.1)]
+    # the sum of 99 steps is a little larger than the last time
+    assert counts == [[1]] * 99
+
+
+def test_decimal_size_of_windows_over_seconds():
+    """In float32, the start and the end of these windows were the same number, so all windows were empty."""
+    start = 1_700_000_000
+    t = TemporalGraph.from_edge_list([("a", "b", start), ("b", "c", start + 30), ("c", "a", start + 90)])
+    first, second = RollingTimeWindow(t, 60.0, step_size=60)
+    assert _counts(first) == {("a", "b"): 1, ("b", "c"): 1}
+    assert _counts(second) == {("c", "a"): 1}

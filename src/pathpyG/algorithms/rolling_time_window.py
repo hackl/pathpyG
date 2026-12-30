@@ -108,7 +108,7 @@ class RollingTimeWindow:
         start, last = self.graph.start_time, self.graph.end_time
         while start <= last:
             end = start + self.window_size
-            window = self.graph.get_window(start, end)  # type: ignore[arg-type]  # the limits can be decimal numbers
+            window = self.graph.get_window(start, end)
             # the constructor has warned about the attributes that are left out
             graph = window._aggregate_events(self.edge_reduce, warn=False)
             yield (graph, (start, end)) if self.return_window else graph

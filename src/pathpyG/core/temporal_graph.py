@@ -1,5 +1,6 @@
 """Temporal Graph class for handling time-stamped edges."""
 
+import math
 import warnings
 from collections import Counter
 from copy import copy
@@ -100,6 +101,31 @@ def _select(values: Any, index: slice | torch.Tensor) -> Any:
 def _is_in_time_order(time: torch.Tensor) -> bool:
     """Return whether no event is earlier than the one before it. A time that is NaN is in no order."""
     return bool((time[:-1] <= time[1:]).all())
+
+
+def _round_up(limit: int | float) -> int | float:
+    """Return a limit for times of the type int64 that PyTorch compares with them exactly.
+
+    This is the smallest whole number that is not less than `limit`. A time in whole numbers is before `limit` if and
+    only if it is before this number. PyTorch would compare such times with a decimal limit in its default float type,
+    in which times in seconds since 1970 are rounded to multiples of 128.
+
+    Args:
+        limit: A whole or decimal number of any size. Infinity and NaN are returned as they are. A number outside the
+            range of int64 gives infinity or the smallest number of int64, because no time is beyond it.
+    """
+    if isinstance(limit, (torch.Tensor, np.generic)):
+        # Python compares its own numbers exactly
+        limit = limit.item()
+    if not -math.inf < limit < math.inf:
+        # infinity or NaN, also as `np.longdouble`, which `item` does not turn into a number of Python
+        return float(limit)
+    int_range = torch.iinfo(torch.int64)
+    # An `np.longdouble` is rounded up with integers of Python, which are exact. In a comparison with it, numpy rounds the
+    # largest number of int64 to 2**63, and `math.ceil` turns it into a float first.
+    numerator, denominator = limit.as_integer_ratio()
+    whole = -(-numerator // denominator)
+    return math.inf if whole > int_range.max else max(whole, int_range.min)
 
 
 def _storage_order(data: Data) -> torch.Tensor:
@@ -1091,13 +1117,18 @@ class TemporalGraph(BaseGraph):
         data = Data(edge_index=graph._select_edges(index), edge_time=graph.data.edge_time[index], num_nodes=self.n)
         return graph._with_attributes(data, index)
 
-    def get_window(self, start_time: int, end_time: int) -> "TemporalGraph":
+    def get_window(self, start_time: int | float, end_time: int | float) -> "TemporalGraph":
         """Return a time window of temporal edges based on start and end timestamps.
 
         Return an instance of the TemporalGraph that captures all time-stamped
         edges in a given time window defined by start and (non-inclusive) end, where start
         and end refer to the time stamps. The window of an undirected graph is undirected. It is directed only if the two
         directions of a contact in the window have different times.
+
+        The limits can be decimal numbers, also if the timestamps are whole numbers, which are compared with them
+        exactly. If the timestamps are decimal numbers, the limits are rounded to their type first. In float32, for
+        example, the timestamp 0.7 is stored as 0.69999999, and the limit 0.7 stands for the same number. So the
+        window that starts at 0.7 has this event, and the window that ends at 0.7 does not.
 
         All nodes, the node attributes and the attributes without a prefix are kept. The latter belong to the whole
         graph, for example a title or the values `x` of the nodes, and both graphs share them. The values of edge
@@ -1120,7 +1151,12 @@ class TemporalGraph(BaseGraph):
             [('a', 'b', 1)]
         """
         # The time helper of PyG for this, `Data.snapshot`, cannot handle numpy arrays as edge attributes.
-        edge_mask = (self.data.edge_time >= start_time).logical_and(self.data.edge_time < end_time)
+        time = self.data.edge_time
+        if not time.is_floating_point():
+            # a smaller type cannot hold every limit
+            time, start_time, end_time = time.long(), _round_up(start_time), _round_up(end_time)
+        # PyTorch rounds a limit to the type of decimal times, so it equals a time that was given as the same number
+        edge_mask = (time >= start_time).logical_and(time < end_time)
         # Create a new Data object with the selected edges and times, which its graph sorts by time
         data = Data(
             edge_index=self._select_edges(edge_mask), edge_time=self.data.edge_time[edge_mask], num_nodes=self.n

@@ -2,9 +2,11 @@ from __future__ import annotations
 
 import copy
 import itertools
+import math
 import pickle
 import warnings
 from collections import Counter, OrderedDict, defaultdict, deque, namedtuple
+from fractions import Fraction
 
 import numpy as np
 import pandas as pd
@@ -3232,3 +3234,148 @@ def test_mean_of_times_is_between_the_first_and_the_last():
     graph = TemporalGraph.from_edge_list([("a", "b", time) for time in times])
     mean = graph.to_time_aggregated_graph(edge_reduce={"edge_time": "mean"})["edge_time"]
     assert mean.dtype == torch.float64 and mean.tolist() == [1_700_000_002]
+
+
+BASE = 1_700_000_000  # a time in seconds since 1970; float32 has only every 128th number of this size
+
+
+def _as_stored(limit, dtype):
+    """Return a limit as a number of Python, rounded like the stored times if these are floating-point numbers."""
+    limit = limit.item() if hasattr(limit, "item") else limit
+    return torch.tensor(limit, dtype=torch.float64).to(dtype).item() if dtype.is_floating_point else limit
+
+
+def _assert_windows_against_plain_python(times, limits):
+    """Compare the events of the windows between any two limits with those that Python selects."""
+    graph = TemporalGraph(Data(edge_index=torch.zeros((2, len(times)), dtype=torch.long), edge_time=times, num_nodes=1))
+    graph["edge_x"] = torch.arange(len(times))
+    stored = graph["edge_time"].tolist()
+    for start, end in itertools.product(limits, limits):
+        first, last = _as_stored(start, times.dtype), _as_stored(end, times.dtype)
+        expected = [i for i, time in enumerate(stored) if first <= time < last]
+        window = graph.get_window(start, end)
+        assert window["edge_x"].tolist() == expected, (start, end)
+        assert window["edge_time"].tolist() == [stored[i] for i in expected]
+
+
+@pytest.mark.parametrize("base", [0, BASE, -BASE])
+@pytest.mark.parametrize("step", [0.1, 0.3, 0.7, 0.5, 60.0])
+def test_decimal_limits_of_whole_number_times(base, step):
+    """The limits are not rounded, neither those near a whole number nor those of large times."""
+    offsets = [0, 1, 2, 3, 7, 30, 59, 60, 61, 90, 120]
+    limits, limit = [], float(base)
+    for _ in range(11):
+        limits.append(limit)
+        limit += step
+    limits += [math.nextafter(base + offset, side) for offset in (1, 7, 60) for side in (-math.inf, math.inf)]
+    _assert_windows_against_plain_python(torch.tensor(offsets) + base, [*limits, base + 60, base + 61.0])
+
+
+@pytest.mark.parametrize(
+    "dtype", ["uint8", "int8", "int16", "int32", "int64", "bool", "float16", "bfloat16", "float32", "float64"]
+)
+def test_limits_of_any_size(dtype):
+    """Limits outside the range of a type of whole numbers are later or earlier than every time of this type.
+
+    For floating-point times, a limit is rounded to their type, which can give infinity.
+    """
+    dtype = getattr(torch, dtype)
+    if dtype.is_floating_point:
+        times = torch.tensor([-math.inf, -3.0, 0.1, 0.3, 0.7, 1.0, torch.finfo(dtype).max, math.inf], dtype=dtype)
+    elif dtype == torch.bool:
+        times = torch.tensor([False, True])
+    else:
+        times = torch.tensor([torch.iinfo(dtype).min, 0, 1, 100, torch.iinfo(dtype).max], dtype=dtype)
+    limits = [0, 1, 0.1, 0.3, 0.7, -0.5, 100.5, 127.5, 300, -300, 3_000_000_000, 2**63 - 1, 2**63, -(2**63), 1e30, -1e30]
+    limits += [math.inf, -math.inf, math.nan]
+    if not dtype.is_floating_point:
+        limits += [2**70, -(2**70)]
+    _assert_windows_against_plain_python(times, limits)
+
+
+@pytest.mark.parametrize("dtype", [torch.int64, torch.float32, torch.float64])
+def test_limits_as_numbers_of_numpy_and_torch(dtype):
+    limits = [np.float32(0.7), np.float64(0.7), np.int64(2), np.float32(1.5), torch.tensor(0.7), torch.tensor(2)]
+    limits += [np.float32(math.inf), torch.tensor(-math.inf), torch.tensor(math.nan)]
+    graph = TemporalGraph(
+        Data(edge_index=torch.zeros((2, 4), dtype=torch.long), edge_time=torch.tensor([0, 0.7, 1, 2], dtype=dtype), num_nodes=1)
+    )
+    for start, end in itertools.product(limits, limits):
+        first, last = _as_stored(start, dtype), _as_stored(end, dtype)
+        expected = [time for time in graph["edge_time"].tolist() if first <= time < last]
+        assert graph.get_window(start, end)["edge_time"].tolist() == expected
+    for limit in ("1", None):
+        with pytest.raises(TypeError):
+            graph.get_window(0, limit)
+
+
+@pytest.mark.parametrize("dtype", [torch.uint8, torch.int32, torch.int64, torch.float16, torch.float32, torch.float64])
+def test_limits_of_every_type_of_numpy(dtype):
+    times = torch.tensor([1, 2, 3, 4], dtype=dtype)
+    graph = TemporalGraph(Data(edge_index=torch.zeros((2, 4), dtype=torch.long), edge_time=times, num_nodes=1))
+    integers = (np.int8, np.int16, np.int32, np.int64, np.uint8, np.uint16, np.uint32, np.uint64)
+    for start, end in itertools.product(integers, integers):
+        assert graph.get_window(start(2), end(4))["edge_time"].tolist() == [2, 3]
+    for start, end in itertools.product((np.float16, np.float32, np.float64, np.longdouble), repeat=2):
+        assert graph.get_window(start(1.5), end(3.5))["edge_time"].tolist() == [2, 3]
+        assert graph.get_window(start(2), end(4))["edge_time"].tolist() == [2, 3]
+        assert graph.get_window(start(-math.inf), end(math.inf)).num_events == 4
+        assert graph.get_window(start(math.nan), end(4)).num_events == 0
+
+
+@pytest.mark.parametrize("number", [float, np.float32, np.float64, np.longdouble])
+@pytest.mark.parametrize("end_of_range", [2.0**63, -(2.0**63)])
+def test_limits_at_the_ends_of_int64(number, end_of_range):
+    """The largest time, 2**63 - 1, is before the limit 2**63, although float64 rounds both to the same number."""
+    lowest, largest = torch.iinfo(torch.int64).min, torch.iinfo(torch.int64).max
+    times = [lowest, lowest + 1, -1, 0, 1, largest - 1, largest]
+    edge_index = torch.zeros((2, len(times)), dtype=torch.long)
+    graph = TemporalGraph(Data(edge_index=edge_index, edge_time=torch.tensor(times), num_nodes=1))
+    limit = number(end_of_range)
+    for value in (limit, *(np.nextafter(limit, number(side)) for side in (-math.inf, math.inf))):
+        # numpy would round a time to the type of the limit, and a fraction is compared exactly
+        exact = Fraction(*value.as_integer_ratio())
+        assert graph.get_window(value, math.inf)["edge_time"].tolist() == [time for time in times if time >= exact]
+        assert graph.get_window(-math.inf, value)["edge_time"].tolist() == [time for time in times if time < exact]
+
+
+@pytest.mark.parametrize("number", [int, np.int64, torch.tensor])
+def test_limits_that_float64_cannot_hold(number):
+    """Whole-number times are compared with them exactly. For float64, PyTorch rounds them to times that exist."""
+    base = 2**53
+    start, end = number(base + 1), number(base + 3)
+
+    def offsets(dtype):
+        times = torch.tensor([0, 1, 2, 3, 4]) + base
+        graph = TemporalGraph(
+            Data(edge_index=torch.zeros((2, 5), dtype=torch.long), edge_time=times.to(dtype), num_nodes=1)
+        )
+        return [int(time) - base for time in graph.get_window(start, end)["edge_time"].tolist()]
+
+    assert offsets(torch.int64) == [1, 2]
+    # the times are stored as 0, 0, 2, 4, 4, and the limits become 0 and 4
+    assert offsets(torch.float64) == [0, 0, 2]
+
+
+@pytest.mark.parametrize("dtype", [torch.float16, torch.bfloat16, torch.float32, torch.float64])
+def test_limits_are_rounded_like_decimal_times(dtype):
+    """In float32, the time 0.7 is stored as 0.69999999, and the limit 0.7 finds this event."""
+    times = torch.tensor([0.5, 0.7], dtype=dtype)
+    graph = TemporalGraph(Data(edge_index=torch.tensor([[0, 1], [1, 2]]), edge_time=times, num_nodes=3))
+    assert graph.get_window(0.7, 1)["edge_time"].tolist() == [times[1].item()]
+    assert graph.get_window(0.5, 0.7)["edge_time"].tolist() == [0.5]
+    # the key with a time finds the same event
+    graph["edge_x"] = torch.tensor([1, 2])
+    graph["edge_x", 1, 2, 0.7] = 3
+    assert graph.get_window(0.7, 1)["edge_x"].tolist() == [3]
+
+
+@pytest.mark.parametrize("dtype", [torch.bfloat16, torch.float32, torch.float64])
+def test_every_decimal_time_is_in_its_own_window(dtype):
+    """No event is lost or in two windows if the limits are the decimal numbers that the times were given as."""
+    number = 20 if dtype == torch.bfloat16 else 100  # bfloat16 has the same number for 25.3 and 25.4, for example
+    times = torch.tensor([k / 10 for k in range(number)], dtype=dtype)
+    graph = TemporalGraph(Data(edge_index=torch.zeros((2, number), dtype=torch.long), edge_time=times, num_nodes=1))
+    graph["edge_x"] = torch.arange(number)
+    windows = [graph.get_window(k / 10, (k + 1) / 10)["edge_x"].tolist() for k in range(number)]
+    assert windows == [[k] for k in range(number)]
