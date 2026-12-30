@@ -23,20 +23,8 @@ def _known(reason: str, measures: str | tuple[str, ...], names: str) -> dict[tup
     return {(measure, name): reason for measure in measures for name in names.split()}
 
 
-# The undirected graphs of the zoo that have an edge
-_UNDIRECTED = (
-    "edge_u path3_u triangle_u star_u diamond_u complete4_u isolated_last_u isolated_first_u two_components_u "
-    "self_loop_u parallel_u toy_u int_ids_u"
-)
-
 KNOWN_FAILURES: KnownFailures = {
     # ---- fixed in 0.3.2 ----
-    **_known(
-        "0.3.2: an undirected graph takes no edge table: one row per stored edge is refused, one row per edge "
-        "gives an IndexError or too few values",
-        "add edges",
-        f"{_UNDIRECTED} t_chain_u t_toy_u",
-    ),
     **_known(
         "0.3.2: nodes that no edge names have no ID, and the attributes of the others shift",
         "netzschleuder",

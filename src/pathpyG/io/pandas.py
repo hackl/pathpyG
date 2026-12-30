@@ -289,33 +289,46 @@ def _rows_of_edges(df: pd.DataFrame, g: Graph, time_attr: str | None) -> np.ndar
 
     A row belongs to an edge with the same source and target and, with `time_attr`, the same timestamp. If the
     graph stores such an edge several times, the first of its rows belongs to the first of them, and so on.
+    If the graph is undirected and the table does not have as many rows as there are stored edges, a row stands
+    for both directions of an edge.
 
     Raises:
-        ValueError: If the table does not have exactly one row for each of the stored edges.
+        ValueError: If there is not exactly one row for each of the stored edges.
     """
     source, target = to_numpy(g.data.edge_index)
     num_edges = len(source)
+    v, w = (to_numpy(g.mapping.to_idxs(df[col].tolist()).long()) for col in ("v", "w"))
+    row = np.arange(len(df))
+    is_opposite = np.zeros(len(df), dtype=bool)
+    counts_twice = g.is_undirected() and len(df) != num_edges
+    if counts_twice:
+        # each row that is no self-loop is followed by a copy for the opposite direction
+        row = np.repeat(row, np.where(v == w, 1, 2))
+        is_opposite = np.append(False, row[1:] == row[:-1])
     # the stored edges, followed by the rows of the table
     edges = pd.DataFrame(
         {
-            "v": np.concatenate([source, to_numpy(g.mapping.to_idxs(df["v"].tolist()).long())]),
-            "w": np.concatenate([target, to_numpy(g.mapping.to_idxs(df["w"].tolist()).long())]),
+            "v": np.concatenate([source, np.where(is_opposite, w[row], v[row])]),
+            "w": np.concatenate([target, np.where(is_opposite, v[row], w[row])]),
         }
     )
     if time_attr is not None:
         # Python numbers are compared exactly, also an integer with a decimal number
-        edges["t"] = pd.Series(g.data.time.tolist() + df[time_attr].values.tolist(), dtype=object)
+        row_time = pd.Series(df[time_attr].values.tolist(), dtype=object)
+        edges["t"] = pd.concat([pd.Series(g.data.time.tolist(), dtype=object), row_time[row]], ignore_index=True)
     key = edges.groupby(list(edges.columns), sort=False, dropna=False).ngroup().to_numpy()
     edge_key, row_key = key[:num_edges], key[num_edges:]
 
     edge_count, row_count = np.bincount(edge_key, minlength=len(key)), np.bincount(row_key, minlength=len(key))
     if (edge_count != row_count).any():
-        numbers = (
-            f"DataFrame contains {len(df)} edges, but the graph has {num_edges} edges. "
-            "Please ensure the DataFrame matches the number of edges in the graph. "
-            if len(df) != num_edges
-            else ""
-        )
+        explanation = ""
+        if counts_twice:
+            explanation = "In a table with one row per undirected edge, each row counts for both directions. "
+        elif len(df) != num_edges:
+            explanation = (
+                f"DataFrame contains {len(df)} edges, but the graph has {num_edges} edges. "
+                "Please ensure the DataFrame matches the number of edges in the graph. "
+            )
         # name a row without an edge first, because it is often the reason why another edge has no row
         unknown_rows = np.flatnonzero(edge_count[row_key] == 0)
         wrong_key = row_key[unknown_rows[0]] if len(unknown_rows) else np.flatnonzero(edge_count != row_count)[0]
@@ -323,18 +336,19 @@ def _rows_of_edges(df: pd.DataFrame, g: Graph, time_attr: str | None) -> np.ndar
         v, w = g.mapping.to_ids(np.array([v, w])).tolist()
         if len(unknown_rows):
             # the time as the table shows it, because a list holds a date with nanoseconds as a number
-            at_time = f" at time {df[time_attr].iloc[unknown_rows[0]]}" if time else ""
-            raise ValueError(f"{numbers}The edge from {v!r} to {w!r} does not exist{at_time} in the graph.")
+            at_time = f" at time {df[time_attr].iloc[row[unknown_rows[0]]]}" if time else ""
+            raise ValueError(f"{explanation}The edge from {v!r} to {w!r} does not exist{at_time} in the graph.")
         at_time = f" at time {time[0]}" if time else ""
         raise ValueError(
-            f"{numbers}The DataFrame has {row_count[wrong_key]} rows for the edge from {v!r} to {w!r}{at_time}, but "
-            f"the number of such edges in the graph is {edge_count[wrong_key]}. Every stored edge needs exactly one row."
+            f"{explanation}The DataFrame has {row_count[wrong_key]} rows for the edge from {v!r} to {w!r}{at_time}, "
+            f"but the number of such edges in the graph is {edge_count[wrong_key]}. Every stored edge needs exactly "
+            "one row."
         )
 
     # the k-th edge and the k-th row with the same key have the same position in these two orders
     row_of_edge = np.empty(num_edges, dtype=int)
     row_of_edge[np.argsort(edge_key, kind="stable")] = np.argsort(row_key, kind="stable")
-    return row_of_edge
+    return row[row_of_edge]
 
 
 def _has_stored_values(df: pd.DataFrame, data: Data, attr: str, prefix: str) -> bool:
@@ -361,6 +375,10 @@ def add_edge_attributes(df: pd.DataFrame, g: Graph, time_attr: str | None = None
     `edges`, the second row to the second one, and so on. This order can differ from the table from which the
     graph was read. To give such edges several attributes that belong together, put all of them into the
     table for `df_to_graph` or add columns to the table that `graph_to_df` returns.
+
+    For an undirected graph, the table has either one row per edge or one row per stored edge. In the first
+    case, a row can name either direction, and its values are stored in both. In the second case, an edge
+    that is no self-loop has one row for each direction, and the two rows can have different values.
 
     If `time_attr` is not None, the dataframe is expected to contain temporal data with a timestamp
     in a column named as specified in `time_attr`. The timestamps are compared with those that the graph stores,
@@ -396,10 +414,11 @@ def add_edge_attributes(df: pd.DataFrame, g: Graph, time_attr: str | None = None
 
     # check if the number of edges in the data frame is consistent with the graph
     # for a directed graph, the comparison of rows and edges also finds an edge whose number of rows is wrong
-    if g.is_undirected() and g.m != len(df):
+    num_stored = g.data.edge_index.size(1)
+    if g.is_undirected() and len(df) not in (g.m, num_stored):
         raise ValueError(
-            f"DataFrame contains {len(df)} edges, but the graph has {g.m} edges. "
-            "Please ensure the DataFrame matches the number of edges in the graph."
+            f"DataFrame contains {len(df)} edges, but the graph has {g.m} edges, which are stored as {num_stored} "
+            "directed edges. Please ensure the DataFrame matches the number of edges in the graph."
         )
 
     id_columns = {"v", "w"} if time_attr is None else {"v", "w", time_attr}

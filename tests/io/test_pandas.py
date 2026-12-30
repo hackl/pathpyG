@@ -911,3 +911,71 @@ def test_edge_columns_called_delta_and_first_order_node_are_free_in_other_graphs
         add_edge_attributes(_table(delta=[50, 60], first_order_node=[7, 8]), g)
         assert g.data.edge_delta.tolist() == [50, 60]
         assert g.data.edge_first_order_node.tolist() == [7, 8]
+
+
+def _undirected_graphs() -> list[tuple[Graph, dict]]:
+    """Return the undirected graph a-b, b-c, c-c without and with times, and the options to add attributes."""
+    static = Graph.from_edge_list([("a", "b"), ("b", "c"), ("c", "c")]).to_undirected()
+    temporal = TemporalGraph.from_edge_list([("a", "b", 1), ("b", "c", 2), ("c", "c", 3)]).to_undirected()
+    return [(static, {}), (temporal, {"time_attr": "t"})]
+
+
+def _values(g: Graph, name: str) -> dict:
+    """Return the value of every stored edge of a graph without parallel edges."""
+    return dict(zip(g.edges, g.data[name].tolist()))
+
+
+def test_one_row_per_undirected_edge_counts_for_both_directions():
+    # the rows name either direction
+    table = pd.DataFrame({"v": ["b", "b", "c"], "w": ["a", "c", "c"], "t": [1, 2, 3], "x": [1, 2, 3]})
+    expected = {("a", "b"): 1, ("b", "a"): 1, ("b", "c"): 2, ("c", "b"): 2, ("c", "c"): 3}
+    for order in permutations(range(3)):
+        for g, options in _undirected_graphs():
+            rows = table.iloc[list(order)]
+            add_edge_attributes(rows if options else rows.drop(columns="t"), g, **options)
+            assert _values(g, "edge_x") == expected
+
+
+def test_one_row_is_enough_for_a_graph_with_one_undirected_edge():
+    g = Graph.from_edge_list([("a", "b")]).to_undirected()
+    add_edge_attributes(pd.DataFrame({"v": ["b"], "w": ["a"], "x": [7]}), g)
+    assert g.data.edge_x.tolist() == [7, 7]
+
+
+def test_one_row_per_stored_edge_can_hold_different_values_for_the_two_directions():
+    edges = {("b", "c"): 2, ("a", "b"): 1, ("c", "c"): 3, ("c", "b"): 20, ("b", "a"): 10}
+    table = pd.DataFrame(edges.keys(), columns=["v", "w"]).assign(t=[2, 1, 3, 2, 1], x=edges.values())
+    for g, options in _undirected_graphs():
+        add_edge_attributes(table if options else table.drop(columns="t"), g, **options)
+        assert _values(g, "edge_x") == edges
+
+
+def test_exported_table_of_an_undirected_graph_can_be_added_again():
+    static, temporal = (g for g, _ in _undirected_graphs())
+    static.data.edge_x = torch.arange(5)
+    temporal.data.edge_x = torch.arange(5)
+    add_edge_attributes(graph_to_df(static).rename(columns={"edge_x": "y"})[::-1], static)
+    add_edge_attributes(temporal_graph_to_df(temporal).rename(columns={"edge_x": "y"})[::-1], temporal, time_attr="t")
+    assert static.data.edge_y.tolist() == temporal.data.edge_y.tolist() == [0, 1, 2, 3, 4]
+
+
+def test_parallel_undirected_edges_share_the_rows_in_the_order_of_the_table():
+    edge_list = [("a", "b"), ("a", "b"), ("b", "a"), ("b", "a")]
+    g = Graph.from_edge_list(edge_list, is_undirected=True)
+    add_edge_attributes(pd.DataFrame({"v": ["b", "a"], "w": ["a", "b"], "x": [1, 2]}), g)
+    assert g.edges == edge_list
+    assert g.data.edge_x.tolist() == [1, 2, 1, 2]
+
+
+def test_wrong_tables_of_an_undirected_graph_are_refused():
+    g = Graph.from_edge_list([("a", "b"), ("b", "c")]).to_undirected()
+    # both directions of one edge, but none of the other
+    with pytest.raises(ValueError, match="2 rows for the edge from 'a' to 'b'|0 rows for the edge from 'b' to 'c'"):
+        add_edge_attributes(pd.DataFrame({"v": ["a", "b"], "w": ["b", "a"], "x": [1, 2]}), g)
+    with pytest.raises(ValueError, match="edge from 'c' to 'a' does not exist"):
+        add_edge_attributes(pd.DataFrame({"v": ["a", "c"], "w": ["b", "a"], "x": [1, 2]}), g)
+    for num_rows in (1, 3, 5):
+        df = pd.DataFrame({"v": ["a"] * num_rows, "w": ["b"] * num_rows, "x": range(num_rows)})
+        with pytest.raises(ValueError, match=f"{num_rows} edges, but the graph has 2 edges.* stored as 4 directed"):
+            add_edge_attributes(df, g)
+    assert g.edge_attrs() == []
