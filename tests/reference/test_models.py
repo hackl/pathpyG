@@ -28,7 +28,6 @@ _NO_EVENTS_EVENT_GRAPH = (
 )
 _NO_IDS = "0.3.3 block 2: IndexMap([]) raises IndexError"
 _NO_IDS_NO_EVENTS = f"{_NO_IDS}, and the model of a temporal graph without events crashes as well (RuntimeError)"
-_NO_PROBABILITY = "0.3.2: the log-likelihood is NaN, not -inf, if a history has only transitions of weight zero"
 _MIXED_TIMES = "0.3.3 block 1: decimal time stamps after an integer one crash (ValueError)"
 _ADD_EMPTY = "0.3.3 block 2: adding higher-order graphs crashes if one has no nodes or no edges (ValueError)"
 _NOT_A_NUMBER = (
@@ -80,7 +79,6 @@ KNOWN_FAILURES: KnownFailures = {
     **{(f"{kind}static graph", name): _NO_IDS for kind in ("", "weighted ") for name in ("empty_d", "empty_u")},
     **{("sum of layers", name): _ADD_EMPTY for name in ("p_memoryless", "p_single_nodes", "p_one_node", "p_no_walks")},
     # wrong numbers
-    **{("log-likelihood of another walk length", name): _NO_PROBABILITY for name in ("t_toy", "t_toy_u")},
     # The right number is not in dispute, but the repair changes the numerical type of the weights that are returned.
     ("layers", "p_large_weight"): "0.3.3 block 2: path weights are kept in single precision, 2^24 + 1 becomes 2^24",
     **{

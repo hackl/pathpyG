@@ -703,6 +703,9 @@ class MultiOrderModel:
         """Contribution of one order to the multi-order log-likelihood."""
         layer = self._require_layer(order)
         probabilities = layer.transition_probabilities(edge_attr="edge_weight")
+        # A transition of weight zero has probability zero. The division gives NaN instead if all
+        # transitions of its history have weight zero.
+        probabilities = probabilities.masked_fill(layer.data.edge_weight == 0, 0.0)
         if in_sample:
             positions = torch.arange(layer.m, device=probabilities.device)
         else:
