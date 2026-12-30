@@ -120,13 +120,20 @@ def read_netzschleuder_graph(
     """Read a graph or temporal graph from the netzschleuder repository.
 
     The IDs of the nodes are their positions 0, 1, 2, ... in the record, also if a node has no edge.
+    The graph is undirected if the record says so, with and without `time_attr`. An undirected temporal
+    graph stores every contact in both directions.
 
     Args:
         name: Name of the network data set to read from
         network: Identifier of the network within the data set to read. For data sets
             containing a single network only, this can be set to None.
-        multiedges: Whether to allow multiedges in the constructed graph
-        time_attr: Name of the edge attribute containing time stamps. If None,
+        multiedges: Whether to keep edges or events that are equal. By default, only the first of several edges
+            with the same source and target is kept, without a message, and in a temporal graph the first of
+            several events that also have the same timestamp. In an undirected temporal graph, the rows
+            0, 1 and 1, 0 with the same timestamp are the same contact. With `multiedges=True`, they are two.
+            In an undirected graph without `time_attr`, parallel edges are always merged into one that has the
+            attributes of one of them, also with `multiedges=True`.
+        time_attr: Name of the edge attribute containing timestamps. If None,
             the function will read the graph as static network.
         base_url: Base URL of netzschleuder repository.
 
@@ -204,9 +211,14 @@ def read_netzschleuder_graph(
                             df=edges, multiedges=multiedges, is_undirected=not is_directed, num_nodes=num_nodes
                         )
                     else:
+                        if not is_directed:
+                            # a contact is the same whichever of its two nodes the file names first
+                            edges[["v", "w"]] = np.sort(edges[["v", "w"]].to_numpy(), axis=1)
                         g = df_to_temporal_graph(df=edges, multiedges=multiedges, num_nodes=num_nodes)
 
                     g = _with_all_nodes(g)
+                    if timestamps and not is_directed:
+                        g = g.to_undirected()
 
                     # nodes.csv contains node indices with node properties (like name)
                     node_attrs = pd.read_csv(

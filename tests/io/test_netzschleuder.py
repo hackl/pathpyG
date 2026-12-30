@@ -198,3 +198,51 @@ def test_edge_to_a_node_that_the_record_does_not_have_is_refused(netzschleuder, 
     netzschleuder(f"# source, target, time\n{edges}", NODES)
     with pytest.raises(ValueError, match="larger indices"):
         read_netzschleuder_graph("data", time_attr=time_attr)
+
+
+CONTACTS = "# source, target, time, x\n0, 1, 20, 1\n1, 0, 20, 2\n2, 1, 40, 3\n3, 3, 50, 4\n"
+
+
+@pytest.mark.parametrize(
+    "multiedges, expected",
+    [
+        (False, [(0, 1, 20, 1), (1, 0, 20, 1), (1, 2, 40, 3), (2, 1, 40, 3), (3, 3, 50, 4)]),
+        # both rows of the contact 0-1 count, and each of them is stored in both directions
+        (
+            True,
+            [(0, 1, 20, 1), (0, 1, 20, 2), (1, 0, 20, 1), (1, 0, 20, 2), (1, 2, 40, 3), (2, 1, 40, 3), (3, 3, 50, 4)],
+        ),
+    ],
+)
+def test_contacts_of_an_undirected_record_have_no_direction(netzschleuder, multiedges, expected):
+    netzschleuder(CONTACTS, NODES, is_directed=False)
+    g = read_netzschleuder_graph("data", time_attr="time", multiedges=multiedges)
+    assert isinstance(g, TemporalGraph)
+    assert g.is_undirected()
+    assert g.m == (4 if multiedges else 3)
+    assert sorted((*event, x) for event, x in zip(g.temporal_edges, g.data.edge_x.tolist(), strict=True)) == expected
+    assert g.nodes == [0, 1, 2, 3, 4]
+    assert g.data.node_name.tolist() == ["zero", "one", "two", "three", "four"]
+    assert g.data.analyses_num_vertices == 5
+
+
+def test_contact_named_in_both_directions_counts_twice_with_multiedges(netzschleuder):
+    # also if every contact of the file is named in both directions
+    netzschleuder("# source, target, time\n0, 1, 20\n1, 0, 20\n", "# index\n0\n1\n", is_directed=False)
+    assert read_netzschleuder_graph("data", time_attr="time", multiedges=True).m == 2
+    assert read_netzschleuder_graph("data", time_attr="time").m == 1
+
+
+def test_undirected_record_with_one_contact_and_a_text_attribute(netzschleuder):
+    netzschleuder("# source, target, time, kind\n1, 0, 20, red\n", "# index\n0\n1\n", is_directed=False)
+    g = read_netzschleuder_graph("data", time_attr="time")
+    assert sorted(g.temporal_edges) == [(0, 1, 20), (1, 0, 20)]
+    assert g.data.edge_kind.tolist() == ["red", "red"]
+
+
+def test_contacts_of_a_directed_record_keep_their_direction(netzschleuder):
+    # protects what was right before
+    netzschleuder(CONTACTS, NODES, is_directed=True)
+    g = read_netzschleuder_graph("data", time_attr="time")
+    assert g.is_directed()
+    assert sorted(g.temporal_edges) == [(0, 1, 20), (1, 0, 20), (2, 1, 40), (3, 3, 50)]
