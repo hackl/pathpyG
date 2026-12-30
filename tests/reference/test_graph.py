@@ -80,10 +80,6 @@ KNOWN_FAILURES: KnownFailures = {
     ("missing_neighbour_index", "path3_d"): "0.3.3 block 1: an index out of range gives a tensor of floats",
     ("largest_temporal", "t_chain"): "0.3.3 block 1: a temporal graph becomes a static graph without time stamps",
     **failing(
-        "sum_with_itself", EDGELESS, "0.3.3 block 2: IndexMap maps no edges to floats, so the sum raises a ValueError"
-    ),
-    **failing("sum", EDGELESS, "0.3.3 block 2: IndexMap maps no edges to floats, so the sum raises a ValueError"),
-    **failing(
         "average_path_length",
         NOT_CONNECTED,
         "0.3.3 block 3: infinite if some pair of nodes has no path (the definition is not decided)",

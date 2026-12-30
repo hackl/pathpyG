@@ -280,7 +280,7 @@ KNOWN_FAILURES: KnownFailures = {
     **_known(
         "0.3.3 block 1: t1 + t2 is a static Graph instead of a TemporalGraph",
         "sum type",
-        all_but="t_no_events t_one_node",
+        all_but="",
     ),
     **_known(
         "0.3.3 block 1: successors and predecessors crash on a temporal graph (AttributeError: row_ptr)",
@@ -302,11 +302,6 @@ KNOWN_FAILURES: KnownFailures = {
         "0.3.3 block 2: an IndexMap of an empty list crashes (IndexError), so there is no event graph without events",
         "event graph attributes, event graph without events, event graph to temporal graph,"
         " distances from event graph, predecessors from event graph",
-        "t_no_events t_one_node",
-    ),
-    **_known(
-        "0.3.3 block 2: IndexMap maps an empty edge index to decimal numbers, so t1 + t2 crashes (ValueError)",
-        "sum with itself, sum with other, sum type",
         "t_no_events t_one_node",
     ),
     **_known(

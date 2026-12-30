@@ -115,7 +115,6 @@ _BW_OVERCOUNT = "0.3.2: betweenness counts a node once per predecessor (and leav
 _BW_PARALLEL = "0.3.2: betweenness counts parallel edges as separate paths (and leaves out unreached nodes)"
 _AS_DIRECTED = "0.3.2: the forwarding passes an undirected graph to networkx as a directed one"
 _REFUSED = "0.3.2: networkx refuses the undirected graph, because the forwarding passes it as a directed one"
-_NO_EDGES = "0.3.3 block 2: IndexMap.to_idxs gives floats for no edges, so adding the two graphs fails (ValueError)"
 _MIXED_IDS = "0.3.3 block 1: adding graphs with integer and text IDs turns the integers into text (KeyError)"
 _ONE_SIDED = "0.3.3 block 3: features given for only one graph are ignored without a message"
 
@@ -196,9 +195,7 @@ KNOWN_FAILURES: KnownFailures = {
     **_known("map_to_nodes", _EMPTY, "empty_d empty_u"),
     # Weisfeiler-Leman test
     **_known("wl_copy", _EMPTY, "empty_d empty_u"),
-    **_known("wl_copy", _NO_EDGES, "one_node_d one_node_u two_isolated_d two_isolated_u"),
     **_known("wl_others", _EMPTY, "empty_d empty_u"),
-    **_known("wl_others", _NO_EDGES, "one_node_d one_node_u two_isolated_d two_isolated_u"),
     ("wl_mixed_ids", "integer_and_text_ids"): _MIXED_IDS,
     **_known("wl_one_sided_features", _ONE_SIDED, "first_only second_only"),
     ("wl_without_ids", "path3_u"): "0.3.3 block 3: graphs without IDs fail with a TypeError, not with the message",

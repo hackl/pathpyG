@@ -220,7 +220,6 @@ _NO_WALKS = "0.3.3 block 2: append_walks raises RuntimeError for an empty list o
 _NO_MAPPING = "0.3.3 block 2: text IDs without a mapping raise an error that names neither the ID nor the mapping"
 _TABLE = "0.3.3 block 2: tuple IDs are refused as 'not unique' unless they come as a list"
 _NO_IDS = "0.3.3 block 2: IndexMap([]) raises IndexError"
-_FLOAT_LOOKUP = "0.3.2: to_idxs([]) returns floating-point numbers"
 _EMPTY_TUPLE_LOOKUP = "0.3.3 block 2: to_idxs([]) raises ValueError if the IDs are tuples"
 _NO_IDENTITY = "0.3.3 block 2: map_node_seq raises AttributeError without a mapping"
 _GZIP = "0.3.3 block 4: a compressed file raises UnicodeDecodeError"
@@ -258,7 +257,6 @@ KNOWN_FAILURES: KnownFailures = {
     **_known(_NO_IDS, ("number of IDs", "ID to index", "index to ID"), ("empty_list",)),
     **_known(_MIXED_TUPLE, ("ID to index", "index to ID", "indices to IDs"), ("mixed_tuple",)),
     **_known(_MIXED, ("mixed IDs",), ("mixed", "mixed_added", "mixed_added_alone")),
-    **_known(_FLOAT_LOOKUP, ("empty lookup",), ("no_mapping", "text")),
     ("empty lookup", "tuple"): _EMPTY_TUPLE_LOOKUP,
     ("list as ID", "add_id"): _LIST_ID,
     # line graph

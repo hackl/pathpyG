@@ -385,7 +385,9 @@ class IndexMap:
 
             shape = nodes.shape
             if self.id_shape == (-1,):
-                return torch.tensor([self.id_to_idx[node] for node in nodes.flatten()], device=device).reshape(shape)
+                return torch.tensor(
+                    [self.id_to_idx[node] for node in nodes.flatten()], dtype=torch.long, device=device
+                ).reshape(shape)
             else:
                 # Leading dimensions index the IDs, trailing ones span a single tuple ID. The number
                 # of IDs is computed explicitly since `reshape(-1, 0)` is ambiguous for empty tuples.
@@ -395,7 +397,9 @@ class IndexMap:
                     [self.id_to_idx[tuple(node.tolist())] for node in ids], dtype=torch.long, device=device
                 ).reshape(lead_shape)
         else:
-            return torch.tensor(nodes, device=device)
+            idxs = torch.tensor(nodes, device=device)
+            # torch gives an empty list a floating-point type, which cannot serve as an index
+            return idxs if idxs.numel() > 0 else idxs.long()
 
     def __str__(self) -> str:
         """Return string representation of the mapping.
