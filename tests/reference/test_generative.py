@@ -23,8 +23,6 @@ from .checks import KnownFailures, assert_no_stale_entries, assert_same, cases
 # where each error is fixed and what is wrong
 NO_NODES = "0.3.3 block 2: a graph without nodes cannot be constructed, IndexMap([]) raises IndexError"
 NO_NODES_NO_EDGE = "0.3.3 block 3: division by zero possible edges, once IndexMap([]) no longer raises IndexError"
-WS_FLIPS = "0.3.2: the directed model flips replacement edges, so that out-degrees differ from s"
-WS_FLIPS_ENDLESS = "0.3.2: the directed model flips replacement edges until a node has no free target, and never ends"
 DEFAULT_IDS = "0.3.3 block 3: the default node IDs are the strings '0', '1', ... instead of integers"
 ONE_NODE = "0.3.3 block 3: ZeroDivisionError for a graph with one node, which has no possible edge"
 WS_NO_EDGES = "0.3.3 block 3: s = 0 crashes (RuntimeError) instead of returning a graph without edges"
@@ -47,8 +45,6 @@ KNOWN_FAILURES: KnownFailures = {
         (NO_NODES, "gnp_log_likelihood", "empty_u"),
         (NO_NODES, "block_model", "no_nodes"),
         (NO_NODES, "molloy_reed_randomize", "empty_u"),
-        (WS_FLIPS, "ws_own_edges", "no_parallel no_loops simple"),
-        (WS_FLIPS_ENDLESS, "ws_dense", "n_5_s_4_d"),
         (WS_LOSES_EDGE, "ws_own_edges_undirected", "simple"),
         (WS_DENSE, "ws_dense", "n_5_s_2_u n_6_s_2_u n_8_s_3_u"),
         (WS_NO_EDGES, "ws_ring", "s_0_d s_0_u"),
@@ -241,8 +237,6 @@ CASES = {
         Case(name=name, ids=IDS[:n], s=s, p=0.5, options={"directed": directed, **SIMPLE})
         for name, n, s, directed in (
             ("n_5_s_4_d", 5, 4, True),
-            # passes although the error WS_FLIPS_ENDLESS can occur here too (1 of 400 seeds, none of those
-            # used): a timeout of this case before that error is repaired has the same cause
             ("n_8_s_3_d", 8, 3, True),
             ("n_5_s_2_u", 5, 2, False),
             ("n_6_s_2_u", 6, 2, False),

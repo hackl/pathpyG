@@ -268,6 +268,15 @@ def test_watts_strogatz_rewiring():
     assert ratio < 0.6
 
 
+@pytest.mark.parametrize("n, s, p, seed", [(4, 6, 0.9, 70), (10, 10, 0.9, 25), (4, 4, 0.0, 0)])
+def test_watts_strogatz_directed_with_edges_to_all_nodes(n, s, p, seed):
+    # a self-loop at a node with edges to all other nodes can only be replaced by a parallel edge
+    torch.manual_seed(seed)
+    g = watts_strogatz(n, s, p, undirected=False, allow_self_loops=False)
+    assert not g.has_self_loops()
+    assert set(g.out_degrees.values()) == {s}
+
+
 def test_watts_strogatz_get_error():
     with pytest.raises(ValueError):
         print(watts_strogatz(5, 10, 0.5, allow_duplicate_edges=False))

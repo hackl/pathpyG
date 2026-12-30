@@ -352,7 +352,9 @@ def watts_strogatz(
             for i, edge in enumerate(final_edges[:, counts > 1].T):
                 for _ in range(counts[counts > 1][i] - 1):
                     while True:
-                        new_edge = torch.tensor([edge[0], torch.randint(n, (1,))]).sort()[0].unsqueeze(1)
+                        new_edge = torch.tensor([edge[0], torch.randint(n, (1,))]).unsqueeze(1)
+                        if undirected:
+                            new_edge = new_edge.sort(dim=0)[0]
                         # Check if the new edge is already in the final edges
                         # and add it if not
                         if (new_edge != final_edges).any(dim=0).all():
@@ -363,11 +365,17 @@ def watts_strogatz(
         self_loop_edges = final_edges[:, final_edges[0] == final_edges[1]]
         final_edges = final_edges[:, final_edges[0] != final_edges[1]]
         for self_loop_edge in self_loop_edges.T:
+            # a node with edges to all other nodes, which is only possible if s >= n, gets a parallel edge
+            targets = final_edges[1, final_edges[0] == self_loop_edge[0]]
+            use_parallel_edge = allow_duplicate_edges and not undirected and len(targets.unique()) == n - 1
             while True:
-                new_edge = torch.tensor([self_loop_edge[0], torch.randint(n, (1,))]).sort()[0].unsqueeze(1)
+                new_edge = torch.tensor([self_loop_edge[0], torch.randint(n, (1,))]).unsqueeze(1)
+                if undirected:
+                    new_edge = new_edge.sort(dim=0)[0]
                 # Check if the new edge is already in the final edges
                 # and add it if not
-                if (new_edge != final_edges).any(dim=0).all() and new_edge[0] != new_edge[1]:
+                is_new = use_parallel_edge or (new_edge != final_edges).any(dim=0).all()
+                if is_new and new_edge[0] != new_edge[1]:
                     final_edges = torch.cat((final_edges, new_edge), dim=1)
                     break
 
