@@ -15,6 +15,7 @@ from torch.nn.utils.rnn import PackedSequence, pack_sequence
 from torch_geometric import EdgeIndex
 from torch_geometric.data import Data
 
+from pathpyG.algorithms.components import largest_connected_component
 from pathpyG.algorithms.temporal import temporal_shortest_paths
 from pathpyG.core.event_graph import EventGraph
 from pathpyG.core.graph import Graph
@@ -831,6 +832,20 @@ def test_sum_of_windows_after_a_value_of_the_whole_graph_is_deleted(value):
     assert (first + other)["label"].tolist() == [1, 2, 3, 1, 2, 3]
 
 
+@pytest.mark.parametrize("value", ["T", torch.arange(4.0), torch.tensor([7, 8]), ["r", "s", "t"], {"a": 1}])
+def test_sum_of_windows_that_were_event_graphs(value):
+    """The temporal graph of an event graph knows as well what the window has from its graph."""
+    graph = _graph_for_sums(4)
+    graph.data["label"] = value
+    windows = [graph.get_window(first, last) for first, last in ((1, 3), (2, 5), (4, 5), (1, 7))]
+    copies = [EventGraph.from_temporal_graph(window).to_temporal_graph() for window in windows]
+    for first, second in itertools.product(copies, [*copies, *windows]):
+        total = first + second
+        assert "label" not in total.data and "label" in first.data
+        _assert_sum_of_events(total, first, second)
+        _assert_sum_of_events(second + first, second, first)
+
+
 @pytest.mark.parametrize("num_nodes", [4, None])
 def test_sum_of_a_graph_and_its_window(num_nodes):
     """A window always stores its number of nodes. The graph that it was taken from can lack it."""
@@ -915,6 +930,9 @@ CALLS = {
     "to_static_graph": lambda graph: _part(graph.to_static_graph()),
     "to_static_graph weighted": lambda graph: _part(graph.to_static_graph(weighted=True)),
     "to_static_graph window": lambda graph: _part(graph.to_static_graph(weighted=True, time_window=(2, 4))),
+    "to_time_aggregated_graph": lambda graph: _part(
+        graph.to_time_aggregated_graph(edge_reduce={"edge_x": "first", "edge_time": "max"})
+    ),
     "to_undirected": lambda graph: _part(graph.to_undirected()),
     "shuffle_time": _shuffled,
     "set value of edge": lambda graph: _assigned(graph, ("edge_x", "a", "b")),
@@ -2330,6 +2348,8 @@ def test_advice_names_no_attribute_with_a_special_meaning(name, advised):
     # the event graph refuses names that would become one of its own node attributes
     event_graph = EventGraph.from_temporal_graph(graph)
     assert event_graph[advised.replace("edge_", "node_", 1)].tolist() == [[4, 5, 6], [1, 2, 3]]
+    aggregated = graph.to_time_aggregated_graph(edge_reduce={advised: "sum"})
+    assert aggregated[advised].tolist() == rows.tolist() and aggregated["edge_count"].tolist() == [1, 1]
     assert (graph + graph)[advised].tolist() == [[4, 5, 6], [4, 5, 6], [1, 2, 3], [1, 2, 3]]
 
 
@@ -2345,7 +2365,8 @@ def test_advice_names_no_attribute_that_a_plot_draws():
         graph[advised] = graph.data[name]
         del graph.data[name]
     assert {f"edge_{name}_values" for name in ("color", "size", "opacity", "image", "weight")} <= {*graph.edge_attrs()}
-    pd.testing.assert_frame_equal(NetworkPlot(graph, layout=None).data["edges"], expected.data["edges"])
+    for plot in (NetworkPlot(graph, layout=None), NetworkPlot(graph.to_time_aggregated_graph(), layout=None)):
+        pd.testing.assert_frame_equal(plot.data["edges"], expected.data["edges"])
     graph["edge_size"] = graph["edge_size_values"]
     assert NetworkPlot(graph, layout=None).data["edges"]["size"].tolist() == [100, 5000, 20]
 
@@ -2607,7 +2628,15 @@ def test_new_value_in_place_of_a_value_of_the_whole_graph():
 
 
 @pytest.mark.parametrize(
-    "duplicate", [lambda graph: graph.to("cpu"), copy.copy, copy.deepcopy, lambda graph: pickle.loads(pickle.dumps(graph))]
+    "duplicate",
+    [
+        lambda graph: graph.to("cpu"),
+        copy.copy,
+        copy.deepcopy,
+        lambda graph: pickle.loads(pickle.dumps(graph)),
+        lambda graph: EventGraph.from_temporal_graph(graph).to_temporal_graph(),
+    ],
+    ids=["moved", "copy", "deepcopy", "pickle", "event graph"],
 )
 def test_copy_of_a_window_knows_the_values_of_the_whole_graph(duplicate):
     window = duplicate(_graph_with_values().get_window(0, 2))
@@ -2655,6 +2684,445 @@ def test_parts_keep_a_value_with_the_name_of_a_property_of_pyg():
     assert window.get_window(1, 2).num_events == 1
 
 
+def _pairs(graph, name):
+    """Return the value of an edge attribute for each pair of nodes, and check that there is one edge per pair."""
+    values = graph.data[name]
+    edges = graph.edges
+    assert len(set(edges)) == len(edges) == len(values) and graph.data.edge_index.tolist() == _sorted_columns(graph)
+    return dict(zip(edges, values if isinstance(values, (list, tuple)) else values.tolist()))
+
+
+def _sorted_columns(graph):
+    """Return the edge index with its columns sorted by source and then by target."""
+    columns = sorted(graph.data.edge_index.t().tolist())
+    return [[v for v, _ in columns], [w for _, w in columns]]
+
+
+def _repeated_events():
+    """Return a graph in which some pairs have several events, whose values are not in the order of the times."""
+    events = [("b", "a", 1), ("a", "c", 2), ("a", "b", 3), ("a", "b", 5), ("a", "c", 6), ("a", "b", 8), ("c", "c", 9)]
+    graph = TemporalGraph.from_edge_list(events, mapping=IndexMap(["a", "b", "c", "d", "e"]))
+    graph["edge_weight"] = torch.tensor([1.0, 7.0, 4.0, 2.0, 5.0, 6.0, 3.0])
+    return graph
+
+
+def test_time_aggregated_graph_counts_the_events_of_each_pair():
+    graph = _repeated_events()
+    graph["node_x"] = torch.arange(5)
+    with pytest.warns(UserWarning):
+        static = graph.to_time_aggregated_graph()
+    assert type(static) is Graph and static.is_directed()
+    assert (static.n, static.nodes, static.m) == (5, ["a", "b", "c", "d", "e"], 4)
+    assert static.mapping is graph.mapping and static["node_x"] is graph["node_x"]
+    assert _pairs(static, "edge_count") == {("a", "b"): 3, ("a", "c"): 2, ("b", "a"): 1, ("c", "c"): 1}
+    assert static["edge_count"].dtype == torch.int64
+    assert static.edge_attrs() == ["edge_count"]
+    assert static.degrees(mode="out", edge_attr="edge_count") == {"a": 5, "b": 1, "c": 1, "d": 0, "e": 0}
+
+
+def test_time_aggregated_graph_of_an_undirected_graph():
+    """Each direction carries the number of contacts, and a self-loop is stored once."""
+    static = TemporalGraph.from_edge_list(
+        [("a", "b", 1), ("b", "a", 1), ("a", "b", 2), ("b", "a", 2), ("c", "c", 3)], is_undirected=True
+    ).to_time_aggregated_graph()
+    assert static.is_undirected() and static.m == 2
+    assert _pairs(static, "edge_count") == {("a", "b"): 2, ("b", "a"): 2, ("c", "c"): 1}
+
+
+@pytest.mark.parametrize(
+    "events, counts, is_undirected",
+    [
+        ([("a", "b", 1), ("b", "a", 2)], [1, 1], True),
+        ([("a", "b", 1), ("a", "b", 2), ("b", "a", 2)], [2, 1], False),
+        ([("a", "b", 1)], [1], False),
+    ],
+    ids=["different times", "different numbers", "one direction"],
+)
+def test_direction_of_the_time_aggregated_graph(events, counts, is_undirected):
+    """Both directions of every pair must exist equally often, whatever their times."""
+    graph = TemporalGraph.from_edge_list(events, is_undirected=True)
+    static = graph.to_time_aggregated_graph()
+    assert static.is_undirected() == is_undirected and static["edge_count"].tolist() == counts
+    assert not TemporalGraph.from_edge_list(events).to_time_aggregated_graph().is_undirected()
+
+
+@pytest.mark.parametrize(
+    "rule, expected",
+    [
+        ("sum", [12.0, 12.0, 1.0, 3.0]),
+        ("mean", [4.0, 6.0, 1.0, 3.0]),
+        ("min", [2.0, 5.0, 1.0, 3.0]),
+        ("max", [6.0, 7.0, 1.0, 3.0]),
+        ("mul", [48.0, 35.0, 1.0, 3.0]),
+        ("first", [4.0, 7.0, 1.0, 3.0]),
+    ],
+)
+@pytest.mark.parametrize("as_array", [False, True])
+def test_time_aggregated_graph_applies_a_rule(rule, expected, as_array):
+    graph = _repeated_events()
+    if as_array:
+        graph.data["edge_weight"] = graph["edge_weight"].numpy()
+    before = graph["edge_weight"].tolist()
+    with warnings.catch_warnings():
+        warnings.simplefilter("error")
+        static = graph.to_time_aggregated_graph(edge_reduce={"edge_weight": rule})
+    assert isinstance(static["edge_weight"], np.ndarray) == as_array
+    assert static["edge_weight"].tolist() == expected and static["edge_count"].tolist() == [3, 2, 1, 1]
+    assert static.edges == [("a", "b"), ("a", "c"), ("b", "a"), ("c", "c")]
+    assert graph["edge_weight"].tolist() == before
+
+
+def test_time_aggregated_graph_takes_the_first_value_of_any_type():
+    """The first event of a pair is the earliest one, whatever the order in which the events were given."""
+    times = [6, 2, 4, 1, 5, 3]
+    pairs = [(0, 1), (0, 1), (2, 0), (2, 0), (2, 0), (0, 1)]
+    number = torch.tensor(times)
+    data = Data(edge_index=torch.tensor(pairs).t(), edge_time=number, num_nodes=3, edge_tensor=number.clone())
+    data.edge_rows = torch.stack([number, 10 * number], dim=1)
+    data.edge_pair_index = torch.stack([number, 10 * number])
+    data.edge_array = np.array([f"at {t}" for t in times])
+    data.edge_list = [f"at {t}" for t in times]
+    data.edge_tuple = tuple(times)
+    names = [name for name in data.keys() if name not in ("edge_index", "edge_time", "num_nodes")]
+    static = TemporalGraph(data).to_time_aggregated_graph(edge_reduce=dict.fromkeys(names, "first"))
+    assert static.edges == [(0, 1), (2, 0)] and static["edge_count"].tolist() == [3, 3]
+    # the first times are 2 and 1
+    assert static["edge_tensor"].tolist() == [2, 1]
+    assert static["edge_rows"].tolist() == [[2, 20], [1, 10]] and static["edge_pair_index"].tolist() == [[2, 1], [20, 10]]
+    assert static["edge_array"].tolist() == static["edge_list"] == ["at 2", "at 1"] and static["edge_tuple"] == (2, 1)
+
+
+def test_time_aggregated_graph_merges_columns():
+    graph = _graph_with([1, 2, 3, 4], "edge_pair_index", _columns([1, 2, 3, 4]), num_nodes=2)
+    static = graph.to_time_aggregated_graph(edge_reduce={"edge_pair_index": "sum"})
+    assert static.edges == [(0, 1), (1, 0)] and static["edge_pair_index"].tolist() == [[4, 6], [40, 60]]
+
+
+@pytest.mark.parametrize("as_array", [False, True])
+@pytest.mark.parametrize("num_rows", [1, 2, 3, 5])
+def test_time_aggregated_graph_knows_the_columns_of_its_edges(num_rows, as_array):
+    """The merged columns belong to the edges, also if there are as many rows as edges."""
+    events = [("a", "b", 1), ("a", "b", 2), ("b", "c", 3), ("d", "e", 4)]
+    graph = TemporalGraph.from_edge_list(events)
+    values = torch.arange(num_rows)[:, None] * 100 + torch.arange(1, 5)
+    graph.data["edge_pair_index"] = values.numpy() if as_array else values
+    # the rows of this attribute belong to the events
+    graph.data["edge_row_index"] = values.T
+    static = graph.to_time_aggregated_graph(edge_reduce={"edge_pair_index": "max", "edge_row_index": "max"})
+    expected = [[100 * row + time for time in (2, 3, 4)] for row in range(num_rows)]
+    for same in (static, copy.deepcopy(static), static.to("cpu")):
+        assert same["edge_pair_index"].tolist() == same["edge_row_index"].T.tolist() == expected
+        component = largest_connected_component(same)
+        assert component.edges == [("a", "b"), ("b", "c")]
+        assert component["edge_pair_index"].tolist() == [row[:2] for row in expected]
+        assert component["edge_row_index"].T.tolist() == [row[:2] for row in expected]
+
+
+def test_time_aggregated_graph_uses_the_order_of_time_after_a_direct_write():
+    graph = _repeated_events()
+    graph.data.edge_time = torch.arange(7).flip(0)
+    static = graph.to_time_aggregated_graph(edge_reduce={"edge_weight": "first", "edge_time": "first"})
+    assert static["edge_weight"].tolist() == [6.0, 5.0, 1.0, 3.0] and static["edge_time"].tolist() == [1, 2, 6, 0]
+    assert graph["edge_weight"].tolist() == [1.0, 7.0, 4.0, 2.0, 5.0, 6.0, 3.0]
+
+
+@pytest.mark.parametrize("events", [[("a", "b", 1), ("a", "b", 2)], [("a", "b", 1), ("b", "a", 2)], []])
+def test_time_aggregated_graph_warns_about_values_without_a_rule(events):
+    """One warning names all attributes, also if no pair has two events. The call in it works."""
+    graph = TemporalGraph.from_edge_list(events, mapping=IndexMap(["a", "b"]))
+    graph["edge_weight"] = torch.arange(len(events))
+    graph["edge_y"] = torch.arange(len(events))
+    graph.data["edge_kind"] = ["mail"] * len(events)
+    with pytest.warns(UserWarning) as caught:
+        static = graph.to_time_aggregated_graph(edge_reduce={"edge_y": "sum"})
+    assert len(caught) == 1 and caught[0].filename == __file__
+    message = str(caught[0].message)
+    assert "left out" in message and "'edge_weight', 'edge_kind'" in message
+    assert "edge_time" not in message and "edge_y" not in message
+    assert 't.to_time_aggregated_graph(edge_reduce={"edge_weight": "sum"})' in message
+    assert static.edge_attrs() == ["edge_count", "edge_y"]
+    del graph.data["edge_weight"], graph.data["edge_y"]
+    with pytest.warns(UserWarning, match=r'edge_reduce=\{"edge_kind": "first"\}'):
+        graph.to_time_aggregated_graph()
+
+
+def test_time_aggregated_graph_has_times_only_with_a_rule():
+    graph = _repeated_events()
+    del graph.data["edge_weight"]
+    with warnings.catch_warnings():
+        warnings.simplefilter("error")
+        assert "edge_time" not in graph.to_time_aggregated_graph().data
+        first = graph.to_time_aggregated_graph(edge_reduce={"edge_time": "min"})
+        last = graph.to_time_aggregated_graph(edge_reduce={"edge_time": "max"})
+    assert _pairs(first, "edge_time") == {("a", "b"): 3, ("a", "c"): 2, ("b", "a"): 1, ("c", "c"): 9}
+    assert last["edge_time"].tolist() == [8, 6, 1, 9]
+
+
+@pytest.mark.parametrize("events", [[("a", "b", 1), ("a", "b", 2)], [("a", "b", 1), ("b", "a", 2)], []])
+def test_time_aggregated_graph_needs_a_rule_for_counts(events):
+    """Counts of the events are never replaced by their number, also if no pair has two events."""
+    graph = TemporalGraph.from_edge_list(events, mapping=IndexMap(["a", "b"]))
+    graph["edge_count"] = torch.tensor([5, 6][: len(events)], dtype=torch.long)
+    with pytest.raises(ValueError, match="'edge_count'.*edge_reduce={'edge_count': 'sum'}"):
+        graph.to_time_aggregated_graph()
+    static = graph.to_time_aggregated_graph(edge_reduce={"edge_count": "sum"})
+    assert static["edge_count"].tolist() == ([] if not events else [11] if events[0][:2] == events[1][:2] else [5, 6])
+    assert static.edge_attrs() == ["edge_count"]
+
+
+def test_time_aggregated_graph_keeps_values_that_are_not_per_event():
+    """Such a value is kept without a warning, also if its length equals the number of edges of the result."""
+    graph = _repeated_events()
+    del graph.data["edge_weight"]
+    values = {
+        "edge_kind": "mail",
+        "edge_label_index": torch.tensor([[0, 1, 2], [4, 4, 4]]),
+        "edge_palette": np.arange(4)[::-1],
+        "edge_levels": ["low", "high"],
+    }
+    for name, value in values.items():
+        graph.data[name] = value
+    with warnings.catch_warnings():
+        warnings.simplefilter("error")
+        static = graph.to_time_aggregated_graph()
+    assert all(static.data[name] is value for name, value in values.items())
+    assert set(static.edge_attrs()) == {"edge_count", *values}
+    for name in values:
+        with pytest.raises(KeyError, match=name):
+            graph.to_time_aggregated_graph(edge_reduce={name: "first"})
+
+
+@pytest.mark.parametrize("num_events", [0, 3])
+@pytest.mark.parametrize(
+    "edge_reduce, error, message",
+    [
+        ("sum", TypeError, "must be a dictionary"),
+        ({"edge_y": "sum"}, KeyError, "edge_y"),
+        ({"node_x": "sum"}, KeyError, "node_x"),
+        ({"title": "first"}, KeyError, "title"),
+        ({"edge_index": "first"}, KeyError, "edge_index"),
+        ({"edge_count": "sum"}, KeyError, "Leave out the rule"),
+        ({"edge_x": "median"}, ValueError, "Unknown rule 'median'"),
+        ({"edge_names": "sum"}, ValueError, "'edge_names'.*'first'"),
+    ],
+)
+def test_time_aggregated_graph_checks_the_rules_first(edge_reduce, error, message, num_events):
+    """The errors do not depend on whether there are events, and no warning comes before them."""
+    graph = _graph_with(list(range(num_events)), "edge_x", torch.arange(num_events))
+    graph.data["edge_names"] = ["r", "s", "t"][:num_events]
+    graph["node_x"] = torch.arange(6)
+    graph["title"] = "abc"
+    with warnings.catch_warnings():
+        warnings.simplefilter("error")
+        with pytest.raises(error, match=message):
+            graph.to_time_aggregated_graph(edge_reduce=edge_reduce)
+
+
+@pytest.mark.parametrize("is_undirected", [False, True])
+@pytest.mark.parametrize("num_nodes", [0, 3])
+def test_time_aggregated_graph_without_events(num_nodes, is_undirected):
+    edge_index = EdgeIndex(
+        torch.empty((2, 0), dtype=torch.long), sparse_size=(num_nodes, num_nodes), is_undirected=is_undirected
+    )
+    graph = TemporalGraph(Data(edge_index=edge_index, edge_time=torch.empty(0), num_nodes=num_nodes, title="abc"))
+    static = graph.to_time_aggregated_graph()
+    assert (static.n, static.m, static.is_undirected()) == (num_nodes, 0, is_undirected)
+    assert static["edge_count"].tolist() == [] and static["edge_count"].dtype == torch.int64
+    assert static["title"] == "abc"
+
+
+@pytest.mark.parametrize("num_nodes", [4, 7, 9])
+def test_time_aggregated_graph_keeps_values_of_the_whole_graph(num_nodes):
+    """The values keep their order, also if there is one entry for each edge of the result."""
+    graph = _graph_with(list(range(7))[::-1], "node_x", torch.arange(num_nodes), num_nodes)
+    for name, value in VALUES_OF_THE_GRAPH.items():
+        graph.data[name] = value
+    labels = {num_edges: torch.arange(num_edges).flip(0) for num_edges in (1, 2, 3, 4, 6)}
+    for num_edges, label in labels.items():
+        graph[f"label_{num_edges}"] = label
+    graph["e_id"] = torch.arange(7)
+    if num_nodes != 7:
+        graph["codes"] = torch.arange(7)
+    for num_events in range(8):
+        window = graph.get_window(0, num_events)
+        with warnings.catch_warnings():
+            warnings.simplefilter("error")
+            static = window.to_time_aggregated_graph()
+        assert static.m == static.data.edge_index.size(1) == min(num_events, num_nodes)
+        assert static.data["edge_count"].sum() == num_events
+        _assert_values_of_graph(static, ("e_id", "codes"))
+        assert all(static[f"label_{num_edges}"] is label for num_edges, label in labels.items())
+    # the values are noted for the next operation
+    assert static._copied_values.keys() >= {"y", "x", "label_4"} and "node_x" not in static._copied_values
+
+
+def test_time_aggregated_graph_with_a_value_named_like_a_property_of_pyg():
+    """The number of edges is that of the edge index, whatever the attribute `num_edges` says."""
+    graph = _repeated_events()
+    del graph.data["edge_weight"]
+    expected = graph.to_time_aggregated_graph()
+    graph.data["num_edges"] = 42
+    static = graph.to_time_aggregated_graph()
+    assert static.data["num_edges"] == 42 and static.m == expected.m == 4
+    assert static.transition_probabilities().tolist() == expected.transition_probabilities().tolist()
+    assert static.to_undirected().edges == expected.to_undirected().edges
+
+
+def _random_temporal_graph(seed):
+    """Return a random list of events, with self-loops and repeated events, and its temporal graph."""
+    generator = np.random.default_rng(seed)
+    num_nodes, num_events = generator.integers(1, 8), generator.integers(0, 40)
+    pairs, times = generator.integers(num_nodes, size=(num_events, 2)), generator.integers(12, size=num_events)
+    events = [(int(v), int(w), int(t)) for (v, w), t in zip(pairs, times)]
+    is_undirected = bool(seed % 2)
+    if is_undirected:
+        events += [(w, v, t) for v, w, t in events if v != w]
+    edge_index = torch.tensor(events, dtype=torch.long).reshape(-1, 3).t()
+    data = Data(
+        edge_index=EdgeIndex(
+            edge_index[:2].contiguous(), sparse_size=(num_nodes, num_nodes), is_undirected=is_undirected
+        ),
+        edge_time=edge_index[2],
+        num_nodes=int(num_nodes),
+    )
+    return events, TemporalGraph(data)
+
+
+@pytest.mark.parametrize("seed", range(200))
+def test_time_aggregated_graph_of_random_events(seed):
+    events, graph = _random_temporal_graph(seed)
+    counts = Counter((v, w) for v, w, _ in events)
+    static, reference = graph.to_time_aggregated_graph(), graph.to_static_graph(weighted=True)
+    assert _pairs(static, "edge_count") == counts and static.n == graph.n
+    # the edges of the reference are only sorted by source
+    assert _pairs(static, "edge_count") == dict(zip(reference.edges, reference["edge_weight"].tolist()))
+    assert static.is_undirected() == reference.is_undirected() == graph.is_undirected()
+    window = graph.get_window(3, 9).to_time_aggregated_graph(edge_reduce={"edge_time": "min"})
+    first_times = {}
+    for v, w, t in events:
+        if 3 <= t < 9:
+            first_times[v, w] = min(t, first_times.get((v, w), t))
+    assert _pairs(window, "edge_time") == first_times and window.is_undirected() == graph.is_undirected()
+
+
+def _graph_with_values_of_events(num_rows, as_array=False):
+    """Return a graph with eight events between two nodes, and values in the columns and in the rows of attributes."""
+    values = torch.arange(num_rows)[:, None] * 100 + torch.arange(1, 9)
+    graph = _graph_with(range(1, 9), "edge_pair_index", values.numpy() if as_array else values, num_nodes=2)
+    # the rows of these attributes belong to the events, although the name contains "index"
+    graph.data["edge_row_index"] = graph.data["edge_pair_index"].T
+    graph.data["edge_label_index"] = values.T
+    return graph
+
+
+def _assert_values_of_events(graph, times, num_rows):
+    """Check that the graph has the values of the events that had the given times at first, in this order."""
+    expected = [[100 * row + time for time in times] for row in range(num_rows)]
+    assert graph["edge_pair_index"].tolist() == expected
+    assert graph["edge_row_index"].T.tolist() == graph["edge_label_index"].T.tolist() == expected
+
+
+@pytest.mark.parametrize("as_array", [False, True])
+@pytest.mark.parametrize("num_rows", [2, 3])
+@pytest.mark.parametrize("num_events", range(9))
+def test_values_in_columns_in_parts_of_any_size(num_events, num_rows, as_array):
+    """A part can have as many events as an attribute has rows. The columns still belong to the events."""
+    graph = _graph_with_values_of_events(num_rows, as_array)
+    names = ("edge_pair_index", "edge_row_index", "edge_label_index")
+    for first in range(1, 9 - num_events + 1):
+        times = list(range(first, first + num_events))
+        for part in (graph.get_window(first, first + num_events), graph.get_batch(first - 1, first - 1 + num_events)):
+            _assert_values_of_events(part, times, num_rows)
+            # two nodes, so the odd and the even times are the two pairs
+            static = part.to_time_aggregated_graph(edge_reduce=dict.fromkeys(names, "sum"))
+            groups = [group for group in (times[first % 2 == 0 :: 2], times[first % 2 :: 2]) if group]
+            expected = [[sum(100 * row + time for time in group) for group in groups] for row in range(num_rows)]
+            assert static["edge_pair_index"].tolist() == expected
+            assert static["edge_row_index"].T.tolist() == static["edge_label_index"].T.tolist() == expected
+            for size in range(num_events + 1):
+                _assert_values_of_events(part.get_window(first, first + size), times[:size], num_rows)
+                _assert_values_of_events(part.get_batch(0, size).get_batch(0, 9), times[:size], num_rows)
+
+
+@pytest.mark.parametrize("num_rows", [2, 3])
+@pytest.mark.parametrize("num_events", range(2, 9))
+def test_values_in_columns_of_a_window_follow_new_times(num_events, num_rows):
+    """The values move in the dimension in which the window cut them, also if the times change more than once."""
+    window = _graph_with_values_of_events(num_rows).get_window(1, 1 + num_events)
+    times = list(range(1, num_events + 1))
+    window["edge_time"] = times[::-1]
+    _assert_values_of_events(window, times[::-1], num_rows)
+    _assert_values_of_events(window.get_batch(0, 2), times[::-1][:2], num_rows)
+    window["edge_time"] = times[::-1]
+    _assert_values_of_events(window, times, num_rows)
+    # times that are written into the data are sorted in a copy
+    window.data.edge_time = torch.tensor(times[::-1])
+    _assert_values_of_events(window.get_batch(0, num_events), times[::-1], num_rows)
+    names = ["edge_pair_index", "edge_row_index", "edge_label_index"]
+    first = window.to_time_aggregated_graph(edge_reduce=dict.fromkeys(names, "first"))
+    assert sorted(first["edge_pair_index"][0].tolist()) == times[-2:]
+
+
+@pytest.mark.parametrize(
+    "duplicate",
+    [
+        lambda graph: graph.to("cpu"),
+        copy.copy,
+        copy.deepcopy,
+        lambda graph: pickle.loads(pickle.dumps(graph)),
+        lambda graph: EventGraph.from_temporal_graph(graph).to_temporal_graph(),
+    ],
+    ids=["moved", "copy", "deepcopy", "pickle", "event graph"],
+)
+def test_copy_of_a_window_knows_the_columns_of_the_events(duplicate):
+    window = duplicate(_graph_with_values_of_events(2).get_window(3, 5))
+    _assert_values_of_events(window.get_window(4, 5), [4], 2)
+
+
+def test_moved_window_knows_the_columns_of_the_events():
+    graph = _graph_with_values_of_events(2)
+    window, other = graph.get_window(3, 5), graph.get_window(3, 5)
+    window.to("meta")
+    assert window["edge_pair_index"].device.type == "meta" and window._edge_dim("edge_pair_index") == -1
+    assert window._edge_dim("edge_row_index") == 0
+    _assert_values_of_events(other.get_window(4, 5), [4], 2)
+
+
+def test_new_value_in_place_of_the_columns_of_the_events():
+    """The window knows only the value that it has cut. The shape decides about a value that replaces it."""
+    for value in (torch.tensor([[1, 2], [3, 4], [5, 6]]), torch.arange(9).reshape(3, 3)):
+        window = _graph_with_values_of_events(3).get_window(1, 4)
+        window["edge_pair_index"] = value
+        for same in (window, EventGraph.from_temporal_graph(window).to_temporal_graph(), window.to("cpu")):
+            assert same.get_window(2, 4)["edge_pair_index"].tolist() == value[1:].tolist()
+
+
+@pytest.mark.parametrize("changes_times", [False, True])
+@pytest.mark.parametrize("num_rows", [2, 3])
+@pytest.mark.parametrize("num_events", range(1, 9))
+def test_window_that_was_an_event_graph_aggregates_like_the_window(num_events, num_rows, changes_times):
+    """The event graph copies the values, and the copies are known like the values of the window."""
+    graph = _graph_with_values_of_events(num_rows)
+    for name, value in {**VALUES_OF_THE_GRAPH, **VALUES_OF_THE_GRAPH_WITH_A_PREFIX}.items():
+        if name not in graph.data:
+            graph.data[name] = value
+    edge_reduce = dict.fromkeys(("edge_pair_index", "edge_row_index", "edge_label_index"), "sum")
+    for first in range(1, 9 - num_events + 1):
+        window = graph.get_window(first, first + num_events)
+        copied = EventGraph.from_temporal_graph(window).to_temporal_graph()
+        times = list(range(first, first + num_events))
+        if changes_times:
+            window["edge_time"] = copied["edge_time"] = times[::-1]
+            times = times[::-1]
+        _assert_values_of_events(copied, times, num_rows)
+        for part in (lambda g: g, lambda g: g.get_batch(0, 2)):
+            expected, static = (part(g).to_time_aggregated_graph(edge_reduce=edge_reduce) for g in (window, copied))
+            assert static.edges == expected.edges and set(static.data.keys()) == set(expected.data.keys())
+            assert {*VALUES_OF_THE_GRAPH, "edge_kind", "edge_palette", "edge_levels"} <= set(static.data.keys())
+            for name in expected.data.keys():
+                assert np.array_equal(static.data[name], expected.data[name]), name
+
+
 VALUES_OF_THE_GRAPH_WITH_A_PREFIX = {
     "edge_kind": "mail",
     "edge_palette": ["red", "blue"],
@@ -2677,7 +3145,7 @@ def test_parts_keep_values_of_the_graph_with_the_prefix_of_the_events(num_events
         graph.data[name] = value
 
     def assert_kept(result):
-        assert all(result.data[name] is value for name, value in values.items())
+        assert all(result.data[name] is value for name, value in values.items() if name != "edge_count")
 
     for part in (graph.get_window(0, num_events), graph.get_batch(0, num_events)):
         for size in range(num_events + 1):
@@ -2685,12 +3153,18 @@ def test_parts_keep_values_of_the_graph_with_the_prefix_of_the_events(num_events
             assert_kept(part.get_batch(0, size))
         with warnings.catch_warnings():
             warnings.simplefilter("error")
+            static = part.to_time_aggregated_graph(edge_reduce={"edge_x": "sum"})
+            assert_kept(static)
+            assert static["edge_count"].tolist() == [1] * num_events
             part["edge_time"] = list(range(num_events))[::-1]
         assert_kept(part)
+        assert part["edge_count"] is values["edge_count"]
         assert part["edge_x"].tolist() == list(range(num_events))[::-1]
         # times that are written into the data are sorted in a copy
         part.data.edge_time = torch.arange(num_events).flip(0)
         assert_kept(part.get_batch(0, num_events))
+        with pytest.raises(KeyError, match="edge_palette"):
+            part.to_time_aggregated_graph(edge_reduce={"edge_palette": "first"})
 
 
 def test_parts_keep_a_sparse_tensor_with_one_column_per_event():
@@ -2713,3 +3187,30 @@ def test_rows_of_a_value_of_the_whole_graph_allow_new_times_of_a_window():
     window["edge_time"] = [3, 2, 1]
     assert window["edge_x"].tolist() == [2, 1, 0]
     assert all(window[name] is value for name, value in values.items())
+
+
+def test_sum_of_time_aggregated_graphs_leaves_out_values_of_the_whole_graph():
+    """A sum of static graphs would join these values, or raise an error for a text."""
+    graph = _graph_with(range(1, 7), "edge_x", torch.arange(1, 7) * 10, num_nodes=3)
+    graph["node_x"] = torch.tensor([1, 2, 3])
+    values = {"title": "T", "y": torch.tensor([7, 8]), "x": torch.arange(3), "edge_kind": "mail", "edge_levels": [1, 2, 3]}
+    for name, value in values.items():
+        graph.data[name] = value
+    parts = [graph, *(graph.get_window(1, last) for last in range(1, 7)), graph.get_batch(2, 5)]
+    aggregated = [part.to_time_aggregated_graph(edge_reduce={"edge_x": "sum"}) for part in parts]
+    for first, second in itertools.product(aggregated, aggregated):
+        assert all(first.data[name] is value for name, value in values.items())
+        total = first + second
+        assert not {*values} & {*total.data.keys()}
+        assert Counter(zip(total.edges, total["edge_count"].tolist(), total["edge_x"].tolist())) == Counter(
+            row for g in (first, second) for row in zip(g.edges, g["edge_count"].tolist(), g["edge_x"].tolist())
+        )
+        assert total.n == 3 and total["node_x"].tolist() == [2, 4, 6]
+
+
+def test_mean_of_times_is_between_the_first_and_the_last():
+    """In float32, the mean of times in seconds since 1970 was before the first of them."""
+    times = [1_700_000_001, 1_700_000_003]
+    graph = TemporalGraph.from_edge_list([("a", "b", time) for time in times])
+    mean = graph.to_time_aggregated_graph(edge_reduce={"edge_time": "mean"})["edge_time"]
+    assert mean.dtype == torch.float64 and mean.tolist() == [1_700_000_002]

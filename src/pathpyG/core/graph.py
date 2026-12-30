@@ -347,7 +347,7 @@ class Graph(BaseGraph):
         """
         # create undirected edge index by coalescing the directed edges and keep
         # track of the original edge index for the edge attributes
-        attr_idx = torch.arange(self.data.num_edges, device=self.data.edge_index.device)
+        attr_idx = torch.arange(self.data.edge_index.size(1), device=self.data.edge_index.device)
         edge_index, attr_idx = to_undirected(
             self.data.edge_index,
             edge_attr=attr_idx,
@@ -582,7 +582,7 @@ class Graph(BaseGraph):
         """
         weighted_outdegree = self.degrees(mode="out", edge_attr=edge_attr, return_tensor=True)
         source_ids = self.data.edge_index[0]
-        edge_weight = torch.ones(self.data.num_edges, device=self.data.edge_index.device)
+        edge_weight = torch.ones(self.data.edge_index.size(1), device=self.data.edge_index.device)
         if edge_attr is not None:
             edge_weight = getattr(self.data, edge_attr, None)  # type: ignore[assignment]
         return edge_weight / weighted_outdegree[source_ids]
@@ -671,7 +671,8 @@ class Graph(BaseGraph):
             int: number of edges in the graph
         """
         if self.is_directed():
-            return self.data.num_edges
+            # not `data.num_edges`, because `data` can hold an attribute of this name with another number
+            return self.data.edge_index.size(1)
         else:
             num_self_loops = (self.data.edge_index[0] == self.data.edge_index[1]).sum().item()
             num_edges_wo_self_loops = self.data.edge_index.size(1) - int(num_self_loops)
@@ -690,6 +691,8 @@ class Graph(BaseGraph):
 
         The sum of two undirected graphs is undirected. The sum of a directed and an undirected graph is directed
         and has each undirected edge in both directions; a warning says so.
+
+        The sum leaves out what a time-aggregated graph has from the temporal graph as a whole, such as a title.
 
         Args:
             other: Other graph to be combined with this graph

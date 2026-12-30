@@ -180,6 +180,11 @@ class BaseGraph(ABC):
     # in place, because this one belongs to the class.
     _copied_values: dict[str, Any] = {}
 
+    # For each attribute that an operation cut to a part of the edges, the value and its dimension with one entry per
+    # edge. The value may have as many rows as columns by chance, so its shape does not tell this dimension. The entry
+    # counts as long as the value is not replaced. The dictionary is never changed in place, like the one above.
+    _known_edge_dims: dict[str, tuple[Any, int]] = {}
+
     # Names of the tensors that a subclass stores on the graph itself and not in `data`.
     _index_tensors: tuple[str, ...] = ()
 
@@ -250,8 +255,7 @@ class BaseGraph(ABC):
         for attr in self.data.keys():
             value = self.data[attr]
             self.data[attr] = _to_device(value, device)
-            if self._copied_values.get(attr) is value:
-                self._copied_values = {**self._copied_values, attr: self.data[attr]}
+            self._take_over_notes(attr, self, value)
         if isinstance(edge_index, EdgeIndex) and not isinstance(self.data.edge_index, EdgeIndex):
             # in `torch.inference_mode`, PyG returns the moved edge index as a plain tensor
             self.data.edge_index = EdgeIndex(
@@ -260,6 +264,23 @@ class BaseGraph(ABC):
                 sort_order=edge_index.sort_order,
                 is_undirected=edge_index.is_undirected,
             )
+
+    def _take_over_notes(self, name: str, graph: BaseGraph, value: Any) -> None:
+        """Note about an attribute of this graph what `graph` has noted about the value that it is a copy of.
+
+        The notes say that an operation copied the value as one of the whole graph, or in which dimension it cut the
+        value to its edges. They count for one object only, so a moved or cloned value needs notes of its own.
+
+        Args:
+            name: Name of the attribute, which this graph has.
+            graph: The graph that has the notes. It can be this graph.
+            value: The value of the attribute in `graph` before it was moved or cloned.
+        """
+        if graph._copied_values.get(name) is value:
+            self._copied_values = {**self._copied_values, name: self.data[name]}
+        known_value, dim = graph._known_edge_dims.get(name, (None, 0))
+        if known_value is value:
+            self._known_edge_dims = {**self._known_edge_dims, name: (self.data[name], dim)}
 
     def node_attrs(self) -> List[str]:
         """Return a list of node attributes.
@@ -410,14 +431,18 @@ class BaseGraph(ABC):
         """Return the dimension in which an attribute has one entry per stored edge, or None if it has none.
 
         The stored edges of a temporal graph are its events. The size decides, as in PyG, so that this is also a
-        dimension for a node attribute if the graph has as many nodes as stored edges. A value of the whole graph
-        that an operation copied to this one has no such dimension, whatever its size.
+        dimension for a node attribute if the graph has as many nodes as stored edges. What an operation has noted
+        about the value comes first: a value of the whole graph has no such dimension, and a value that was cut to
+        these edges keeps the one in which it was cut.
         """
         value = self.data[name]
         if self._copied_values.get(name) is value:
             return None
         # not `data.num_edges`, because `data` can hold an attribute of this name with another number
         num_edges = self.data.edge_index.size(1)
+        known_value, known_dim = self._known_edge_dims.get(name, (None, 0))
+        if known_value is not None and known_value is value and value.shape[known_dim] == num_edges:
+            return known_dim
         if isinstance(value, (torch.Tensor, np.ndarray)) and value.ndim > 0:
             # PyG looks at the last dimension if the name contains "index", also if there is one row per edge. The two
             # rows of an `edge_label_index` are the sources and the targets of node pairs, also if there are two edges.

@@ -16,6 +16,7 @@ from torch_geometric.data import Data
 from torch_geometric.typing import TensorFrame
 from torch_geometric.utils import cumsum
 
+from pathpyG.core._merge import _is_numeric, check_edge_reduce, merge_values, must_count_edges
 from pathpyG.core.base_graph import BaseGraph, _as_tensor, _stacklevel_of_caller, _take
 from pathpyG.core.graph import (
     _PYG_NODE_ATTRS,
@@ -132,7 +133,7 @@ class TemporalGraph(BaseGraph):
     """Class representing a temporal graph with time-stamped edges.
 
     A temporal graph is no [`Graph`][pathpyG.Graph], because functions for static graphs would ignore the times of its
-    events. It is converted with `to_static_graph`. Both classes derive from [`BaseGraph`][pathpyG.BaseGraph],
+    events. It is converted with `to_time_aggregated_graph`. Both classes derive from [`BaseGraph`][pathpyG.BaseGraph],
     which defines what they share: `n`, `nodes`, `device`, `to`, `node_attrs`, `edge_attrs`, `is_directed`,
     `is_undirected` and `has_self_loops`.
 
@@ -275,6 +276,7 @@ class TemporalGraph(BaseGraph):
         time = self.data.edge_time if time is None else time
         sorted_idx = _storage_order(Data(edge_index=self.data.edge_index, edge_time=time))
         sorted_values: dict[str, Any] = {"edge_time": time[sorted_idx]}
+        known_dims = {}
         # slicing an EdgeIndex discards its metadata and fails in `torch.inference_mode`, so slice the tensor inside it
         is_undirected = self.is_undirected()
         for edge_attr in {*edge_attrs, "edge_index"} - {"edge_time"}:
@@ -296,9 +298,12 @@ class TemporalGraph(BaseGraph):
                     dim = 0
                 if dim is not None:
                     sorted_values[edge_attr] = _take(values, sorted_idx, dim)
+                    if self._known_edge_dims.get(edge_attr, (None, 0))[0] is values:
+                        known_dims[edge_attr] = (sorted_values[edge_attr], dim)
         # nothing is written before all values are sorted, so that an error leaves the graph as it was
         for name, values in sorted_values.items():
             self.data[name] = values
+        self._known_edge_dims = {**self._known_edge_dims, **known_dims}
         self._forget_positions()
 
     def _forget_positions(self) -> None:
@@ -363,9 +368,12 @@ class TemporalGraph(BaseGraph):
         """Set the attributes that belong to the whole graph on the result of an operation, and note them there.
 
         This is done after the constructor of `result` has run, because the constructor could take a value for one of
-        the edges or events by its length. The values are shared and not copied.
+        the edges or events by its length. The values are shared and not copied. An attribute that the operation has
+        computed, such as the `edge_count` of the time-aggregated graph, is not replaced.
         """
-        values = {name: value for name, value in self.data if self._is_value_of_graph(name)}
+        values = {
+            name: value for name, value in self.data if name not in result.data and self._is_value_of_graph(name)
+        }
         for name, value in values.items():
             result.data[name] = value
         result._copied_values = values
@@ -817,9 +825,10 @@ class TemporalGraph(BaseGraph):
         """Return a temporal graph of the selected events in `data` with the attributes of this graph.
 
         Other attributes with the prefix `edge_` are cut to the selected events if they hold one value per event, in
-        their rows or, if the name contains "index", in their columns. A value of another type with as many entries as
-        events, for example a pandas object, is indexed as it is. The values of the whole graph, for example a text,
-        are kept as they are, with the prefix `edge_` or without a prefix. The result notes them.
+        their rows or, if the name contains "index", in their columns. The result notes this dimension, because the
+        shape of the cut value need not tell it. A value of another type with as many entries as events, for example a
+        pandas object, is indexed as it is. The values of the whole graph, for example a text, are kept as they are,
+        with the prefix `edge_` or without a prefix. The result notes them as well.
 
         Args:
             data: The edge index and the timestamps of the selected events, and the number of nodes.
@@ -833,7 +842,8 @@ class TemporalGraph(BaseGraph):
         # value for the one of the events.
         positions = torch.arange(num_events, device=data.edge_time.device)[index]
         positions = positions[_storage_order(data)]
-        edge_attrs = {}
+        edge_attrs: dict[str, Any] = {}
+        known_dims = {}
         for edge_attr in self.edge_attrs():
             # `data` has the times of the selected events
             if edge_attr == "edge_time" or not self._has_value_per_event(edge_attr):
@@ -847,9 +857,12 @@ class TemporalGraph(BaseGraph):
                 edge_attrs[edge_attr] = _select(values, positions)
             else:
                 edge_attrs[edge_attr] = _take(values, positions, dim)
+            if dim is not None and isinstance(values, (torch.Tensor, np.ndarray)):
+                known_dims[edge_attr] = (edge_attrs[edge_attr], dim)
         graph = TemporalGraph(data=data, mapping=self.mapping)
         for edge_attr, values in edge_attrs.items():
             graph.data[edge_attr] = values
+        graph._known_edge_dims = known_dims
         self._copy_values_of_graph(graph)
         return graph
 
@@ -883,6 +896,125 @@ class TemporalGraph(BaseGraph):
         for node_attr in self.node_attrs():
             data[node_attr] = self.data[node_attr]
         return Graph(data, self.mapping)
+
+    def to_time_aggregated_graph(self, *, edge_reduce: dict[str, str] | None = None) -> Graph:
+        """Return a static graph with one edge for each pair of nodes that has an event, and the number of events.
+
+        The result has all nodes, the node attributes and the attributes of the whole graph, such as a title. Its
+        edges are sorted by source and target. The edge attribute `edge_count` holds the number of events of each pair
+        as a whole number. A layer of `torch_geometric` needs decimal numbers as edge weights, so pass it
+        `s.data.edge_count.float()` for the result `s`. The result is undirected if this graph is undirected and both
+        directions of every pair have the same number of events, whatever their times. Each direction then carries the
+        number of contacts.
+
+        The attributes of the events, whose names have the prefix `edge_`, are left out with a warning, unless
+        `edge_reduce` has a rule for them. This does not depend on whether any pair has more than one event. The
+        timestamps `edge_time` are left out without a warning. With the rule "min", the result has the time of the
+        first event of each pair. An attribute with the prefix `edge_` that has no value per event, such as one text
+        for the graph, is kept as it is.
+
+        For the events in a time window, use `t.get_window(start, end).to_time_aggregated_graph()`.
+
+        Args:
+            edge_reduce: Dictionary from the name of an event attribute to the rule that combines the values of the
+                events of a pair: "sum", "mean", "min", "max", "mul", or "first" for the value of the first event. A
+                rule is also applied to a pair with one event. "first" accepts values of any type, the other rules
+                need a tensor or a numeric array. In an undirected graph, the rule is applied to each direction on
+                its own. The combined values have the type of the values of the events, with two exceptions for whole
+                numbers and booleans: "sum" and "mul" give int64 (but an array of type uint64 keeps its type), and
+                "mean" gives float64, or float32 on the GPU of a Mac, which has no float64.
+
+        Returns:
+            Graph: The time-aggregated graph.
+
+        Raises:
+            TypeError: If `edge_reduce` is not a dictionary.
+            KeyError: If `edge_reduce` has a rule for a name that is no attribute with one value per event.
+            ValueError: If a rule is unknown or does not fit the values. Also if the events have an attribute
+                `edge_count` already and there is no rule for it. With a rule, the result has the combined counts
+                and not the number of events.
+
+        Examples:
+            >>> import torch
+            >>> import pathpyG as pp
+            >>> t = pp.TemporalGraph.from_edge_list([("a", "b", 1), ("b", "c", 2), ("a", "b", 3)])
+            >>> t["edge_weight"] = torch.tensor([10, 20, 30])
+            >>> g = t.to_time_aggregated_graph(edge_reduce={"edge_weight": "sum"})
+            >>> print(g.edges, g["edge_count"].tolist(), g["edge_weight"].tolist())
+            [('a', 'b'), ('b', 'c')] [2, 1] [40, 20]
+
+            The graph of the events before time 3:
+
+            >>> g = t.get_window(1, 3).to_time_aggregated_graph(edge_reduce={"edge_weight": "sum"})
+            >>> print(g.edges, g["edge_count"].tolist(), g["edge_weight"].tolist())
+            [('a', 'b'), ('b', 'c')] [1, 1] [10, 20]
+        """
+        return self._aggregate_events(self._check_rules_of_aggregation(edge_reduce), warn=True)
+
+    def _values_of_events(self) -> dict[str, Any]:
+        """Return the attributes with the prefix `edge_` that have one value per event, with `edge_time`."""
+        return {name: self.data[name] for name in self.edge_attrs() if self._has_value_per_event(name)}
+
+    def _check_rules_of_aggregation(self, edge_reduce: dict[str, str] | None) -> dict[str, str]:
+        """Return the checked rules for `_aggregate_events`, or raise the errors of `to_time_aggregated_graph`."""
+        values = self._values_of_events()
+        rules = check_edge_reduce(edge_reduce, values)
+        must_count_edges(values, rules, merges=True)
+        return rules
+
+    def _warn_about_left_out_values(self, rules: dict[str, str]) -> None:
+        """Warn about the values of the events that the aggregation leaves out, because they have no rule."""
+        values = self._values_of_events()
+        left_out = [name for name in values if name != "edge_time" and name not in rules]
+        if left_out:
+            names = ", ".join(f"'{name}'" for name in left_out)
+            rule = "sum" if _is_numeric(values[left_out[0]]) else "first"
+            warnings.warn(
+                f"The time-aggregated graph has one edge per pair of nodes. These attributes of the events are left "
+                f"out, because there is no rule that combines their values: {names}. To keep an attribute, pass a "
+                f'rule for it, for example t.to_time_aggregated_graph(edge_reduce={{"{left_out[0]}": "{rule}"}}).',
+                stacklevel=_stacklevel_of_caller(),
+            )
+
+    def _aggregate_events(self, rules: dict[str, str], warn: bool) -> Graph:
+        """Return the time-aggregated graph, as described in `to_time_aggregated_graph`.
+
+        Args:
+            rules: The rules that `_check_rules_of_aggregation` has returned for this graph, or for the graph that
+                this one is a window of.
+            warn: Whether to warn about the attributes that are left out.
+        """
+        if warn:
+            self._warn_about_left_out_values(rules)
+        # the first event of a pair is the earliest one, also if timestamps were written into `data` past the graph
+        events = self._in_time_order()
+        edge_index = events._select_edges(slice(None), timed=False)
+        pairs, pair_of_event, num_events = unique_rows(edge_index, dim=1)
+        data = Data(
+            edge_index=EdgeIndex(
+                pairs, sparse_size=(self.n, self.n), sort_order="row", is_undirected=edge_index.is_undirected
+            ),
+            num_nodes=self.n,
+        )
+        for node_attr in self.node_attrs():
+            data[node_attr] = self.data[node_attr]
+        graph = Graph(data, self.mapping)
+        # the constructor would refuse or reorder values that have no entry per edge
+        if "edge_count" not in rules:
+            graph.data["edge_count"] = num_events
+        known_dims = {}
+        for name in events.edge_attrs():
+            if name in rules:
+                dim = events._edge_dim(name)
+                # values of other types, such as a pandas object, have one row per event
+                merged = merge_values(events.data[name], pair_of_event, pairs.size(1), rules[name], dim or 0)
+                graph.data[name] = merged
+                if dim is not None and isinstance(merged, (torch.Tensor, np.ndarray)):
+                    known_dims[name] = (merged, dim)
+        # the merged values can have as many rows as columns, like those of a window
+        graph._known_edge_dims = known_dims
+        self._copy_values_of_graph(graph)
+        return graph
 
     def to_undirected(self) -> "TemporalGraph":
         """Return an undirected version of a directed graph.

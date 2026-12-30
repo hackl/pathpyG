@@ -232,7 +232,11 @@ class EventGraph(Graph):
         )
 
         # Attach a clone of the temporal graph since we already have it
-        event_graph._temporal_graph = TemporalGraph(temporal_graph.data.clone(), mapping=temporal_graph.mapping)
+        clone = TemporalGraph(temporal_graph.data.clone(), mapping=temporal_graph.mapping)
+        for key, value in temporal_graph.data:
+            # the clone of a window has to know as well which values belong to the whole graph
+            clone._take_over_notes(key, temporal_graph, value)
+        event_graph._temporal_graph = clone
         event_graph._has_event_weights = "edge_weight" in temporal_graph.data
 
         return event_graph

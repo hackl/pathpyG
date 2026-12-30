@@ -80,18 +80,27 @@ def largest_connected_component(graph: Graph, connection="weak") -> Graph:
     edge_index, _, edge_mask = subgraph(
         node_idx, graph.data.edge_index.as_tensor().long(), relabel_nodes=True, num_nodes=graph.n, return_edge_mask=True
     )
-    edge_idx = edge_mask.nonzero().ravel()
     n = len(nodes)
-    data = Data(
-        edge_index=EdgeIndex(edge_index, sparse_size=(n, n), is_undirected=graph.is_undirected()), num_nodes=n
-    )
+    # The edges are sorted here and not by the constructor, which could take the rows of a value with one column per edge
+    # for the edges, if there are as many of them in the component.
+    edge_index = EdgeIndex(edge_index, sparse_size=(n, n), is_undirected=graph.is_undirected())
+    edge_index, sorted_idx = edge_index.sort_by("row")
+    edge_idx = edge_mask.nonzero().ravel()[sorted_idx]
+    data = Data(edge_index=edge_index, num_nodes=n)
     for node_attr in graph.node_attrs():
         if _has_value_per_node(graph.data[node_attr], graph.n):
             data[node_attr] = _take(graph.data[node_attr], node_idx)
+    known_dims = {}
     for edge_attr in graph.edge_attrs():
         dim = graph._edge_dim(edge_attr)
         # `edge_label_index` holds node indices of the original graph, also if it has one pair per edge
         if dim is not None and edge_attr != "edge_label_index":
             data[edge_attr] = _take(graph.data[edge_attr], edge_idx, dim)
+            if dim != 0:
+                known_dims[edge_attr] = (data[edge_attr], dim)
     # a list of tuples tells the mapping that the IDs are tuples
-    return Graph(data, mapping=IndexMap(list(map(tuple, ids.tolist())) if graph.mapping.has_tuple_ids else ids))
+    mapping = IndexMap(list(map(tuple, ids.tolist())) if graph.mapping.has_tuple_ids else ids)
+    component = Graph(data, mapping=mapping)
+    # the shape of a value that was cut to the edges of the component need not tell this dimension
+    component._known_edge_dims = known_dims
+    return component
