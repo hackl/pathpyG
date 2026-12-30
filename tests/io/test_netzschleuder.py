@@ -1,5 +1,7 @@
 """This module tests high-level functions of the netzschleuder module."""
 
+import io
+
 import pytest
 import torch
 
@@ -116,3 +118,21 @@ def test_missing_timestamp_names_the_column_in_the_file(netzschleuder):
     netzschleuder("# source, target, time\n0, 1, 20\n1, 2,\n", "# index\n0\n1\n2\n")
     with pytest.raises(ValueError, match="1 of 2 rows have no timestamp in the column 'time'"):
         read_netzschleuder_graph("data", time_attr="time")
+
+
+@pytest.mark.parametrize(
+    "parameters, query",
+    [
+        # the first two protect what was right before
+        ({}, ""),
+        ({"tags": "Temporal"}, "?tags=Temporal"),
+        ({"tags": "Temporal", "full": "true"}, "?tags=Temporal&full=true"),
+        ({"tags": "books & authors"}, "?tags=books+%26+authors"),
+        ({"tags": ["Temporal", "Weighted"]}, "?tags=Temporal&tags=Weighted"),
+    ],
+)
+def test_parameters_of_the_list_are_joined_and_encoded(monkeypatch, parameters, query):
+    addresses = []
+    monkeypatch.setattr("urllib.request.urlopen", lambda url: addresses.append(url) or io.BytesIO(b"[]"))
+    list_netzschleuder_records(**parameters)
+    assert addresses == [f"https://networks.skewed.de/api/nets{query}"]

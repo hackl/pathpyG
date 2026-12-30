@@ -7,6 +7,7 @@ from io import BytesIO
 from typing import Any, Optional, Union
 from urllib import request
 from urllib.error import HTTPError
+from urllib.parse import urlencode
 
 import pandas as pd
 
@@ -21,7 +22,8 @@ def list_netzschleuder_records(base_url: str = "https://networks.skewed.de", **k
     Args:
         base_url: Base URL of netzschleuder repository
         **kwargs: Keyword arguments that will be passed to the netzschleuder repository as HTTP GET parameters.
-            For supported parameters see https://networks.skewed.de/api
+            For supported parameters see https://networks.skewed.de/api. The values are encoded for the address,
+            so they are given as plain text. A list gives one parameter for each of its values.
 
     Examples:
         Return a list of all data sets
@@ -39,8 +41,8 @@ def list_netzschleuder_records(base_url: str = "https://networks.skewed.de", **k
         Either a list of data set names or a dictionary containing all data set names and network attributes.
     """
     url = "/api/nets"
-    for k, v in kwargs.items():
-        url += "?{0}={1}".format(k, v)
+    if kwargs:
+        url += "?" + urlencode(kwargs, doseq=True)
     try:
         f = request.urlopen(base_url + url).read()
         return json.loads(f)

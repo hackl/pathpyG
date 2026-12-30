@@ -36,11 +36,6 @@ KNOWN_FAILURES: KnownFailures = {
         "read_sql, table names",
         "edges_condition nodes_condition edges_space nodes_space",
     ),
-    **_known(
-        "0.3.2: the parameters in the address are joined by ? and not encoded",
-        "netzschleuder list",
-        "two_parameters special_characters",
-    ),
     # ---- fixed in 0.3.3 ----
     **_known(
         "0.3.3 block 2: a graph without nodes cannot be constructed, IndexMap([]) raises IndexError",
