@@ -24,12 +24,6 @@ def _known(reason: str, measures: str | tuple[str, ...], names: str) -> dict[tup
 
 
 KNOWN_FAILURES: KnownFailures = {
-    # ---- fixed in 0.3.2 ----
-    **_known(
-        "0.3.2: the name of the table goes into the query unquoted and is read as SQL",
-        "read_sql, table names",
-        "edges_condition nodes_condition edges_space nodes_space",
-    ),
     # ---- fixed in 0.3.3 ----
     **_known(
         "0.3.3 block 2: a graph without nodes cannot be constructed, IndexMap([]) raises IndexError",

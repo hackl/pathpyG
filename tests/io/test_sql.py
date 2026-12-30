@@ -139,6 +139,90 @@ class TestReadSql:
         with pytest.raises(ValueError, match="column 'amount'"):
             read_sql(str(db_path))
 
+    @pytest.mark.parametrize(
+        "name",
+        [
+            "my edges",
+            "my-edges",
+            "2024-edges",
+            "order",
+            'e"q',
+            "e`q",
+            '"edges"',
+            "[edges]",
+            "main.edges",
+            "edges old",
+            "edges --backup",
+            "edges WHERE weight > 1",
+            "secret UNION SELECT * FROM edges",
+            "edges; DROP TABLE secret",
+        ],
+    )
+    def test_read_sql_reaches_the_table_of_that_name(self, tmp_path, name):
+        """Test that every name reaches its own table, for the edges and for the nodes."""
+        db_path = tmp_path / "test.db"
+        conn = sqlite3.connect(db_path)
+        for table in ("edges", "secret"):
+            pd.DataFrame({"source": ["X", "Y"], "target": ["Y", "X"], "weight": [1, 2]}).to_sql(
+                table, conn, index=False
+            )
+        pd.DataFrame({"source": ["A", "B"], "target": ["B", "C"], "weight": [3, 4]}).to_sql(name, conn, index=False)
+        conn.close()
+
+        g = read_sql(str(db_path), edge_table=name)
+        assert g.nodes == ["A", "B", "C"]
+        assert g.data["edge_weight"].tolist() == [3, 4]
+
+        db_path = tmp_path / "nodes.db"
+        conn = sqlite3.connect(db_path)
+        pd.DataFrame({"source": ["A", "B"], "target": ["B", "C"], "weight": [3, 4]}).to_sql("edges", conn, index=False)
+        pd.DataFrame({"node_id": ["A", "B", "C"], "size": [5, 6, 7]}).to_sql(name + "_n", conn, index=False)
+        conn.close()
+
+        g = read_sql(str(db_path), node_table=name + "_n")
+        assert g.data["node_size"].tolist() == [5, 6, 7]
+
+    @pytest.mark.parametrize(
+        "name",
+        [
+            "edges old",
+            "edges --backup",
+            "edges WHERE weight > 1",
+            "secret UNION SELECT * FROM edges",
+            "main.edges",
+            '"edges"',
+            "[edges]",
+        ],
+    )
+    def test_read_sql_does_not_execute_sql_in_a_table_name(self, tmp_path, name):
+        """Test that a name that is no table is an error, also if it is valid SQL."""
+        db_path = tmp_path / "test.db"
+        conn = sqlite3.connect(db_path)
+        for table in ("edges", "secret"):
+            pd.DataFrame({"source": ["X", "Y"], "target": ["Y", "X"], "weight": [1, 2]}).to_sql(
+                table, conn, index=False
+            )
+        pd.DataFrame({"node_id": ["X", "Y"], "size": [5, 6]}).to_sql("nodes", conn, index=False)
+        conn.close()
+
+        with pytest.raises(pd.errors.DatabaseError, match="no such table"):
+            read_sql(str(db_path), edge_table=name)
+        with pytest.raises(pd.errors.DatabaseError, match="no such table"):
+            read_sql(str(db_path), node_table=name.replace("edges", "nodes"))
+
+    def test_read_sql_ignores_the_case_of_table_names(self, tmp_path):
+        """Test that upper and lower case still do not matter, as everywhere in SQLite."""
+        db_path = tmp_path / "test.db"
+        conn = sqlite3.connect(db_path)
+        pd.DataFrame({"source": ["A"], "target": ["B"]}).to_sql("Edges", conn, index=False)
+        pd.DataFrame({"node_id": ["A", "B"], "size": [5, 6]}).to_sql("Nodes", conn, index=False)
+        conn.close()
+
+        g = read_sql(str(db_path), edge_table="edges", node_table="NODES")
+
+        assert g.nodes == ["A", "B"]
+        assert g.data["node_size"].tolist() == [5, 6]
+
 
 class TestWriteSql:
     """Tests for write_sql function."""

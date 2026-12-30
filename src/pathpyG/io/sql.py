@@ -21,6 +21,11 @@ from pathpyG.io.pandas import (
 logger = logging.getLogger("root")
 
 
+def _quote_table_name(name: str) -> str:
+    """Return the name of a table as a quoted SQL identifier, which SQLite never reads as SQL."""
+    return '"' + name.replace('"', '""') + '"'
+
+
 def read_sql(
     db_path: str,
     edge_table: str = "edges",
@@ -43,6 +48,9 @@ def read_sql(
     columns (except source, target, and time) in the table.
     Additionally, if a node table is specified, node attributes are read from that table
     and added to the graph.
+
+    The names of the tables are taken literally: any name that SQLite allows works without quotation marks,
+    and SQL in a name is not executed.
 
     Parallel edges are not read: of several edges with the same source and target, only the first one is
     kept, without a message. In a temporal graph, this applies to events with the same source, target and
@@ -77,7 +85,7 @@ def read_sql(
     conn = sqlite3.connect(db_path)
 
     # Read edges
-    edge_query = f"SELECT * FROM {edge_table}"
+    edge_query = f"SELECT * FROM {_quote_table_name(edge_table)}"
     edges_df = _rename_columns(pd.read_sql_query(edge_query, conn), {source_name: "v", target_name: "w"})
 
     # Create graph
@@ -93,7 +101,7 @@ def read_sql(
 
     # Read and add node attributes if node_table is provided
     if node_table:
-        node_query = f"SELECT * FROM {node_table}"
+        node_query = f"SELECT * FROM {_quote_table_name(node_table)}"
         nodes_df = _rename_columns(pd.read_sql_query(node_query, conn), {node_name: "v"})
         add_node_attributes(df=nodes_df, g=g)
 
