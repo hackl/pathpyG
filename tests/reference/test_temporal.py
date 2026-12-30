@@ -177,13 +177,6 @@ def _known(reason: str, measures: str, names: str = "", all_but: str | None = No
 
 KNOWN_FAILURES: KnownFailures = {
     **_known("0.3.3 block 1: RollingTimeWindow is empty on a second iteration", "rolling windows twice", all_but=""),
-    # ---- 0.3.2: shortest paths and centralities
-    **_known(
-        "0.3.2: temporal betweenness leaves out nodes at which no event starts",
-        "betweenness nodes",
-        "t_chain t_gap t_branch t_revisit t_self_loop t_duplicate t_isolated_last t_unsorted t_isolated_first"
-        " t_int_ids t_decimal t_loop_back t_loop_middle",
-    ),
     # ---- 0.3.3
     # wrong and silent, but the repair changes the return type of `+`
     **_known(

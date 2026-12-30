@@ -208,7 +208,14 @@ def temporal_betweenness_centrality(graph: TemporalGraph, delta: int = 1) -> dic
     is in O(nm) where n is the number of nodes in the temporal graph and m is the number
     of time-stamped edges.
 
+    A shortest time-respecting path can visit a node more than once, because the maximum waiting time can make it
+    return to a node. Such a path counts once for each visit of the node, as in the definition of Brunelli et
+    al.[^2]. A pair of nodes can therefore contribute more than 1 to the betweenness of a node.
+
+    The result has a value for every node, which is 0 for a node that no shortest time-respecting path passes.
+
     [^1]: *S. Buss, H. Molter, R. Niedermeier, M. Rymar: Algorithmic Aspects of Temporal Betweenness, arXiv:2006.08668v2*
+    [^2]: *F. Brunelli, P. Crescenzi, L. Viennot: Making Temporal Betweenness Computation Faster and Restless, arXiv:2501.12708*
     
     Args:
         graph: [`TemporalGraph`][pathpyG.TemporalGraph] object for which temporal betweenness centrality will be computed
@@ -324,10 +331,7 @@ def temporal_betweenness_centrality(graph: TemporalGraph, delta: int = 1) -> dic
                 bw[fo_nodes[v]] += delta_[w] * x
 
     # map index-based centralities to node IDs
-    bw_id = defaultdict(lambda: 0.0)
-    for idx in bw:
-        bw_id[graph.mapping.to_id(idx)] = float(bw[idx])
-    return bw_id  # type: ignore[return-value]
+    return {node: float(bw[idx]) for idx, node in enumerate(graph.nodes)}
 
 
 def temporal_closeness_centrality(graph: TemporalGraph, delta: int) -> dict[str, float]:
