@@ -7,6 +7,7 @@ import scipy
 import torch
 from torch_geometric.utils import sort_edge_index
 
+from pathpyG.algorithms import generative_models
 from pathpyG.algorithms.components import connected_components
 from pathpyG.algorithms.generative_models import (
     erdos_renyi_gnm,
@@ -185,6 +186,13 @@ def test_generate_degree_sequence():
     norm_dist = scipy.stats.norm(loc=3, scale=1)
     degree_sequence = generate_degree_sequence(100, norm_dist)
     assert len(degree_sequence) == 100
+
+
+def test_generate_degree_sequence_gives_up(monkeypatch):
+    monkeypatch.setattr(generative_models, "_MAX_IMPOSSIBLE_SEQUENCES", 100)
+    for n, distribution in ((4, {-2: 1.0}), (1, {2: 1.0}), (100, scipy.stats.norm(loc=-5, scale=1))):
+        with pytest.raises(ValueError, match="no graphic degree sequence found"):
+            generate_degree_sequence(n, distribution)
 
 
 def test_watts_strogatz_simple():

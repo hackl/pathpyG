@@ -13,7 +13,7 @@ Example:
 
 import logging
 import random
-from typing import Any, Dict, Optional
+from typing import Any, Callable, Dict, Optional
 
 import numpy as _np
 import scipy.special
@@ -25,6 +25,9 @@ from pathpyG.core.index_map import IndexMap
 from pathpyG.utils import unique_rows
 
 logger = logging.getLogger("root")
+
+# after so many sequences with impossible degrees, `generate_degree_sequence` gives up
+_MAX_IMPOSSIBLE_SEQUENCES = 100_000
 
 
 def _node_mapping(n: int, mapping: IndexMap | None) -> IndexMap:
@@ -393,7 +396,10 @@ def is_graphic_erdos_gallai(degrees: list[int] | _np.ndarray) -> bool:
     n = len(degree_sequence)
     if S % 2 != 0:
         return False
-    for r in range(1, n):
+    # the condition only holds for degrees that are not negative
+    if n > 0 and degree_sequence[-1] < 0:
+        return False
+    for r in range(1, n + 1):
         M = 0
         S = 0
         for i in range(1, r + 1):
@@ -403,6 +409,33 @@ def is_graphic_erdos_gallai(degrees: list[int] | _np.ndarray) -> bool:
         if S > r * (r - 1) + M:
             return False
     return True
+
+
+def _draw_graphic_sequence(n: int, draw: Callable[[], _np.ndarray]) -> _np.ndarray:
+    """Draw degree sequences until one is graphic.
+
+    Args:
+        n: The number of nodes.
+        draw: Function that returns a random sequence of n degrees.
+
+    Raises:
+        ValueError: If too many of the sequences have a degree that no node can have.
+    """
+    impossible = 0
+    while True:
+        s = draw()
+        # the full check is much slower and is not needed for a negative degree
+        is_negative = n > 0 and s.min() < 0
+        if not is_negative and is_graphic_erdos_gallai(s):
+            return s
+        if n == 1 or is_negative:
+            impossible += 1
+            if impossible >= _MAX_IMPOSSIBLE_SEQUENCES:
+                msg = (
+                    f"no graphic degree sequence found, but {impossible} sequences with a degree that is "
+                    "negative or, for a single node, not 0"
+                )
+                raise ValueError(msg)
 
 
 def generate_degree_sequence(
@@ -421,8 +454,11 @@ def generate_degree_sequence(
 
     Returns:
         _np.ndarray: A graphic degree sequence drawn from the given distribution.
+
+    Raises:
+        ValueError: If the distribution hardly ever gives a sequence without negative degrees or, for a
+            single node, the degree 0.
     """
-    s = _np.array([1])
     # create rv_discrete object with custom distribution and generate degree sequence
     if isinstance(distribution, dict):
         degrees = [k for k in distribution]
@@ -430,17 +466,16 @@ def generate_degree_sequence(
 
         dist = scipy.stats.rv_discrete(name="custom", values=(degrees, probs))
 
-        while not is_graphic_erdos_gallai(s):
-            s = dist.rvs(size=n, **distribution_args)
-        return s
+        return _draw_graphic_sequence(n, lambda: dist.rvs(size=n, **distribution_args))
     # use scipy rv objects to generate graphic degree sequence
     elif hasattr(distribution, "rvs"):
-        while not is_graphic_erdos_gallai(s):
+
+        def draw() -> _np.ndarray:
             s = distribution.rvs(size=n, **distribution_args)
             # Check if the distribution is discrete
-            if s.dtype != int:
-                s = _np.rint(s)
-        return s
+            return s if s.dtype == int else _np.rint(s)
+
+        return _draw_graphic_sequence(n, draw)
     else:
         raise NotImplementedError()
 
