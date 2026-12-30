@@ -84,6 +84,14 @@ def map_to_nodes(graph: Graph, centralities: Dict) -> Dict:
 def betweenness_centrality(graph: Graph, sources: list[str] | None = None) -> dict[str, float]:
     """Calculate the betweenness centrality of nodes based on the fast algorithm proposed by Brandes[^1].
 
+    The betweenness of a node is the sum over all pairs of other nodes of the share of shortest paths between
+    them that pass the node. It is not normalized. Pairs are ordered in a directed graph and unordered in an
+    undirected graph, as in `networkx.betweenness_centrality` with `normalized=False`.
+
+    If `sources` is given, only shortest paths that start at these nodes are considered. On an undirected graph,
+    every path from a source then counts as half, as in `networkx.betweenness_centrality_subset`. The results for
+    separate groups of sources therefore add up, and all nodes as sources give the same result as no sources.
+
     [^1]: *U. Brandes: A faster algorithm for betweenness centrality, The Journal of Mathematical Sociology, 2001*
     
     Args:
@@ -132,6 +140,11 @@ def betweenness_centrality(graph: Graph, sources: list[str] | None = None) -> di
                 delta[v] = delta[v] + sigma[v] / sigma[w] * (1 + delta[w])
                 if v != w:
                     bw[w] = bw[w] + delta[w]
+
+    if graph.is_undirected():
+        # every path of an undirected graph is found from both of its ends
+        for v in bw:
+            bw[v] /= 2
     return bw
 
 

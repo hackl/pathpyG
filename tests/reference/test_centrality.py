@@ -100,8 +100,6 @@ def _known(measure: str, reason: str, names: str) -> dict[tuple[str, str], str]:
 
 _EMPTY = "0.3.3 block 2: IndexMap refuses an empty list of node IDs (IndexError)"
 _BW_MISSING = "0.3.2: betweenness leaves out the nodes that no other node reaches"
-_BW_DOUBLED = "0.3.2: betweenness is doubled on undirected graphs"
-_BW_DOUBLED_MISSING = "0.3.2: betweenness is doubled on undirected graphs and leaves out isolated nodes"
 _BW_OVERCOUNT = "0.3.2: betweenness counts a node once per predecessor (and leaves out unreached nodes)"
 _BW_PARALLEL = "0.3.2: betweenness counts parallel edges as separate paths (and leaves out unreached nodes)"
 _AS_DIRECTED = "0.3.2: the forwarding passes an undirected graph to networkx as a directed one"
@@ -129,8 +127,7 @@ KNOWN_FAILURES: KnownFailures = {
     **_known("betweenness", _BW_MISSING, "one_node_d one_node_u two_isolated_d two_isolated_u edge_d path3_d star_d"),
     **_known("betweenness", _BW_MISSING, "diamond_d complete4_d isolated_last_d isolated_first_d two_components_d"),
     **_known("betweenness", _BW_MISSING, "self_loop_d int_ids_d two_sources_d tuple_ids_d"),
-    **_known("betweenness", _BW_DOUBLED, "path3_u star_u diamond_u two_components_u self_loop_u toy_u int_ids_u"),
-    **_known("betweenness", _BW_DOUBLED_MISSING, "isolated_last_u isolated_first_u"),
+    **_known("betweenness", _BW_MISSING, "isolated_last_u isolated_first_u"),
     **_known("betweenness", _BW_OVERCOUNT, "diamond_tail_d diamond_tail_u"),
     **_known("betweenness", _BW_PARALLEL, "parallel_d parallel_u parallel_detour_d parallel_detour_u"),
     **_known("betweenness_by_source", _EMPTY, "empty_d empty_u"),
