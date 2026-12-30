@@ -101,6 +101,9 @@ class PathData:
             node_seq: List or tuple of node IDs
             weight: Weight of the walk
 
+        Raises:
+            ValueError: If the walk has no nodes.
+
         Examples:
             >>> import pathpyG as pp
             >>> mapping = pp.IndexMap(["a", "b", "c", "d", "e"])
@@ -108,6 +111,9 @@ class PathData:
             >>> walks.append_walk(("a", "c", "d"), weight=2.0)
             >>> walks.append_walk(("b", "c", "e"), weight=1.0)
         """
+        if len(node_seq) == 0:
+            raise ValueError(f"cannot append walk {self.num_paths}, because it has no nodes")
+
         idx_seq = self.mapping.to_idxs(node_seq, device=self.data.edge_index.device).unsqueeze(1)
         idx = torch.arange(len(node_seq), device=self.data.edge_index.device)
         edge_index = torch.stack([idx[:-1], idx[1:]])
@@ -128,8 +134,8 @@ class PathData:
             weights: List or tuple of weights for each walk
 
         Raises:
-            ValueError: If the number of weights differs from the number of walks. None of the walks is
-                stored in this case.
+            ValueError: If the number of weights differs from the number of walks, or if a walk has
+                no nodes. None of the walks is stored in this case.
 
         Examples:
             >>> import pathpyG as pp
@@ -139,6 +145,9 @@ class PathData:
         """
         if len(node_seqs) != len(weights):
             raise ValueError(f"got {len(node_seqs)} walks, but {len(weights)} weights")
+        for position, node_seq in enumerate(node_seqs):
+            if len(node_seq) == 0:
+                raise ValueError(f"the walk at position {position} of `node_seqs` has no nodes")
 
         idx_seqs = torch.cat(
             [self.mapping.to_idxs(seq, device=self.data.edge_index.device) for seq in node_seqs]
@@ -189,8 +198,9 @@ class PathData:
             PathData: The walks, stored as a single DAG with one component per walk.
 
         Raises:
-            ValueError: If the number of weights differs from the number of walks, or if
-                `num_nodes_per_walk` does not add up to the number of nodes in `node_sequence`.
+            ValueError: If the number of weights differs from the number of walks, if
+                `num_nodes_per_walk` does not add up to the number of nodes in `node_sequence`, or
+                if a walk has no nodes.
 
         Examples:
             >>> import torch
@@ -218,6 +228,9 @@ class PathData:
             )
         if weights is not None and weights.numel() != num_nodes_per_walk.numel():
             raise ValueError(f"got {num_nodes_per_walk.numel()} walks, but {weights.numel()} weights")
+        without_nodes = num_nodes_per_walk < 1
+        if bool(without_nodes.any()):
+            raise ValueError(f"the walk at position {int(without_nodes.nonzero()[0])} has no nodes")
 
         path_data = cls(mapping=mapping, device=device)
         num_edges_per_walk = num_nodes_per_walk - 1

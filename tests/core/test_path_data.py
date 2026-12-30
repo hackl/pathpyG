@@ -1,5 +1,6 @@
 from __future__ import annotations
 
+import pytest
 from torch import equal, tensor
 
 from pathpyG.core.index_map import IndexMap
@@ -77,3 +78,18 @@ def test_add_walk_seqs():
 def test_str(simple_walks):
     assert str(simple_walks)
 
+
+def test_walk_without_nodes_is_refused():
+    paths = PathData(IndexMap(["a", "b"]))
+    paths.append_walk(("a", "b"))
+
+    with pytest.raises(ValueError, match="walk 1"):
+        paths.append_walk(())
+    with pytest.raises(ValueError, match="position 2"):
+        paths.append_walks([("a", "b"), ("b",), (), ("a",)], weights=[1.0] * 4)
+    with pytest.raises(ValueError, match="position 1"):
+        PathData.from_walks(tensor([0, 1, 0]), num_nodes_per_walk=tensor([2, 0, 1]))
+
+    assert paths.num_paths == 1
+    assert paths.data.num_nodes == 2
+    assert paths.get_walk(0) == ("a", "b")

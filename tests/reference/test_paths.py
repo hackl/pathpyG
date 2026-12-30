@@ -210,20 +210,14 @@ def _via(name: str, *routes: str) -> tuple[str, ...]:
     return tuple(f"{name}/{route}" for route in routes)
 
 
-_APPEND = ("append_walk", "append_walks", "both")
 _STORED = ("walks", "walk weights", "walk lengths", "walk edges")
 _ID_LOOKUPS = ("number of IDs", "ID to index", "index to ID", "indices to IDs", "IDs to indices")
 
-_DROPPED = "0.3.2: an empty first walk drops the last edge of another walk"
-_MINUS_ONE = "0.3.2: append_walks counts -1 edges for an empty walk"
 _UNSORTED = "0.3.2: lift_order_edge_index is wrong if the edges are not sorted"
 _ROUNDED = "0.3.3 block 2: path weights are rounded to float32"
 _MIXED = "0.3.3 block 2: IDs of mixed types are accepted and become text"
 _MIXED_TUPLE = "0.3.3 block 2: the parts of a tuple ID with mixed types become text"
 _NO_WALKS = "0.3.3 block 2: append_walks raises RuntimeError for an empty list of walks"
-_EMPTY_CRASH = "0.3.2: get_walk raises IndexError once an empty walk is stored (node indices become float)"
-_EMPTY_LAST = "0.3.2: append_walks raises IndexError if the last walk is empty"
-_EMPTY_INDEX = "0.3.3 block 2: from_walks raises RuntimeError if a walk is empty"
 _NO_MAPPING = "0.3.3 block 2: text IDs without a mapping raise an error that names neither the ID nor the mapping"
 _TABLE = "0.3.3 block 2: tuple IDs are refused as 'not unique' unless they come as a list"
 _NO_IDS = "0.3.3 block 2: IndexMap([]) raises IndexError"
@@ -240,9 +234,6 @@ _NO_EDGES = "0.3.3 block 3: no edges and no num_nodes raise RuntimeError"
 SILENT = (AssertionError, pytest.fail.Exception)
 CRASHES: dict[str, type[Exception] | tuple[type[Exception], ...]] = {
     _NO_WALKS: RuntimeError,
-    _EMPTY_CRASH: IndexError,
-    _EMPTY_LAST: IndexError,
-    _EMPTY_INDEX: RuntimeError,
     _TABLE: ValueError,
     _NO_IDS: IndexError,
     # one lookup by ID finds nothing, the other lookups return text
@@ -256,25 +247,11 @@ CRASHES: dict[str, type[Exception] | tuple[type[Exception], ...]] = {
 
 KNOWN_FAILURES: KnownFailures = {
     # walks
-    **_known(_DROPPED, ("walk edges",), _via("empty_first", "append_walks")),
-    **_known(_MINUS_ONE, ("walk lengths",), _via("empty_first", "append_walks", "both")),
-    **_known(_MINUS_ONE, ("walk lengths",), _via("empty_middle", "append_walks")),
     **_known(_ROUNDED, ("walk weights",), _via("large_weights", *ROUTES)),
     **_known(_NO_MAPPING, ("text without mapping",), ("append_walk", "append_walks")),
     **_known(_NO_WALKS, _STORED, _via("no_walks", "append_walks")),
-    **_known(_EMPTY_CRASH, ("walks",), _via("empty_first", *_APPEND)),
-    **_known(_EMPTY_CRASH, ("walks",), _via("empty_middle", "append_walk", "append_walks")),
-    **_known(_EMPTY_CRASH, ("walks",), _via("empty_last", "append_walk", "both")),
-    **_known(_EMPTY_LAST, _STORED, _via("empty_last", "append_walks")),
-    # "both" passes the first two of the three walks to append_walks, and the second one is empty
-    **_known(_EMPTY_LAST, _STORED, _via("empty_middle", "both")),
-    **_known(_EMPTY_INDEX, _STORED, _via("empty_first", "from_walks")),
-    **_known(_EMPTY_INDEX, _STORED, _via("empty_middle", "from_walks")),
-    **_known(_EMPTY_INDEX, _STORED, _via("empty_last", "from_walks")),
     ("mapped nodes", "no_mapping"): _NO_IDENTITY,
     # path files
-    ("file edges", "empty_first"): _DROPPED,
-    ("file walks", "empty_first"): _EMPTY_CRASH,
     ("file weights", "large_weights"): _ROUNDED,
     ("file on disk", "paths.ngram.gz"): _GZIP,
     # ID mapping
