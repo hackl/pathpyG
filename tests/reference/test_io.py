@@ -24,8 +24,7 @@ def _known(reason: str, measures: str | tuple[str, ...], names: str) -> dict[tup
 
 
 # Groups of zoo entries: undirected graphs with an edge, directed graphs with at least three edges and no
-# parallel ones (two rows can only be swapped, which is its own inverse), entries with at least three
-# nodes, and so on.
+# parallel ones (two rows can only be swapped, which is its own inverse), and so on.
 _UNDIRECTED = (
     "edge_u path3_u triangle_u star_u diamond_u complete4_u isolated_last_u isolated_first_u two_components_u "
     "self_loop_u parallel_u toy_u int_ids_u"
@@ -33,15 +32,9 @@ _UNDIRECTED = (
 _THREE_EDGES = (
     "triangle_d star_d diamond_d complete4_d two_components_d self_loop_d toy_d int_ids_d bidirectional_d cycle_tail_d"
 )
-_THREE_NODES = (
-    "path3_d path3_u triangle_d triangle_u star_d star_u diamond_d diamond_u complete4_d complete4_u isolated_last_d "
-    "isolated_last_u isolated_first_d isolated_first_u two_components_d two_components_u self_loop_d self_loop_u "
-    "parallel_d parallel_u toy_d toy_u int_ids_d int_ids_u bidirectional_d two_sources_d cycle_tail_d"
-)
 _THREE_EVENTS = (
     "t_chain t_same_time t_branch t_revisit t_self_loop t_float_times t_int_then_float t_unsorted t_toy t_dense"
 )
-_THREE_NODES_TEMPORAL = f"t_gap t_duplicate t_isolated_last t_chain_u t_toy_u {_THREE_EVENTS}"
 
 KNOWN_FAILURES: KnownFailures = {
     # ---- fixed in 0.3.2 ----
@@ -66,16 +59,6 @@ KNOWN_FAILURES: KnownFailures = {
         "0.3.2: one row per undirected edge passes the length check, then IndexError or one value for two edges",
         "add edges, one row per undirected edge",
         f"{_UNDIRECTED} t_chain_u t_toy_u",
-    ),
-    **_known(
-        "0.3.2: values land on the wrong nodes unless the order of the rows is its own inverse",
-        ("add nodes by ID", "add nodes by index"),
-        f"{_THREE_NODES} {_THREE_NODES_TEMPORAL}",
-    ),
-    **_known(
-        "0.3.2: values land on the wrong nodes unless the order of the rows is its own inverse",
-        "read_sql, node table",
-        "four_nodes_d",
     ),
     **_known(
         "0.3.2: nodes that no edge names have no ID, and the attributes of the others shift",

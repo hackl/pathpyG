@@ -2,6 +2,8 @@
 
 # pylint: disable=missing-function-docstring
 
+from itertools import permutations
+
 import numpy as np
 import pandas as pd
 import pytest
@@ -641,3 +643,17 @@ def test_two_columns_with_one_name_in_the_graph_are_refused(simple_graph):
     with pytest.raises(ValueError, match="columns 'size' and 'node_size' would both be stored as 'node_size'"):
         add_node_attributes(df, simple_graph)
     assert simple_graph.node_attrs() == []
+
+
+@pytest.mark.parametrize("column", ["v", "index"])
+def test_node_attributes_follow_their_rows_in_every_order(column):
+    g = Graph.from_edge_list([("a", "b"), ("b", "c"), ("c", "d")])
+    names = {"v": ["a", "b", "c", "d"], "index": [0, 1, 2, 3]}[column]
+    table = pd.DataFrame({column: names, "size": [10, 20, 30, 40], "color": ["red", "green", "blue", "grey"]})
+    # a CSV file holds lists as text
+    table["place"] = ["[1, 10]", "[2, 20]", "[3, 30]", "[4, 40]"]
+    for order in permutations(range(4)):
+        add_node_attributes(table.iloc[list(order)], g)
+        assert g.data.node_size.tolist() == [10, 20, 30, 40]
+        assert g.data.node_color.tolist() == ["red", "green", "blue", "grey"]
+        assert g.data.node_place.tolist() == [[1, 10], [2, 20], [3, 30], [4, 40]]

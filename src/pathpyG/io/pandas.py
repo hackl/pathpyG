@@ -105,7 +105,8 @@ def _parse_df_column(
         df: The DataFrame containing the attribute. Attributes are expected to be numeric, string, or iterable types.
         data: The Data object of the graph to which the attribute should be added.
         attr: The name of the attribute column in the DataFrame.
-        idx: Indices specifying the order of the attribute values. If None, all values are used in the given order.
+        idx: The rows from which the values are taken, in the order of the attribute. If None, all values are used in
+            the given order.
         prefix: A prefix to be added to the attribute name in the Data object, e.g., "edge_" or "node_".
     """
     # if idx is None, use all indices in the given order
@@ -219,7 +220,9 @@ def df_to_graph(
 def add_node_attributes(df: pd.DataFrame, g: Graph):
     """Add node attributes from [pandas.DataFrame][] to existing [graph][pathpyG.Graph].
 
-    Node IDs or indices are given in column `v` and node attributes x are given in columns `node_x`.
+    Each row holds the attributes of the node whose ID is in column `v` or, if there is no such column, whose
+    position in the graph is in column `index`. The rows can have any order. Node attributes x are given in
+    columns `node_x` or `x`.
 
     Args:
         df: A DataFrame with rows containing nodes and optional node attributes.
@@ -261,9 +264,12 @@ def add_node_attributes(df: pd.DataFrame, g: Graph):
         # get indices of nodes in tensor
         node_idx = attributed_nodes
 
+    # `node_idx` holds the node of every row, but the values are read in the order of the nodes
+    row_of_node = np.argsort(node_idx)
+
     # assign node property tensors
     for col, col_prefix in prefixes.items():
-        _parse_df_column(df=df, data=g.data, attr=col, idx=node_idx, prefix=col_prefix)
+        _parse_df_column(df=df, data=g.data, attr=col, idx=row_of_node, prefix=col_prefix)
 
 
 def add_edge_attributes(df: pd.DataFrame, g: Graph, time_attr: str | None = None) -> None:
