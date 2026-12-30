@@ -70,6 +70,16 @@ def _is_in_time_order(time: torch.Tensor) -> bool:
     return bool((time[:-1] <= time[1:]).all())
 
 
+def _storage_order(data: Data) -> torch.Tensor:
+    """Return the positions of the events of `data` in the order in which a temporal graph stores them.
+
+    The events are ordered by time, and simultaneous events keep their order. This is the only place that defines
+    the order. Code that knows the values of the events in the order of `data` takes them at these positions to
+    get them in the order of the graph that is constructed from `data`.
+    """
+    return torch.argsort(data.time, stable=True)
+
+
 def _has_both_directions(edge_index: torch.Tensor, num_nodes: int, time: torch.Tensor | None = None) -> bool:
     """Return whether every edge has an opposite edge, and with `time` one at the same time.
 
@@ -170,9 +180,8 @@ class TemporalGraph(BaseGraph):
         return attrs
 
     def _sort_events(self, edge_attrs: list[str]) -> None:
-        """Sort the stored events and the given attributes by time, keeping the order of simultaneous events."""
-        # Note that we do not use `torch_geometric.self.data.Data.sort_by_time` because it cannot sort numpy arrays`
-        sorted_idx = torch.argsort(self.data.time, stable=True)
+        """Bring the stored events and the given attributes into the order of `_storage_order`."""
+        sorted_idx = _storage_order(self.data)
         # slicing an EdgeIndex discards its metadata and fails in `torch.inference_mode`, so slice the tensor inside it
         is_undirected = self.is_undirected()
         for edge_attr in {*edge_attrs, "edge_index", "time"}:
@@ -498,11 +507,11 @@ class TemporalGraph(BaseGraph):
         num_events = self.data.edge_index.size(1)
         for node_attr in self.node_attrs():
             data[node_attr] = self.data[node_attr]
-        # The constructor sorts the selected events by time. The values of the events are put into that order
+        # The constructor sorts the selected events. The values of the events are put into that order
         # here, because the constructor sees only the selected events and could take another dimension of a
         # value for the one of the events.
         positions = torch.arange(num_events, device=data.time.device)[index]
-        positions = positions[torch.argsort(data.time, stable=True)]
+        positions = positions[_storage_order(data)]
         edge_attrs = {}
         for edge_attr in self.edge_attrs():
             values = self.data[edge_attr]
@@ -591,8 +600,8 @@ class TemporalGraph(BaseGraph):
         undirected = TemporalGraph(data=data, mapping=self.mapping)
 
         event_attrs = self._event_attrs()
-        # the constructor sorted the events by time
-        origin = origin[torch.argsort(data.time, stable=True)]
+        # the constructor sorted the events
+        origin = origin[_storage_order(data)]
         if event_attrs and not is_complete:
             # If the graph contains both `(a, b, t)` and `(b, a, t)`, the opposite of one event equals the other
             # event. Both directions of a contact, as `_contacts` pairs them, take their values from one event.
@@ -811,7 +820,7 @@ class TemporalGraph(BaseGraph):
             size = values.size(dim) if isinstance(values, torch.Tensor) else len(values)
             return size == graph.data.edge_index.size(1)
 
-        order = torch.argsort(data.time, stable=True)
+        order = _storage_order(data)
         is_reordered = not torch.equal(order, torch.arange(len(order), device=order.device))
         known = set(self._constructed_event_attrs)
         for attr in sorted({*first.data.keys()} & {*second.data.keys()} - {"edge_index", "time"}):
