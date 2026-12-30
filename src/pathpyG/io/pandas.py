@@ -4,6 +4,7 @@ import ast
 import csv
 import logging
 import re
+import warnings
 from typing import Any, Optional, Union
 
 import numpy as np
@@ -13,7 +14,7 @@ from pandas.io.common import get_handle
 from torch_geometric.data import Data
 
 from pathpyG.core.event_graph import EventGraph
-from pathpyG.core.graph import Graph, _as_tensor
+from pathpyG.core.graph import Graph, _as_tensor, _stacklevel_of_caller
 from pathpyG.core.higher_order_graph import HigherOrderGraph
 from pathpyG.core.index_map import IndexMap
 from pathpyG.core.path_data import PathData
@@ -57,6 +58,21 @@ def _check_timestamps(times: pd.Series, column: Any) -> None:
         )
 
 
+def _to_whole_seconds(dates: pd.Series) -> pd.Series:
+    """Return the whole seconds since the first date, with a warning if a fraction of a second is cut off."""
+    elapsed = dates - dates.min()
+    # this cuts off the fraction, while a division by one second fails in pandas 2 for more than 292 years
+    whole = elapsed.astype("timedelta64[s]")
+    num_cut_off = (whole != elapsed).sum()
+    if num_cut_off > 0:
+        warnings.warn(
+            f"{num_cut_off} of {len(dates)} timestamps lost a fraction of a second, because dates are converted to "
+            "whole seconds since the first timestamp. Events at different times can therefore coincide.",
+            stacklevel=_stacklevel_of_caller(),
+        )
+    return whole.astype("int64")
+
+
 def _parse_timestamp(df: pd.DataFrame, timestamp_format: str = "%Y-%m-%d %H:%M:%S", time_rescale: int = 1) -> None:
     """Convert the timestamps in the column `t` of a [DataFrame][pandas.DataFrame] to rescaled numbers.
 
@@ -69,18 +85,13 @@ def _parse_timestamp(df: pd.DataFrame, timestamp_format: str = "%Y-%m-%d %H:%M:%
         time_rescale: The factor by which to rescale the time stamps. Defaults to 1, meaning no rescaling.
     """
     if pd.api.types.is_string_dtype(df["t"]):
-        df["t"] = pd.to_datetime(df["t"], format=timestamp_format)
-        # convert time stamps to seconds since first timestamp
-        df["t"] = (df["t"] - df["t"].min()).dt.total_seconds().astype(int)  # rescale to start at 0
-        # rescale time stamps to seconds with optional rescaling
-        df["t"] = df["t"] // time_rescale
+        df["t"] = _to_whole_seconds(pd.to_datetime(df["t"], format=timestamp_format)) // time_rescale
     elif df["t"].dtype == "int64" or df["t"].dtype == "float64":
         # without rescaling, the numbers are the timestamps, also those with decimals
         if time_rescale != 1:
             df["t"] = df["t"] // time_rescale
     elif pd.api.types.is_datetime64_any_dtype(df["t"]):
-        df["t"] = (df["t"] - df["t"].min()).dt.total_seconds().astype(int)  # rescale to start at 0
-        df["t"] = df["t"] // time_rescale
+        df["t"] = _to_whole_seconds(df["t"]) // time_rescale
     else:
         raise ValueError(
             "Column `t` must be of type `object`, `int64`, `float64`, or a datetime type. "
@@ -526,7 +537,8 @@ def df_to_temporal_graph(
     mapped to edge attributes.
 
     Time stamps given as text or dates are converted to whole seconds since the
-    first time stamp. Numeric time stamps keep their unit and their decimals.
+    first time stamp. If a fraction of a second is cut off, a warning says how many
+    time stamps lost one. Numeric time stamps keep their unit and their decimals.
 
     Args:
         df: pandas.DataFrame with rows containing time-stamped edges and optional edge
@@ -731,7 +743,8 @@ def read_csv_temporal_graph(
     `TemporalGraph` object. The csv file is expected to have a header with columns
     `v`, `w`, and `t` containing source nodes, target nodes, and time stamps of edges,
     respectively. Additional columns in the csv file will be interpreted as edge attributes.
-    Time stamps given as text are converted to whole seconds since the first time stamp.
+    Time stamps given as text are converted to whole seconds since the first time stamp. If a fraction of
+    a second is cut off, a warning says how many time stamps lost one.
 
     Of several events with the same source, target and time stamp, only the first one is kept, without a
     message. This includes events that become equal only when their time stamps are converted or rescaled.

@@ -2,6 +2,8 @@
 
 # pylint: disable=missing-function-docstring
 
+import sqlite3
+from contextlib import closing
 from itertools import permutations
 
 import numpy as np
@@ -28,6 +30,7 @@ from pathpyG.io.pandas import (
     temporal_graph_to_df,
     write_csv,
 )
+from pathpyG.io.sql import read_sql
 
 
 def test_iterable_regex():
@@ -1133,3 +1136,67 @@ def test_missing_timestamp_names_the_column_of_the_user(tmp_path):
     (tmp_path / "events.csv").write_text("v,w,t\na,b,1\nb,c,\nc,d,3\n")
     with pytest.raises(ValueError, match="1 of 3 rows have no timestamp in the column 't'"):
         read_csv_temporal_graph(str(tmp_path / "events.csv"))
+
+
+FRACTIONS = ["2024-01-01 00:00:00.100", "2024-01-01 00:00:00.500", "2024-01-01 00:00:01.100", "2024-01-01 00:00:01.900"]
+
+
+@pytest.mark.parametrize("dates", [False, True])
+def test_fractions_of_a_second_are_cut_off_with_a_warning(dates):
+    df = pd.DataFrame({"v": list("abcd"), "w": list("bcda"), "t": FRACTIONS})
+    if dates:
+        df["t"] = pd.to_datetime(df["t"])
+    # 0.4 and 1.8 seconds after the first timestamp become 0 and 1, while 0 and 1.0 lose nothing
+    with pytest.warns(UserWarning, match="2 of 4 timestamps lost a fraction of a second") as record:
+        g = df_to_temporal_graph(df, timestamp_format="%Y-%m-%d %H:%M:%S.%f")
+    assert len(record) == 1
+    assert g.data.time.tolist() == [0, 0, 1, 1]
+
+
+def test_nanoseconds_never_round_a_date_up():
+    df = pd.DataFrame({"v": ["a", "b"], "w": ["b", "c"], "t": ["2024-01-01", "2024-04-30 23:59:59.999999999"]})
+    df["t"] = pd.to_datetime(df["t"], format="ISO8601").astype("datetime64[ns]")
+    with pytest.warns(UserWarning, match="1 of 2 timestamps"):
+        assert df_to_temporal_graph(df).data.time.tolist() == [0, 121 * 86400 - 1]
+
+
+def test_microseconds_never_round_a_date_up_after_centuries():
+    df = pd.DataFrame({"v": ["a", "b"], "w": ["b", "c"]})
+    df["t"] = np.array(["1700-01-01", "2024-04-30T23:59:59.999999"], dtype="datetime64[us]")
+    with pytest.warns(UserWarning, match="1 of 2 timestamps"):
+        assert df_to_temporal_graph(df).data.time.tolist() == [0, 10234857599]
+
+
+@pytest.mark.filterwarnings("error")
+@pytest.mark.parametrize("unit", ["s", "ms", "us"])
+def test_dates_can_be_centuries_apart(unit):
+    # protects what was right before: nanoseconds could count only 292 years
+    df = pd.DataFrame({"v": ["a", "b"], "w": ["b", "c"]})
+    df["t"] = np.array(["1700-01-01", "2024-01-01"], dtype=f"datetime64[{unit}]")
+    assert str(df["t"].dtype) == f"datetime64[{unit}]"
+    assert df_to_temporal_graph(df).data.time.tolist() == [0, 10224403200]
+
+
+@pytest.mark.filterwarnings("error")
+def test_dates_without_a_loss_give_no_warning():
+    # protects what was right before; the fraction .5 is the same in all rows
+    df = pd.DataFrame({"v": ["a", "b"], "w": ["b", "c"], "t": ["2024-01-01 00:00:00.5", "2024-01-01 00:00:07.5"]})
+    assert df_to_temporal_graph(df, timestamp_format="%Y-%m-%d %H:%M:%S.%f").data.time.tolist() == [0, 7]
+
+
+@pytest.mark.parametrize("reader", ["data frame", "CSV", "SQL"])
+def test_warning_names_the_line_of_the_user(reader, tmp_path):
+    df = pd.DataFrame({"v": ["a", "b"], "w": ["b", "c"], "t": ["2024-01-01 00:00:00.0", "2024-01-01 00:00:01.5"]})
+    df.to_csv(tmp_path / "events.csv", index=False)
+    with closing(sqlite3.connect(tmp_path / "events.db")) as connection:
+        df.to_sql("edges", connection, index=False)
+
+    options = {"timestamp_format": "%Y-%m-%d %H:%M:%S.%f"}
+    with pytest.warns(UserWarning, match="1 of 2 timestamps") as record:
+        if reader == "data frame":
+            df_to_temporal_graph(df, **options)
+        elif reader == "CSV":
+            read_csv_temporal_graph(str(tmp_path / "events.csv"), **options)
+        else:
+            read_sql(str(tmp_path / "events.db"), source_name="v", target_name="w", time_name="t", **options)
+    assert [warning.filename for warning in record if warning.category is UserWarning] == [__file__]
