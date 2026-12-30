@@ -9,6 +9,15 @@ and may break existing code. 1.0.0 is reserved for the final release.
 
 ## [Unreleased]
 
+## [0.3.2] - 2026-12-30
+
+Repairs for errors that gave a wrong result or lost data without a message, and for the security
+problems of the plots, of `read_sql` and of the import. Functions keep their names and arguments; the
+only names that are removed are three of `pathpyG.utils.logger`. Some calls that gave a wrong or unsafe
+result now raise an error or give a warning, and so do a few that worked, such as SQL in the table names
+of `read_sql`. The section "Changed" lists these errors and warnings and other new behaviour, "Fixed"
+lists the results that are different now, and "Known problems" lists what is not repaired yet.
+
 ### Added
 
 - Reference tests in `tests/reference/` compare pathpyG with results that do not come from pathpyG:
@@ -915,6 +924,7 @@ developers. The list compares with version 0.2.0 on upstream's `main` branch.
 - `TemporalGraph` sorted numeric node names differently from `Graph`.
 - Events with the same time stamp keep their order when a temporal graph is sorted by time.
 
-[Unreleased]: https://github.com/hackl/pathpyG/compare/v0.3.1...HEAD
+[Unreleased]: https://github.com/hackl/pathpyG/compare/v0.3.2...HEAD
+[0.3.2]: https://github.com/hackl/pathpyG/compare/v0.3.1...v0.3.2
 [0.3.1]: https://github.com/hackl/pathpyG/compare/v0.3.0...v0.3.1
 [0.3.0]: https://github.com/hackl/pathpyG/compare/02c0dc6a...v0.3.0

@@ -52,7 +52,7 @@ The latest development version of upstream can be installed from Github as follo
 
 A version of this fork is installed by its tag, for example:
 
-    pip install git+https://github.com/hackl/pathpyG.git@v0.3.1
+    pip install git+https://github.com/hackl/pathpyG.git@v0.3.2
 
 
 Testing
