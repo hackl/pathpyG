@@ -82,3 +82,8 @@ class TestLayoutAlgorithms:
         pos = layout(self.g, layout="spring", weight=[1.0] * n_edges)
         assert isinstance(pos, dict)
         assert set(pos.keys()) == set(self.g.nodes)
+
+    def test_weight_as_iterable_with_undirected_self_loop(self):
+        edges = [("a", "b"), ("b", "a"), ("c", "c")]
+        g = Graph.from_edge_list(edges, is_undirected=True)
+        assert set(layout(g, layout="spring", weight=[1.0, 1.0, 2.0])) == {"a", "b", "c"}

@@ -619,6 +619,9 @@ class Graph:
     def __setitem__(self, key: str, val: torch.Tensor) -> None:
         """Store node, edge, or graph attribute.
 
+        The values of an edge attribute refer to the edges in the order of `edges`, which lists both
+        directions of an undirected edge and a self-loop once.
+
         Args:
             key: name of attribute to be stored
             val: value of attribute
@@ -629,7 +632,8 @@ class Graph:
                     raise ValueError("Attribute must have same length as number of nodes")
                 self.data[key] = val
             elif key.startswith("edge_"):
-                if val.size(0) != self.m:
+                # an undirected edge is stored in both directions, so this is not `m`
+                if val.size(0) != self.data.edge_index.size(1):
                     raise ValueError("Attribute must have same length as number of edges")
                 self.data[key] = val
             else:

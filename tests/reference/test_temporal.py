@@ -215,12 +215,6 @@ KNOWN_FAILURES: KnownFailures = {
         all_but="",
     ),
     **_known("0.3.2: to_static_graph drops node attributes", "static attributes", all_but=""),
-    # a crash, but the repair of is_undirected() after to_undirected() would spread it to those graphs
-    **_known(
-        "0.3.2: g['edge_x'] = x compares the length with m, half the events if undirected (ValueError)",
-        "read attribute",
-        "t_chain_u t_toy_u t_self_loop_u",
-    ),
     **_known(
         "0.3.2: t1 + t2 sorts the edges but not their time stamps",
         "sum with itself",

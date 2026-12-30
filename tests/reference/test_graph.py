@@ -56,8 +56,6 @@ KNOWN_FAILURES: KnownFailures = {
     **failing("merged_edges", UNDIRECTED_WITH_EDGES, "0.3.2: to_weighted_graph() raises an IndexError if undirected"),
     **failing("merged_directedness", ("one_node_u", "two_isolated_u"), "0.3.2: to_weighted_graph() is directed"),
     **failing("merged_directedness", UNDIRECTED_WITH_EDGES, "0.3.2: to_weighted_graph() is directed (or crashes)"),
-    **failing("new_edge_attribute", UNDIRECTED_WITH_EDGES, "0.3.2: the right length is refused, m is expected"),
-    **failing("wrong_edge_attribute", UNDIRECTED_WITH_EDGES, "0.3.2: m values are accepted, too few for the graph"),
     **failing(
         "set_edge_value",
         [name for name in UNDIRECTED_WITH_EDGES if name != "parallel_u"],

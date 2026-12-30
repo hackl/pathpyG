@@ -118,7 +118,8 @@ def layout(network: Graph, layout: str = "random", weight: None | str | Iterable
         else:
             raise ValueError(f"Weight attribute '{weight}' not found in edge attributes.")
     elif isinstance(weight, Iterable) and not isinstance(weight, torch.Tensor):
-        n_edges = network.m * 2 if network.is_undirected() else network.m
+        # an undirected edge is stored in both directions, but a self-loop only once
+        n_edges = network.data.edge_index.size(1)
         if len(weight) == n_edges:  # type: ignore[arg-type]
             weight = torch.tensor(weight)
         else:
