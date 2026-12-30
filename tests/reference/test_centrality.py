@@ -328,8 +328,7 @@ def test_forwarding_refuses_other_objects(case):
 
 
 def test_forwarding_refuses_temporal_graphs():
-    # without the forwarding the name does not exist (AttributeError)
-    with pytest.raises((NotImplementedError, TypeError, AttributeError)):
+    with pytest.raises(TypeError):
         adapter.forwarded_closeness_of_temporal_graph(zoo.by_name("t_chain"))
 
 
