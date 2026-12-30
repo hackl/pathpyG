@@ -62,3 +62,27 @@ pp.plot(
     A 60-second animation of a medium-sized network at high quality 
     may take 5-30 minutes depending on the hardware specifications.
 """
+
+import logging
+
+
+def _import_manim() -> None:
+    """Import manim without letting it configure the root logger.
+
+    When manim is imported, it asks the root logger whether it has handlers. If it has none, manim adds its own
+    handler to the root logger and sets its level to `INFO`, and a program that has not configured logging
+    would print the messages of all libraries after its first video. The root logger therefore answers yes
+    during the import. Nothing else changes for the program: no handler is added, messages that are logged
+    during the import appear as they would otherwise, and `logging.basicConfig` works. The logger `manim` gets
+    the handler of manim as before.
+    """
+    root = logging.getLogger()
+    root.hasHandlers = lambda: True  # type: ignore[method-assign]
+    try:
+        import manim  # noqa: F401
+    finally:
+        del root.hasHandlers
+
+
+# This package needs manim. The import is here, before the modules of the package import manim themselves.
+_import_manim()

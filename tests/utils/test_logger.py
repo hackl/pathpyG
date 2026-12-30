@@ -138,3 +138,153 @@ pp.io.df_to_temporal_graph(pd.DataFrame([["a", "b", 1], ["b", "c", 2]]))
 """,
     )
     assert (tmp_path / "pathpyG.log").read_text() == "Interpreting first three columns as v, w, t\n"
+
+
+MANIM_MODULES = ["pathpyG.visualisations._manim.backend", "pathpyG.visualisations._manim.temporal_graph_scene"]
+
+
+@pytest.mark.parametrize("module", MANIM_MODULES)
+@pytest.mark.parametrize("configure", ["", "logging.basicConfig(level=logging.ERROR)"])
+def test_manim_backend_leaves_the_root_logger_alone(tmp_path, module, configure):
+    """The root logger keeps its handlers and its level, although manim changes both when it is imported."""
+    pytest.importorskip("manim")
+    run(
+        tmp_path,
+        f"""
+import logging
+import pathpyG
+{configure}
+root = logging.getLogger()
+handlers, level = list(root.handlers), root.level
+import {module}
+assert root.handlers == handlers, root.handlers
+assert root.level == level, root.level
+assert logging.getLogger("manim").handlers and not logging.getLogger("manim").propagate
+""",
+    )
+
+
+def test_program_can_configure_logging_after_the_manim_backend(tmp_path):
+    """`logging.basicConfig` has an effect after the first use of the manim backend."""
+    pytest.importorskip("manim")
+    process = run(
+        tmp_path,
+        """
+import logging
+import pathpyG.visualisations._manim.backend
+logging.getLogger("my_program").warning("before the configuration")
+logging.basicConfig(level=logging.INFO, format="%(levelname)s from %(name)s")
+root = logging.getLogger()
+assert [type(handler) for handler in root.handlers] == [logging.StreamHandler] and root.level == logging.INFO
+logging.getLogger("my_program").info("after the configuration")
+""",
+    )
+    assert process.stderr.splitlines() == ["before the configuration", "INFO from my_program"]
+    assert process.stdout == ""
+
+
+# code that runs once while manim is imported, after manim has set up its own logger
+DURING_THE_IMPORT = """
+class DuringTheImport:
+    done = False
+
+    def find_spec(self, name, path=None, target=None):
+        if name.startswith("manim.") and logging.getLogger("manim").handlers and not self.done:
+            DuringTheImport.done = True
+            during_the_import()
+
+sys.meta_path.insert(0, DuringTheImport())
+import pathpyG.visualisations._manim.backend
+assert DuringTheImport.done
+"""
+
+
+@pytest.mark.parametrize(
+    "configure, handler",
+    [
+        ("root.addHandler(own); root.setLevel(logging.DEBUG)", "own"),
+        ("logging.basicConfig(level=logging.DEBUG, handlers=[own])", "own"),
+    ],
+)
+def test_manim_backend_keeps_what_the_program_configures_during_the_import(tmp_path, configure, handler):
+    """A handler and a level that the program sets while manim is imported are kept."""
+    pytest.importorskip("manim")
+    run(
+        tmp_path,
+        f"""
+import logging
+import pathpyG
+root, own = logging.getLogger(), logging.NullHandler()
+
+def during_the_import():
+    {configure}
+{DURING_THE_IMPORT}
+assert root.handlers == [{handler}], root.handlers
+assert root.level == logging.DEBUG, root.level
+""",
+    )
+
+
+def test_messages_during_the_import_of_manim_appear_as_without_it(tmp_path):
+    """A warning is printed once, by the handler of its logger or by Python, and not for a silent library."""
+    pytest.importorskip("manim")
+    process = run(
+        tmp_path,
+        f"""
+import logging
+import pathpyG
+own = logging.StreamHandler()
+own.setFormatter(logging.Formatter("my handler: %(message)s"))
+logging.getLogger("my_program").addHandler(own)
+logging.getLogger("silent_library").addHandler(logging.NullHandler())
+
+def during_the_import():
+    logging.getLogger("my_program").warning("with a handler")
+    logging.getLogger("silent_library").warning("silent")
+    logging.getLogger("other_library").warning("without a handler")
+    logging.getLogger("other_library").info("not shown")
+{DURING_THE_IMPORT}
+""",
+    )
+    assert process.stderr.splitlines() == ["my handler: with a handler", "without a handler"]
+    assert process.stdout == ""
+
+
+def test_root_logger_is_unchanged_if_manim_cannot_be_imported(tmp_path):
+    """The plot function reports the missing backend, and the root logger has no handler left over."""
+    run(
+        tmp_path,
+        """
+import logging
+import pathpyG as pp
+sys.modules["manim"] = None
+root = logging.getLogger()
+level = root.level
+graph = pp.TemporalGraph.from_edge_list([("a", "b", 0), ("b", "c", 1)])
+for _ in range(2):
+    try:
+        pp.plot(graph, backend="manim", filename="video.mp4")
+    except ImportError as error:
+        assert str(error) == "The <manim> backend could not be imported.", error
+    else:
+        raise AssertionError("no error")
+    assert root.handlers == [] and root.level == level, (root.handlers, root.level)
+""",
+    )
+
+
+def test_manim_keeps_the_handler_that_a_program_asked_it_for(tmp_path):
+    """A program that imports manim itself gets the root logger as manim sets it up."""
+    pytest.importorskip("manim")
+    run(
+        tmp_path,
+        """
+import logging
+import manim
+root = logging.getLogger()
+handlers, level = list(root.handlers), root.level
+assert handlers
+import pathpyG.visualisations._manim.backend
+assert root.handlers == handlers and root.level == level
+""",
+    )
