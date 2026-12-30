@@ -156,7 +156,7 @@ def walk_ids(path_data):
 def test_walk_counts_match_enumeration(long_temporal_graph, delta, length):
     """The dynamic program must count exactly the walks an explicit enumeration finds."""
     event_graph = EventGraph.build_edge_index(long_temporal_graph, delta)
-    num_events = long_temporal_graph.m
+    num_events = long_temporal_graph.num_events
     following = walk_counts(event_graph, num_events, length)
     assert float(following[length].sum()) == len(enumerate_walks(long_temporal_graph, delta, length + 1))
 
@@ -166,7 +166,7 @@ def test_walk_counts_match_enumeration(long_temporal_graph, delta, length):
 def test_walk_counts_reverse_matches_forward_total(long_temporal_graph, delta, length):
     """Counting backwards finds the same walks, only anchored at the other end."""
     event_graph = EventGraph.build_edge_index(long_temporal_graph, delta)
-    num_events = long_temporal_graph.m
+    num_events = long_temporal_graph.num_events
     following = walk_counts(event_graph, num_events, length)
     preceding = walk_counts(event_graph, num_events, length, reverse=True)
     assert float(following[length].sum()) == pytest.approx(float(preceding[length].sum()))

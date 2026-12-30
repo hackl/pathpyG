@@ -4,7 +4,7 @@ import json
 import tempfile
 import zipfile
 from io import BytesIO
-from typing import Any, Optional, Union
+from typing import Any, Optional, TypeVar, Union
 from urllib import request
 from urllib.error import HTTPError
 from urllib.parse import urlencode
@@ -14,6 +14,7 @@ import pandas as pd
 import torch
 from torch_geometric import EdgeIndex
 
+from pathpyG.core.base_graph import BaseGraph
 from pathpyG.core.graph import Graph
 from pathpyG.core.index_map import IndexMap
 from pathpyG.core.temporal_graph import TemporalGraph
@@ -24,6 +25,8 @@ from pathpyG.io.pandas import (
     df_to_graph,
     df_to_temporal_graph,
 )
+
+_AnyGraph = TypeVar("_AnyGraph", bound=BaseGraph)
 
 
 def list_netzschleuder_records(base_url: str = "https://networks.skewed.de", **kwargs: Any) -> Union[list, dict]:
@@ -91,7 +94,7 @@ def read_netzschleuder_record(name: str, base_url: str = "https://networks.skewe
         raise Exception(msg) from exc
 
 
-def _with_all_nodes(g: Graph) -> Graph:
+def _with_all_nodes(g: _AnyGraph) -> _AnyGraph:
     """Return a graph in which every node has its position in the netzschleuder record as ID.
 
     Args:
@@ -206,6 +209,7 @@ def read_netzschleuder_graph(
                         edges = _rename_columns(edges, {time_attr: "t"})
 
                     # construct graph and assign edge attributes
+                    g: Union[Graph, TemporalGraph]
                     if not timestamps:
                         g = df_to_graph(
                             df=edges, multiedges=multiedges, is_undirected=not is_directed, num_nodes=num_nodes

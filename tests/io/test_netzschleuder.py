@@ -219,7 +219,8 @@ def test_contacts_of_an_undirected_record_have_no_direction(netzschleuder, multi
     g = read_netzschleuder_graph("data", time_attr="time", multiedges=multiedges)
     assert isinstance(g, TemporalGraph)
     assert g.is_undirected()
-    assert g.m == (4 if multiedges else 3)
+    # each contact between two nodes is two events, and the self-loop is one
+    assert g.num_events == (7 if multiedges else 5)
     assert sorted((*event, x) for event, x in zip(g.temporal_edges, g.data.edge_x.tolist(), strict=True)) == expected
     assert g.nodes == [0, 1, 2, 3, 4]
     assert g.data.node_name.tolist() == ["zero", "one", "two", "three", "four"]
@@ -229,8 +230,8 @@ def test_contacts_of_an_undirected_record_have_no_direction(netzschleuder, multi
 def test_contact_named_in_both_directions_counts_twice_with_multiedges(netzschleuder):
     # also if every contact of the file is named in both directions
     netzschleuder("# source, target, time\n0, 1, 20\n1, 0, 20\n", "# index\n0\n1\n", is_directed=False)
-    assert read_netzschleuder_graph("data", time_attr="time", multiedges=True).m == 2
-    assert read_netzschleuder_graph("data", time_attr="time").m == 1
+    assert read_netzschleuder_graph("data", time_attr="time", multiedges=True).num_events == 4
+    assert read_netzschleuder_graph("data", time_attr="time").num_events == 2
 
 
 def test_undirected_record_with_one_contact_and_a_text_attribute(netzschleuder):

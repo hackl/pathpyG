@@ -63,10 +63,10 @@ from torch import Tensor
 from torch_geometric import EdgeIndex
 from torch_geometric.utils import to_scipy_sparse_matrix
 
-from pathpyG.core.graph import Graph
+from pathpyG.core.base_graph import BaseGraph
 
 
-def layout(network: Graph, layout: str = "random", weight: None | str | Iterable = None, **kwargs):
+def layout(network: BaseGraph, layout: str = "random", weight: None | str | Iterable = None, **kwargs):
     """Generate node positions using specified layout algorithm.
 
     Computes 2D coordinates for all nodes in the network using various layout
@@ -74,7 +74,7 @@ def layout(network: Graph, layout: str = "random", weight: None | str | Iterable
     flexible parameter passing to underlying algorithms.
 
     Args:
-        network: Graph instance to generate layout for
+        network: Graph or TemporalGraph instance to generate layout for
         layout: Algorithm name (see supported algorithms below)
         weight: Edge weights as attribute name, iterable, or None
         **kwargs: Algorithm-specific parameters passed to layout function

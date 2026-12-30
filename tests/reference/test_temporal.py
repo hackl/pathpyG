@@ -179,11 +179,6 @@ KNOWN_FAILURES: KnownFailures = {
     **_known("0.3.3 block 1: RollingTimeWindow is empty on a second iteration", "rolling windows twice", all_but=""),
     # ---- 0.3.3
     **_known(
-        "0.3.3 block 1: successors and predecessors crash on a temporal graph (AttributeError: row_ptr)",
-        "neighbours",
-        all_but="",
-    ),
-    **_known(
         "0.3.3 block 1: printing a temporal graph without events crashes (RuntimeError)",
         "summary",
         "t_no_events t_one_node",

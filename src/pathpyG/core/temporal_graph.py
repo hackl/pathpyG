@@ -13,10 +13,10 @@ from torch_geometric import EdgeIndex
 from torch_geometric.data import Data
 from torch_geometric.utils import cumsum
 
-from pathpyG import Graph
 from pathpyG.core.base_graph import BaseGraph
 from pathpyG.core.graph import (
     _PYG_NODE_ATTRS,
+    Graph,
     _as_tensor,
     _stacklevel_of_caller,
     _take,
@@ -83,8 +83,13 @@ def _has_both_directions(edge_index: torch.Tensor, num_nodes: int, time: torch.T
     return torch.equal(key, opposite_key) and (time is None or torch.equal(time[order], time[opposite_order]))
 
 
-class TemporalGraph(Graph):
+class TemporalGraph(BaseGraph):
     """Class representing a temporal graph with time-stamped edges.
+
+    A temporal graph is no [`Graph`][pathpyG.Graph], because functions for static graphs would ignore the times of its
+    events. It is converted with `to_static_graph`. Both classes derive from [`BaseGraph`][pathpyG.BaseGraph],
+    which defines what they share: `n`, `nodes`, `device`, `to`, `node_attrs`, `edge_attrs`, `is_directed`,
+    `is_undirected` and `has_self_loops`.
 
     Info:
         The [`data`][torch_geometric.data.Data] attribute is a PyG Data object that contains the following attributes:
@@ -122,8 +127,7 @@ class TemporalGraph(Graph):
             print(t)
             ```
         """
-        # the events are sorted in a shallow copy, so that the data object of the caller stays as it is
-        self.data = copy(data)
+        super().__init__(data, mapping=mapping)
         if not isinstance(self.data.edge_index, EdgeIndex):
             self.data.edge_index = EdgeIndex(
                 data=self.data.edge_index.contiguous(), sparse_size=(self.data.num_nodes, self.data.num_nodes)
@@ -134,11 +138,6 @@ class TemporalGraph(Graph):
         # looks at the last dimension if the name contains "index"
         self._constructed_event_attrs = self.data.edge_attrs()
         self._sort_events([*self._constructed_event_attrs, *self._event_attrs()])
-
-        if mapping is not None:
-            self.mapping = mapping
-        else:
-            self.mapping = IndexMap()
 
     def _check_number_of_timestamps(self, time: torch.Tensor) -> None:
         """Raise a ValueError unless there is one timestamp per stored event."""
@@ -272,7 +271,7 @@ class TemporalGraph(Graph):
         return indices
 
     @staticmethod
-    def from_edge_list(  # type: ignore[override]  # temporal edges carry a timestamp, unlike those of `Graph`
+    def from_edge_list(
         edge_list: Iterable[Tuple[str, str, Union[int, float]]],
         is_undirected: bool = False,
         mapping: Optional[IndexMap] = None,
@@ -418,18 +417,6 @@ class TemporalGraph(Graph):
         """
         # not `data.num_edges`, because `data` can hold an attribute of this name with another number
         return self.data.edge_index.size(1)
-
-    def to(self, device: torch.device) -> "TemporalGraph":
-        """Moves all graph data to the specified device (CPU or GPU).
-
-        Args:
-            device: The target device to move the graph data to.
-
-        Returns:
-            TemporalGraph: self
-        """
-        self._move_data(device)
-        return self
 
     @property
     def start_time(self) -> Union[int, float]:
@@ -753,9 +740,7 @@ class TemporalGraph(Graph):
             self.__dict__.pop("tedge_to_index", None)
             self.__dict__.pop("_tedge_to_indices", None)
 
-    def __add__(  # type: ignore[override]  # the sum of temporal graphs is temporal, unlike that of `Graph`
-        self, other: "TemporalGraph", *, reduce: str = "sum"
-    ) -> "TemporalGraph":
+    def __add__(self, other: "TemporalGraph", *, reduce: str = "sum") -> "TemporalGraph":
         """Return a temporal graph with the events of this graph and of `other` in the order of time.
 
         Nodes with the same ID are the same node, and the result has the nodes of both graphs. If the graphs have

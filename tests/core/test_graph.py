@@ -873,7 +873,8 @@ def test_add_directed_and_undirected_graph_warns(graph_class, time):
         with pytest.warns(UserWarning, match="is directed, and each undirected edge .* in both directions") as record:
             g = first + second
         assert g.is_directed()
-        assert sorted(g.edges) == [("a", "b"), ("a", "b"), ("b", "a"), ("b", "c")]
+        edges = g.edges if graph_class is Graph else [(v, w) for v, w, _ in g.temporal_edges]
+        assert sorted(edges) == [("a", "b"), ("a", "b"), ("b", "a"), ("b", "c")]
         [warning] = record
         assert warning.filename == __file__
         assert "g = first + second" in linecache.getline(__file__, warning.lineno)

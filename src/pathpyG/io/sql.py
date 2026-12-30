@@ -5,9 +5,11 @@ import sqlite3
 import warnings
 from contextlib import closing
 from pathlib import Path
+from typing import Union
 
 import pandas as pd
 
+from pathpyG.core.base_graph import BaseGraph
 from pathpyG.core.graph import Graph, _stacklevel_of_caller
 from pathpyG.core.temporal_graph import TemporalGraph
 from pathpyG.io.pandas import (
@@ -38,7 +40,7 @@ def read_sql(
     node_name: str = "node_id",
     timestamp_format: str = "%Y-%m-%d %H:%M:%S",
     time_rescale: int = 1,
-) -> Graph:
+) -> Union[Graph, TemporalGraph]:
     """Read a graph from an SQL database file.
 
     The function reads edge and node data from specified tables in the database
@@ -74,7 +76,7 @@ def read_sql(
             meaning no rescaling and no rounding.
 
     Returns:
-        Graph: The [graph][pathpyG.Graph] read from the database or the [temporal graph][pathpyG.TemporalGraph] if time_name is provided.
+        The [graph][pathpyG.Graph] read from the database or the [temporal graph][pathpyG.TemporalGraph] if time_name is provided.
 
     Raises:
         ValueError: If the edge table has a column `index` or `edge_index`, the name under which the graph stores
@@ -90,7 +92,7 @@ def read_sql(
         edges_df = _rename_columns(pd.read_sql_query(edge_query, conn), {source_name: "v", target_name: "w"})
 
         # Create graph
-        g: Graph
+        g: Union[Graph, TemporalGraph]
         if time_name and time_name in edges_df.columns:
             _check_timestamps(edges_df[time_name], time_name)
             edges_df = _rename_columns(edges_df, {time_name: "t"})
@@ -112,7 +114,7 @@ def read_sql(
     return g
 
 
-def write_sql(g: Graph, db_path: str | Path, edge_table: str = "edges", node_table: str = "nodes") -> None:
+def write_sql(g: BaseGraph, db_path: str | Path, edge_table: str = "edges", node_table: str = "nodes") -> None:
     """Write a graph to an SQL database file.
 
     The function writes edge and node data from a [graph][pathpyG.Graph] or a [temporal graph][pathpyG.TemporalGraph]
@@ -126,7 +128,7 @@ def write_sql(g: Graph, db_path: str | Path, edge_table: str = "edges", node_tab
     differs, SQLite refuses the new table with an error.
 
     Args:
-        g: The [graph][pathpyG.Graph] to write to the database.
+        g: The [graph][pathpyG.Graph] or [temporal graph][pathpyG.TemporalGraph] to write to the database.
         db_path: Path to the SQL database file.
         edge_table: Name of the table to store edges and edge attributes. Defaults to "edges".
         node_table: Name of the table to store nodes and node attributes. Defaults to "nodes".

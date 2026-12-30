@@ -17,22 +17,13 @@ from pathpyG.algorithms import centrality
 from pathpyG.visualisations.network_plot import NetworkPlot
 
 #: Parameters for a static graph that take a temporal graph as well, with the reason.
-EXEMPT = {
-    "pathpyG.visualisations.layout.layout": "the plots of temporal graphs pass the graph to it",
-    "pathpyG.visualisations.plot_function.plot": "it chooses the kind of the plot by the class of the graph",
-    "pathpyG.visualisations.network_plot.NetworkPlot.__init__": "it draws the events as edges for `plot`",
-    "pathpyG.io.pandas.add_node_attributes": "the nodes of a temporal graph can have attributes",
-    "pathpyG.io.pandas.add_edge_attributes": "it takes the times of the events from the table",
-    "pathpyG.io.pandas.graph_to_df": "it writes the events without their times",
-    "pathpyG.io.sql.write_sql": "it writes the events with their times",
-    **dict.fromkeys(
-        [
-            f"pathpyG.core.multi_order_model.MultiOrderModel.{name}"
-            for name in ("degrees_of_freedom", "likelihood_ratio_test", "log_evidence", "bayes_factor", "estimate_order")
-        ],
-        "`constraint_graph` is an option and no input; which of its edges repeat does not matter",
-    ),
-}
+EXEMPT = dict.fromkeys(
+    [
+        f"pathpyG.core.multi_order_model.MultiOrderModel.{name}"
+        for name in ("degrees_of_freedom", "likelihood_ratio_test", "log_evidence", "bayes_factor", "estimate_order")
+    ],
+    "`constraint_graph` is an option and no input; which of its edges repeat does not matter",
+)
 #: Names that parameters for a graph have. Such a parameter needs an annotation, or the search does not find it.
 GRAPH_NAMES = {"g", "g1", "g2", "graph", "network", "temporal_graph", "static_graph"}
 
@@ -64,7 +55,7 @@ def _is_static_graph(annotation) -> bool:
 
 def _parameters_for_static_graphs():
     # some modules import these names only for type checkers
-    names = {"Self": typing.Any, "Graph": pp.Graph, "TemporalGraph": pp.TemporalGraph}
+    names = {"Self": typing.Any, "BaseGraph": pp.BaseGraph, "Graph": pp.Graph, "TemporalGraph": pp.TemporalGraph}
     return [
         (name, owner, function, parameter)
         for name, owner, function in _public_functions()
@@ -175,7 +166,12 @@ def test_constraint_graph_can_be_a_temporal_graph(temporal_graph):
 
 def test_layout_and_plots_accept_a_temporal_graph(temporal_graph, tmp_path):
     assert set(pp.layout(temporal_graph, layout="spring", seed=1)) == {"a", "b", "c"}
-    assert len(NetworkPlot(temporal_graph).data["edges"]) > 0
+    # an event is drawn like an edge of the static graph, also in an undirected graph
+    for graph in (temporal_graph, temporal_graph.to_undirected()):
+        found, expected = NetworkPlot(graph, layout=None), NetworkPlot(graph.to_static_graph(), layout=None)
+        # which direction of an undirected edge is drawn depends on the order in which the edges are stored
+        pairs = [sorted(tuple(sorted(edge)) for edge in plot.data["edges"].index) for plot in (found, expected)]
+        assert pairs[0] == pairs[1] and len(pairs[0]) > 0
     path = tmp_path / "graph.html"
     pp.plot(temporal_graph, kind="static", backend="d3js", filename=str(path))
     assert path.exists()

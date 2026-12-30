@@ -7,7 +7,7 @@ from abc import ABC, abstractmethod
 from copy import copy
 from functools import cached_property
 from pprint import pformat
-from typing import Any, List, Optional, Union
+from typing import TYPE_CHECKING, Any, List, Optional, Union
 
 import numpy as np
 import torch
@@ -53,6 +53,36 @@ def _to_device(value: Any, device: torch.device) -> Any:
     return value
 
 
+def _of_aggregated(call: str) -> str:
+    """Return the text for a member that only the static graph has, with the call on the aggregated graph of `t`."""
+    return f"Use t.to_time_aggregated_graph(){call} instead."
+
+
+# Members that were removed: for each class and name, what a user of the object writes instead. An entry also
+# holds for the subclasses of the class. `t` and `g` in the texts stand for the temporal and the static graph.
+_REMOVED_NAMES: dict[str, dict[str, str]] = {
+    "TemporalGraph": {
+        "m": "Use t.num_events instead, which counts both stored events of an undirected contact.",
+        "edges": "Use [(u, v) for u, v, _ in t.temporal_edges] instead.",
+        "degrees": _of_aggregated('.degrees(edge_attr="edge_count")'),
+        "in_degrees": _of_aggregated('.degrees(mode="in", edge_attr="edge_count")'),
+        "out_degrees": _of_aggregated('.degrees(mode="out", edge_attr="edge_count")'),
+        "sparse_adj_matrix": _of_aggregated('.sparse_adj_matrix(edge_attr="edge_count")'),
+        "laplacian": _of_aggregated('.laplacian(edge_attr="edge_count")'),
+        "transition_probabilities": _of_aggregated('.transition_probabilities(edge_attr="edge_count")'),
+        "to_weighted_graph": _of_aggregated(""),
+        "from_edge_index": (
+            "Use pp.TemporalGraph(Data(edge_index=edge_index, edge_time=times, num_nodes=n)) instead."
+        ),
+        "successors": _of_aggregated(".successors(node)"),
+        "predecessors": _of_aggregated(".predecessors(node)"),
+        "is_edge": _of_aggregated(".is_edge(v, w)"),
+        "get_successors": _of_aggregated(".get_successors(i)"),
+        "get_predecessors": _of_aggregated(".get_predecessors(i)"),
+    },
+}
+
+
 class BaseGraph(ABC):
     """What static and temporal graphs have in common: nodes, node IDs, attributes and the device.
 
@@ -94,6 +124,27 @@ class BaseGraph(ABC):
         self.mapping = IndexMap() if mapping is None else mapping
         # the edges are sorted in a shallow copy, so that the data object of the caller stays as it is
         self.data = copy(data)
+
+    # Type checkers do not see this method, because they would then accept every name.
+    if not TYPE_CHECKING:
+
+        def __getattr__(self, name: str) -> Any:
+            """Raise an AttributeError, which names the replacement if the name was removed from the class.
+
+            Python calls this method only if it does not find the name.
+            """
+            for cls in type(self).__mro__:
+                if name in vars(cls):
+                    # a property of this name exists and has raised an AttributeError itself
+                    break
+                replacement = _REMOVED_NAMES.get(cls.__name__, {}).get(name)
+                if replacement is not None:
+                    text = f"{cls.__name__}.{name} no longer exists. {replacement}"
+                    # without the object, Python does not append a similar name as a suggestion
+                    raise AttributeError(text, name=name, obj=None)
+            # This lookup fails again, with the usual text and the suggestion of Python. A property that raised the
+            # error is evaluated a second time.
+            return super().__getattribute__(name)
 
     @abstractmethod
     def to_undirected(self) -> BaseGraph:
@@ -223,6 +274,10 @@ class BaseGraph(ABC):
                 if val.size(0) != self.data.edge_index.size(1):
                     raise ValueError("Attribute must have same length as number of edges")
             self.data[key] = val
+        elif key[0] == "edge_index":
+            raise KeyError(
+                "edge_index is no edge attribute, and the nodes of a single edge cannot be changed. Create a new graph."
+            )
         elif key[0].startswith(("node_", "edge_")):
             # the subclasses set the values of the edge attributes that exist
             if key[0].startswith("edge_") or key[0] not in self.data.keys():
