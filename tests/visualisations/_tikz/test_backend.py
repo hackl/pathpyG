@@ -592,3 +592,31 @@ class TestTikzBackendRepeatedAndFailedRuns:
         assert os.path.getsize("one.pdf") > 0
         assert os.path.getsize("two.pdf") > 0
         assert os.listdir(temporary_folders) == []
+
+
+class TestTikzBackendShellCommands:
+    """TeX may not start programs while it compiles a picture."""
+
+    @pytest.mark.parametrize("suffix", ["pdf", "svg"])
+    def test_compiler_runs_without_shell_commands(self, temporary_folders, programs, suffix):
+        """Both formats switch shell commands off."""
+        static_backend([("a", "b")]).save(f"plot.{suffix}")
+        (command, *_) = [command for command, _ in programs[0] if command[0] == "latexmk"]
+        assert "-no-shell-escape" in command
+        assert not {"-shell-escape", "--shell-escape", "-enable-write18", "--enable-write18"} & set(command)
+
+    @needs_tex
+    @pytest.mark.parametrize("suffix", ["pdf", "svg"])
+    def test_shell_command_does_not_run(self, temporary_folders, tmp_path, suffix, monkeypatch):
+        """A shell command that reaches the TeX source in some way has no effect."""
+        if suffix == "svg" and not shutil.which("dvisvgm"):
+            pytest.skip("needs dvisvgm")
+        marker = tmp_path / "MARKER"
+        backend = static_backend([("a", "b")])
+        source = backend.to_tex()
+        command = rf"\immediate\write18{{touch \detokenize{{{marker}}}}}"
+        source = source.replace(r"\begin{document}", command + "\n" + r"\begin{document}")
+        monkeypatch.setattr(backend, "to_tex", lambda: source)
+        backend.save(f"plot.{suffix}")
+        assert os.path.exists(f"plot.{suffix}")
+        assert not marker.exists()

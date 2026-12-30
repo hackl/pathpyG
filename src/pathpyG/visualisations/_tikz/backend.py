@@ -294,6 +294,7 @@ class TikzBackend(PlotBackend):
             command = [
                 "latexmk",
                 "-dvi",
+                "-no-shell-escape",
                 "--interaction=nonstopmode",
                 "default.tex",
             ]
@@ -343,7 +344,7 @@ class TikzBackend(PlotBackend):
             command = [
                 "latexmk",
                 "--pdf",
-                "-shell-escape",
+                "-no-shell-escape",
                 "--interaction=nonstopmode",
                 "default.tex",
             ]
