@@ -578,6 +578,8 @@ def read_csv_path_data(
 ) -> PathData:
     """Read multiple paths stored in an n-gram csv file.
 
+    Each line of the file holds one path. Blank lines are skipped.
+
     Args:
         path_or_buf: File, path, URL or file-like object to read the paths from. Paths and URLs are
             resolved by the same pandas machinery used by [pandas.read_csv][], so compressed files
@@ -587,12 +589,13 @@ def read_csv_path_data(
         device: The device on which the PathData object should be created
     """
     with get_handle(path_or_buf, "r") as handles:
-        reader = csv.reader(handles.handle, delimiter=sep)
+        # the reader returns a blank line as an empty row
+        rows = [row for row in csv.reader(handles.handle, delimiter=sep) if row]
         if weight:
-            data = [(row[:-1], ast.literal_eval(row[-1])) for row in reader]
+            data = [(row[:-1], ast.literal_eval(row[-1])) for row in rows]
             paths, weights = zip(*data)
         else:
-            paths = list(reader)  # type: ignore[assignment]
+            paths = rows  # type: ignore[assignment]
             weights = [1.0] * len(paths)  # type: ignore[assignment]
 
     # create index mapping

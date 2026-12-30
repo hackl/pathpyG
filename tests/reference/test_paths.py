@@ -212,7 +212,6 @@ def _via(name: str, *routes: str) -> tuple[str, ...]:
 
 _APPEND = ("append_walk", "append_walks", "both")
 _STORED = ("walks", "walk weights", "walk lengths", "walk edges")
-_IN_FILE = ("file walks", "file weights", "file edges", "file nodes")
 _ID_LOOKUPS = ("number of IDs", "ID to index", "index to ID", "indices to IDs", "IDs to indices")
 
 _DROPPED = "0.3.2: an empty first walk drops the last edge of another walk"
@@ -228,8 +227,6 @@ _EMPTY_INDEX = "0.3.3 block 2: from_walks raises RuntimeError if a walk is empty
 _NO_MAPPING = "0.3.3 block 2: text IDs without a mapping raise an error that names neither the ID nor the mapping"
 _TABLE = "0.3.3 block 2: tuple IDs are refused as 'not unique' unless they come as a list"
 _NO_IDS = "0.3.3 block 2: IndexMap([]) raises IndexError"
-_BLANK = "0.3.3 block 4: a blank line in a file with weights raises IndexError"
-_BLANK_WALK = "0.3.3 block 4: a blank line in a file without weights is read as one more walk"
 _FLOAT_LOOKUP = "0.3.2: to_idxs([]) returns floating-point numbers"
 _EMPTY_TUPLE_LOOKUP = "0.3.3 block 2: to_idxs([]) raises ValueError if the IDs are tuples"
 _NO_IDENTITY = "0.3.3 block 2: map_node_seq raises AttributeError without a mapping"
@@ -248,9 +245,6 @@ CRASHES: dict[str, type[Exception] | tuple[type[Exception], ...]] = {
     _EMPTY_INDEX: RuntimeError,
     _TABLE: ValueError,
     _NO_IDS: IndexError,
-    _BLANK: IndexError,
-    # the walks cannot be read back while the additional walk has floating-point node indices
-    _BLANK_WALK: (AssertionError, IndexError),
     # one lookup by ID finds nothing, the other lookups return text
     _MIXED_TUPLE: (AssertionError, KeyError),
     _EMPTY_TUPLE_LOOKUP: ValueError,
@@ -282,8 +276,6 @@ KNOWN_FAILURES: KnownFailures = {
     ("file edges", "empty_first"): _DROPPED,
     ("file walks", "empty_first"): _EMPTY_CRASH,
     ("file weights", "large_weights"): _ROUNDED,
-    **_known(_BLANK, _IN_FILE, ("blank_last_line",)),
-    **_known(_BLANK_WALK, ("file walks", "file weights", "file edges"), ("blank_middle_line",)),
     ("file on disk", "paths.ngram.gz"): _GZIP,
     # ID mapping
     **_known(_TABLE, _ID_LOOKUPS, ("tuple_in_tuple", "tuple_in_array")),
