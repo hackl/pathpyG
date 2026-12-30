@@ -962,17 +962,23 @@ class TemporalGraph(BaseGraph):
         must_count_edges(values, rules, merges=True)
         return rules
 
-    def _warn_about_left_out_values(self, rules: dict[str, str]) -> None:
-        """Warn about the values of the events that the aggregation leaves out, because they have no rule."""
+    def _warn_about_left_out_values(self, rules: dict[str, str], call: str = "t.to_time_aggregated_graph({})") -> None:
+        """Warn about the values of the events that the aggregation leaves out, because they have no rule.
+
+        Args:
+            rules: The rules for the other attributes.
+            call: The call that the user has to change, with `{}` in place of the argument `edge_reduce`.
+        """
         values = self._values_of_events()
         left_out = [name for name in values if name != "edge_time" and name not in rules]
         if left_out:
             names = ", ".join(f"'{name}'" for name in left_out)
             rule = "sum" if _is_numeric(values[left_out[0]]) else "first"
+            example = call.format(f'edge_reduce={{"{left_out[0]}": "{rule}"}}')
             warnings.warn(
                 f"The time-aggregated graph has one edge per pair of nodes. These attributes of the events are left "
                 f"out, because there is no rule that combines their values: {names}. To keep an attribute, pass a "
-                f'rule for it, for example t.to_time_aggregated_graph(edge_reduce={{"{left_out[0]}": "{rule}"}}).',
+                f"rule for it, for example {example}.",
                 stacklevel=_stacklevel_of_caller(),
             )
 

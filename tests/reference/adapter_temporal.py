@@ -303,17 +303,10 @@ def direction_after(spec: TemporalSpec, operation: str) -> dict[str, Any]:
     return {"undirected": result.is_undirected(), "m": number}
 
 
-def rolling_window_graphs(spec: TemporalSpec, size: float, step: float, weighted: bool) -> list[dict[str, Any]]:
-    """Return each time window with the nodes and edges of its static graph."""
-    rolling = pp.algorithms.RollingTimeWindow(
-        _temporal_graph(spec), size, step_size=step, return_window=True, weighted=weighted
-    )
-    result = []
-    for static, window in rolling:
-        edges = {"nodes": static.nodes, "edges": sorted(static.edges)}
-        content = _weighted_edges(static, "edge_weight") if weighted else edges
-        result.append({"window": list(window), **content})
-    return result
+def rolling_window_graphs(spec: TemporalSpec, size: float, step: float) -> list[dict[str, Any]]:
+    """Return each time window with the nodes and the number of events of each edge of its static graph."""
+    rolling = pp.algorithms.RollingTimeWindow(_temporal_graph(spec), size, step_size=step, return_window=True)
+    return [{"window": list(window), **_weighted_edges(static, "edge_count")} for static, window in rolling]
 
 
 def rolling_window_edges_twice(spec: TemporalSpec, size: float, step: float) -> list[list[list]]:

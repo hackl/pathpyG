@@ -107,7 +107,6 @@ RUNS: dict[str, list[Any]] = {
     "static empty window": ALL,
     "weighted static": ALL,
     "weighted static window": WITH_EVENTS,
-    "rolling windows": WITH_EVENTS,
     "rolling windows weighted": WITH_EVENTS,
     "rolling windows twice": WITH_EVENTS,
     **{f"direction after {operation}": UNDIRECTED for operation in KEEP_DIRECTION},
@@ -176,7 +175,6 @@ def _known(reason: str, measures: str, names: str = "", all_but: str | None = No
 
 
 KNOWN_FAILURES: KnownFailures = {
-    **_known("0.3.3 block 1: RollingTimeWindow is empty on a second iteration", "rolling windows twice", all_but=""),
     # ---- 0.3.3
     **_known("0.3.3 block 1: from_edge_list refuses a generator (TypeError)", "events from generator", "t_chain"),
     **_known(
@@ -484,14 +482,15 @@ def test_undirected_stays_undirected(operation, spec):
     assert_same(adapter.direction_after(spec, operation), {"undirected": True, "m": number})
 
 
-def assert_rolling_windows(spec: TemporalSpec, static_graph: Any, weighted: bool) -> None:
+@run("rolling windows weighted")
+def test_rolling_windows_weighted(spec):
     """Compare the windows and their static graphs. The end of the analysis is not decided, see the oracle."""
     sizes = [(1, 1), (2, 1), (3, 2)]
-    found = {(size, step): adapter.rolling_window_graphs(spec, size, step, weighted) for size, step in sizes}
+    found = {(size, step): adapter.rolling_window_graphs(spec, size, step) for size, step in sizes}
     readings = {
         end: {
             (size, step): [
-                {"window": window, **static_graph(spec, *window)}
+                {"window": window, **oracle.weighted_static_graph(spec, *window)}
                 for window in oracle.rolling_windows(spec, size, step, end)
             ]
             for size, step in sizes
@@ -499,16 +498,6 @@ def assert_rolling_windows(spec: TemporalSpec, static_graph: Any, weighted: bool
         for end in oracle.ROLLING_ENDS
     }
     assert_one_of(found, readings)
-
-
-@run("rolling windows")
-def test_rolling_windows(spec):
-    assert_rolling_windows(spec, oracle.static_graph, weighted=False)
-
-
-@run("rolling windows weighted")
-def test_rolling_windows_weighted(spec):
-    assert_rolling_windows(spec, oracle.weighted_static_graph, weighted=True)
 
 
 @run("rolling windows twice")
