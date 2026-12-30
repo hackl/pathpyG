@@ -298,15 +298,18 @@ class Graph:
         If the graph contains multiple edges between the same nodes, this method will coalesce
         them into a single edge with an additional weight attribute called `edge_weight` that
         contains the number of coalesced edges. The method returns a new graph instance with
-        the coalesced edges.
+        the coalesced edges, which is undirected if this graph is undirected.
 
         Returns:
             Graph: Graph with coalesced edges
         """
         i, w = torch_geometric.utils.coalesce(
-            self.data.edge_index.as_tensor(), torch.ones(self.m, device=self.data.edge_index.device)
+            self.data.edge_index.as_tensor(),
+            torch.ones(self.data.edge_index.size(1), device=self.data.edge_index.device),
         )
-        return Graph(Data(edge_index=i, edge_weight=w, num_nodes=self.data.num_nodes), mapping=self.mapping)
+        n = self.data.num_nodes
+        edge_index = EdgeIndex(i, sparse_size=(n, n), is_undirected=self.is_undirected())
+        return Graph(Data(edge_index=edge_index, edge_weight=w, num_nodes=n), mapping=self.mapping)
 
     @property
     def device(self) -> torch.device:

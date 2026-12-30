@@ -51,11 +51,6 @@ KNOWN_FAILURES: KnownFailures = {
     **failing("largest_strong", EDGELESS, "0.3.2: a component of one isolated node becomes an empty graph"),
     **failing("largest_strong", ACYCLIC, "0.3.2: an acyclic directed graph gives an empty graph"),
     **failing("largest_values", ALL_WITH_EDGES, "0.3.2: node and edge attributes are dropped"),
-    # to_weighted_graph() builds the new graph from m ones and without is_undirected: the same statement
-    # crashes with edges and returns a directed graph without them
-    **failing("merged_edges", UNDIRECTED_WITH_EDGES, "0.3.2: to_weighted_graph() raises an IndexError if undirected"),
-    **failing("merged_directedness", ("one_node_u", "two_isolated_u"), "0.3.2: to_weighted_graph() is directed"),
-    **failing("merged_directedness", UNDIRECTED_WITH_EDGES, "0.3.2: to_weighted_graph() is directed (or crashes)"),
     **failing("from_edge_list", EDGELESS, "0.3.2: without edges, the given nodes and is_undirected are lost"),
     ("from_edge_list_no_ids", "empty_u"): "0.3.2: without edges, is_undirected is lost",
     ("invalid_mode", "path3_d"): "0.3.2: an unknown mode is taken for the out-degree",
