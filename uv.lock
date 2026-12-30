@@ -3767,7 +3767,7 @@ wheels = [
 
 [[package]]
 name = "pathpyg"
-version = "0.3.2"
+version = "0.3.3.dev0"
 source = { editable = "." }
 dependencies = [
     { name = "ipython", version = "8.38.0", source = { registry = "https://pypi.org/simple" }, marker = "python_full_version < '3.11' or (extra == 'extra-7-pathpyg-cpu' and extra == 'extra-7-pathpyg-cu129')" },
