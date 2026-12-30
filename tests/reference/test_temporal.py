@@ -331,7 +331,7 @@ KNOWN_FAILURES: KnownFailures = {
     # ---- 0.3.2: the direction and the contacts of undirected temporal graphs, moving to a device
     **_known(
         "0.3.2: the result for an undirected temporal graph is directed, so its m counts every contact twice",
-        "direction after get_window, direction after weighted to_static_graph, direction after sum",
+        "direction after get_window, direction after weighted to_static_graph",
         "t_chain_u t_toy_u t_self_loop_u",
     ),
     **_known(

@@ -24,7 +24,6 @@ EDGELESS = ("one_node_d", "one_node_u", "two_isolated_d", "two_isolated_u")
 #: graphs whose last nodes are isolated
 LAST_ISOLATED = (*EDGELESS, "isolated_last_d", "isolated_last_u")
 ALL_WITH_EDGES = [spec.name for spec in zoo.static(min_edges=1)]
-UNDIRECTED_WITH_EDGES = [spec.name for spec in zoo.static(directed=False, min_edges=1)]
 ACYCLIC = (
     *("edge_d", "path3_d", "star_d", "diamond_d", "complete4_d", "isolated_last_d", "isolated_first_d"),
     *("two_components_d", "parallel_d", "int_ids_d", "two_sources_d"),
@@ -44,7 +43,6 @@ def failing(measure: str, names: Iterable[str], reason: str) -> KnownFailures:
 
 KNOWN_FAILURES: KnownFailures = {
     # ---- fixed in 0.3.2
-    **failing("sum_kind", UNDIRECTED_WITH_EDGES, "0.3.2: the sum of two undirected graphs is directed, m is doubled"),
     **failing("laplacian", LAST_ISOLATED, "0.3.2: isolated last nodes are dropped"),
     **failing("weighted_laplacian", LAST_ISOLATED, "0.3.2: isolated last nodes are dropped"),
     **failing("largest_weak", EDGELESS, "0.3.2: a component of one isolated node becomes an empty graph"),

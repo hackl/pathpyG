@@ -754,6 +754,8 @@ class Graph:
 
         Node IDs of graphs to be combined can be disjoint, partly overlapping or non-overlapping.
 
+        The sum of two undirected graphs is undirected.
+
         Args:
             other: Other graph to be combined with this graph
             reduce: Reduction method for node attributes of nodes that are present in both graphs.
@@ -819,7 +821,13 @@ class Graph:
 
         d = d1.concat(d2)
         d.num_nodes = mapping.num_ids()
-        d.edge_index = EdgeIndex(d.edge_index, sparse_size=(d.num_nodes, d.num_nodes))
+        # a temporal graph does not check that both directions of its contacts exist
+        is_undirected = (
+            self.is_undirected()
+            and other.is_undirected()
+            and torch_geometric.utils.is_undirected(d.edge_index, num_nodes=d.num_nodes)
+        )
+        d.edge_index = EdgeIndex(d.edge_index, sparse_size=(d.num_nodes, d.num_nodes), is_undirected=is_undirected)
 
         # If both graphs contain node attributes, reduce them using the specified method
         for k in d1.keys():
