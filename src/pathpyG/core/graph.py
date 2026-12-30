@@ -604,7 +604,8 @@ class Graph(BaseGraph):
             normalization: normalization parameter passed to pyG `get_laplacian`
                 function: None, "sym" or "rw"
             edge_attr: optinal name of numerical edge attribute that shall
-                be passed to pyG `get_laplacian` function as edge weight
+                be passed to pyG `get_laplacian` function as edge weight. Whole numbers and
+                booleans are converted to the default float type.
 
         Returns:
             scipy.sparse.coo_matrix: Laplacian matrix representation of graph
@@ -615,10 +616,16 @@ class Graph(BaseGraph):
             )
             return torch_geometric.utils.to_scipy_sparse_matrix(index, weight, num_nodes=self.n)
         else:
+            edge_weight = self.data[edge_attr]
+            if isinstance(edge_weight, torch.Tensor) and not (
+                edge_weight.is_floating_point() or edge_weight.is_complex()
+            ):
+                # the normalization divides by the degrees, which are stored in the type of the weights
+                edge_weight = edge_weight.to(torch.get_default_dtype())
             index, weight = torch_geometric.utils.get_laplacian(
                 self.data.edge_index.as_tensor(),
                 normalization=normalization,
-                edge_weight=self.data[edge_attr],
+                edge_weight=edge_weight,
                 num_nodes=self.n,
             )
             return torch_geometric.utils.to_scipy_sparse_matrix(index, weight, num_nodes=self.n)

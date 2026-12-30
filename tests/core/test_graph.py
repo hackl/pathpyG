@@ -820,6 +820,29 @@ def test_laplacian(simple_graph):
     assert laplacian.data[5] == 0
 
 
+@pytest.mark.parametrize("dtype", [torch.int64, torch.int32, torch.uint8, torch.bool])
+@pytest.mark.parametrize("normalization", [None, "sym", "rw"])
+def test_laplacian_with_whole_numbers_as_weights(normalization, dtype):
+    # "d" has no outgoing edge, and the self-loop of "b" is ignored
+    g = Graph.from_edge_list([("a", "b"), ("a", "c"), ("b", "b"), ("b", "c"), ("c", "a"), ("c", "d")])
+    whole_numbers = torch.tensor([2, 3, 7, 1, 4, 5]).to(dtype)
+    g.data.edge_count = whole_numbers
+    g.data.edge_weight = whole_numbers.float()
+
+    laplacian = g.laplacian(normalization=normalization, edge_attr="edge_count")
+    expected = g.laplacian(normalization=normalization, edge_attr="edge_weight")
+
+    assert laplacian.dtype == np.float32
+    assert np.array_equal(laplacian.toarray(), expected.toarray())
+    # the values of the graph keep their type
+    assert g.data.edge_count.dtype == dtype
+
+
+def test_laplacian_keeps_the_type_of_float_weights(simple_graph):
+    simple_graph.data.edge_weight = torch.tensor([1, 3, 2], dtype=torch.float64)
+    assert simple_graph.laplacian(normalization="sym", edge_attr="edge_weight").dtype == np.float64
+
+
 def test_add_operator_wo_indices():
     g1 = Graph.from_edge_index(torch.IntTensor([[0, 1, 1], [1, 2, 3]]), num_nodes=4)
     g2 = Graph.from_edge_index(torch.IntTensor([[0, 1, 1], [1, 2, 3]]), num_nodes=4)
