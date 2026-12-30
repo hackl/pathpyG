@@ -130,12 +130,12 @@ def temporal_summary_numbers(spec: TemporalSpec) -> list[int]:
 
 def temporal_degrees(spec: TemporalSpec, mode: str) -> dict[Any, int]:
     """Return the number of events that end ("in") or start ("out") at each node."""
-    return per_node(spec, _temporal_graph(spec).to_static_graph().degrees(mode=mode))
+    return per_node(spec, _temporal_graph(spec).to_time_aggregated_graph().degrees(mode=mode, edge_attr="edge_count"))
 
 
 def temporal_neighbours(spec: TemporalSpec) -> dict[Any, dict[str, list]]:
-    """Return the different successors and predecessors of each node in the static graph, sorted."""
-    graph = _temporal_graph(spec).to_static_graph()
+    """Return the different successors and predecessors of each node in the time-aggregated graph, sorted."""
+    graph = _temporal_graph(spec).to_time_aggregated_graph()
     return {
         node: {
             "successors": sorted(set(graph.successors(node))),
@@ -209,11 +209,11 @@ def event_values_set_after_to_undirected(spec: TemporalSpec, event_values: Mappi
     return dict(zip(graph.temporal_edges, plain(graph["edge_x"])))
 
 
-def static_node_values(spec: TemporalSpec, node_values: Mapping, weighted: bool) -> dict:
-    """Return the attribute of the nodes after the conversion to a static graph."""
+def aggregated_node_values(spec: TemporalSpec, node_values: Mapping) -> dict:
+    """Return the attribute of the nodes after the conversion to a time-aggregated graph."""
     graph = _temporal_graph(spec)
     graph["node_x"] = torch.tensor([node_values[node] for node in graph.nodes], dtype=torch.float64)
-    static = graph.to_static_graph(weighted=weighted)
+    static = graph.to_time_aggregated_graph()
     return dict(zip(static.nodes, plain(static["node_x"])))
 
 
@@ -261,23 +261,27 @@ def sum_is_temporal(spec: TemporalSpec) -> bool:
 
 
 def static_graph_edges(spec: TemporalSpec, window: tuple | None = None) -> dict[str, list]:
-    """Return the nodes and the edges, parallel edges kept, of the static graph."""
-    static = _temporal_graph(spec).to_static_graph(time_window=window)
+    """Return the nodes and the edges of a static graph that is built from the events, with one edge per event."""
+    graph = _temporal_graph(spec) if window is None else _temporal_graph(spec).get_window(*window)
+    static = pp.Graph(Data(edge_index=graph.data.edge_index, num_nodes=graph.n), mapping=graph.mapping)
     return {"nodes": static.nodes, "edges": sorted(static.edges)}
 
 
-def _weighted_edges(static: pp.Graph) -> dict[str, Any]:
-    """Return the nodes and the weight of each edge of a static graph."""
+def _weighted_edges(static: pp.Graph, weight: str) -> dict[str, Any]:
+    """Return the nodes and the value of the attribute `weight` of each edge of a static graph."""
     edges = [tuple(edge) for edge in static.edges]
     assert len(set(edges)) == len(edges), "a weighted static graph has parallel edges"
-    return {"nodes": static.nodes, "edges": dict(zip(edges, plain(static["edge_weight"])))}
+    return {"nodes": static.nodes, "edges": dict(zip(edges, plain(static[weight])))}
 
 
 def weighted_static_graph_edges(
     spec: TemporalSpec, window: tuple | None = None, seed: int | None = None
 ) -> dict[str, Any]:
-    """Return the nodes and the weight of each edge of the weighted static graph."""
-    return _weighted_edges(_temporal_graph(spec, seed).to_static_graph(weighted=True, time_window=window))
+    """Return the nodes and the number of events of each edge of the time-aggregated graph."""
+    graph = _temporal_graph(spec, seed)
+    if window is not None:
+        graph = graph.get_window(*window)
+    return _weighted_edges(graph.to_time_aggregated_graph(), "edge_count")
 
 
 def direction_after(spec: TemporalSpec, operation: str) -> dict[str, Any]:
@@ -287,8 +291,8 @@ def direction_after(spec: TemporalSpec, operation: str) -> dict[str, Any]:
         result = graph.get_window(graph.start_time, graph.end_time + 1)
     elif operation == "to_static_graph":
         result = graph.to_static_graph()
-    elif operation == "weighted to_static_graph":
-        result = graph.to_static_graph(weighted=True)
+    elif operation == "to_time_aggregated_graph":
+        result = graph.to_time_aggregated_graph()
     elif operation == "sum":
         result = graph + graph
     elif operation == "to_undirected":
@@ -306,7 +310,8 @@ def rolling_window_graphs(spec: TemporalSpec, size: float, step: float, weighted
     )
     result = []
     for static, window in rolling:
-        content = _weighted_edges(static) if weighted else {"nodes": static.nodes, "edges": sorted(static.edges)}
+        edges = {"nodes": static.nodes, "edges": sorted(static.edges)}
+        content = _weighted_edges(static, "edge_weight") if weighted else edges
         result.append({"window": list(window), **content})
     return result
 

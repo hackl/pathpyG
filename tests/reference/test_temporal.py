@@ -69,7 +69,7 @@ UNIQUE_DIRECTED = [spec for spec in UNIQUE if spec.directed]
 DIFFERENT_TIMES = [
     spec for spec in DIRECTED if spec.events and len({time for _, _, time in spec.events}) == len(spec.events)
 ]
-KEEP_DIRECTION = ("get_window", "to_static_graph", "weighted to_static_graph", "sum")
+KEEP_DIRECTION = ("get_window", "to_static_graph", "to_time_aggregated_graph", "sum")
 
 RUNS: dict[str, list[Any]] = {
     # construction and size
@@ -382,10 +382,8 @@ def test_set_attribute_after_to_undirected(spec):
 
 
 @run("static attributes")
-def test_to_static_graph_keeps_node_attributes(spec):
-    for weighted in (False, True):
-        values = adapter.static_node_values(spec, node_values(spec), weighted)
-        assert_same(values, node_values(spec), where=f"weighted={weighted}")
+def test_time_aggregated_graph_keeps_node_attributes(spec):
+    assert_same(adapter.aggregated_node_values(spec, node_values(spec)), node_values(spec))
 
 
 @run("event graph attributes")
@@ -482,7 +480,7 @@ def test_weighted_static_graph_of_window(spec):
 )
 def test_undirected_stays_undirected(operation, spec):
     contacts = [frozenset(event[:2]) for event in spec.events]
-    number = {"sum": 2 * len(contacts), "weighted to_static_graph": len(set(contacts))}.get(operation, len(contacts))
+    number = {"sum": 2 * len(contacts), "to_time_aggregated_graph": len(set(contacts))}.get(operation, len(contacts))
     assert_same(adapter.direction_after(spec, operation), {"undirected": True, "m": number})
 
 
