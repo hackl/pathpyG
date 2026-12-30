@@ -1,5 +1,6 @@
 """Temporal Graph class for handling time-stamped edges."""
 
+from copy import copy
 from functools import cached_property
 from typing import Any, Iterable, Optional, Tuple, Union
 
@@ -37,6 +38,9 @@ class TemporalGraph(Graph):
 
         Args:
             data: PyG `Data` object containing edges saved in `edge_index` and timestamps in `time`.
+                The object itself is not changed. The graph sorts the events by time in a copy. Attributes set
+                on `data` afterwards do not reach the graph. The graph can share tensors with `data`, for example
+                node attributes, so a write into such a tensor reaches both.
             mapping: Optional mapping from node IDs to indices.
 
         Example:
@@ -49,7 +53,8 @@ class TemporalGraph(Graph):
             print(t)
             ```
         """
-        self.data = data
+        # the events are sorted in a shallow copy, so that the data object of the caller stays as it is
+        self.data = copy(data)
         if not isinstance(self.data.edge_index, EdgeIndex):
             self.data.edge_index = EdgeIndex(
                 data=self.data.edge_index.contiguous(), sparse_size=(self.data.num_nodes, self.data.num_nodes)

@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import logging
+from copy import copy
 from functools import cached_property
 from pprint import pformat
 from typing import (
@@ -82,7 +83,10 @@ class Graph:
         node indices to string identifiers.
 
         Args:
-            data: A pyG Data object containing an EdgeIndex and additional attributes
+            data: A pyG Data object containing an EdgeIndex and additional attributes. The object itself is
+                not changed. The graph sorts the edges in a copy. Attributes set on `data` afterwards do not
+                reach the graph. The graph can share tensors with `data`, for example node attributes, so a
+                write into such a tensor reaches both.
             mapping: `IndexMap` object that maps node indices to string identifiers
 
         Example:
@@ -111,6 +115,9 @@ class Graph:
             self.mapping = IndexMap()
         else:
             self.mapping = mapping
+
+        # the edges are sorted in a shallow copy, so that the data object of the caller stays as it is
+        data = copy(data)
 
         # set num_nodes property
         if "num_nodes" not in data and "edge_index" in data:

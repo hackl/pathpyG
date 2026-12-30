@@ -485,3 +485,19 @@ def test_reduce_delta_with_decimal_timestamps():
     assert expected.data.edge_index.tolist() == [[0], [1]]
     reduced = EventGraph.from_temporal_graph(graph, delta=0.2).reduce_delta(0.1)
     assert reduced.data.edge_index.tolist() == expected.data.edge_index.tolist()
+
+
+def test_construction_leaves_the_data_object_unchanged():
+    """The graph adds and converts attributes in its own data object."""
+    data = Data(
+        edge_index=torch.tensor([[1, 0], [2, 1]]),
+        num_nodes=3,
+        node_sequence=torch.tensor([[0, 1], [1, 2], [2, 0]]),
+        node_time=torch.tensor([1, 2, 3]),
+        edge_x=torch.tensor([10, 20]),
+    )
+    before = dict(data.to_dict())
+    event_graph = EventGraph(data, delta=1)
+    assert event_graph["edge_x"].tolist() == [20, 10]
+    assert data.to_dict().keys() == before.keys()
+    assert all(data[key] is value for key, value in before.items())

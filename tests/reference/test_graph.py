@@ -66,7 +66,6 @@ KNOWN_FAILURES: KnownFailures = {
     **failing("from_edge_list", EDGELESS, "0.3.2: without edges, the given nodes and is_undirected are lost"),
     ("from_edge_list_no_ids", "empty_u"): "0.3.2: without edges, is_undirected is lost",
     ("invalid_mode", "path3_d"): "0.3.2: an unknown mode is taken for the out-degree",
-    ("caller_data", "toy_d"): "0.3.2: the constructor sorts the edges in the Data object of the caller",
     ("unprefixed_values", "toy_d"): "0.3.2: edge values without the prefix edge_ end up on the wrong edges",
     ("temporal_time_length", "t_chain"): "0.3.2: any number of time stamps is accepted",
     # ---- wait for 0.3.3

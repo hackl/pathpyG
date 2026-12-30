@@ -239,7 +239,6 @@ KNOWN_FAILURES: KnownFailures = {
         "write attribute at unknown time",
         "t_chain",
     ),
-    **_known("0.3.2: the constructor sorts the data object of the caller", "caller data", "t_unsorted t_toy t_int_ids"),
     **_known("0.3.2: 2.5 becomes 2 because the first time stamp is an integer", "events", "t_int_ids_mixed_times"),
     # ---- 0.3.2: shortest paths and centralities
     **_known(
