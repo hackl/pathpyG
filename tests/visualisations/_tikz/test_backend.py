@@ -5,7 +5,9 @@ import re
 import shutil
 import subprocess
 import tempfile
+from fractions import Fraction
 
+import pandas as pd
 import pytest
 import torch
 
@@ -37,6 +39,11 @@ def vertex_names(tikz_code):
 def edge_ends(tikz_code):
     """Names of the two TikZ nodes of every edge."""
     return re.findall(r"^\s*\\Edge\[.*\]\(([^()]*)\)\(([^()]*)\);$", tikz_code, re.MULTILINE)
+
+
+def edge_ends_without(tikz_code, missing):
+    """Ends of the edges except the one whose value is missing: pandas 3 leaves it out, pandas 2 writes `nan` for it."""
+    return [ends for ends in edge_ends(tikz_code) if ends != missing]
 
 
 def labels(tikz_code):
@@ -620,3 +627,151 @@ class TestTikzBackendShellCommands:
         backend.save(f"plot.{suffix}")
         assert os.path.exists(f"plot.{suffix}")
         assert not marker.exists()
+
+
+INJECTION = r"2,style={/utils/exec={\immediate\write18{touch MARKER}}}"
+
+
+class TestTikzBackendValues:
+    """Only numbers and colors are written into the TeX source."""
+
+    @pytest.mark.parametrize(
+        "value",
+        [2, 2.5, 0, 1e-07, "2", "2.5", ".5", "2.", "1e-1", "-1", " 2 ", "2mm", "2 mm", "1.5pt", "2ex", "1em", "10sp"]
+        + ["0.1cm", "0.1in", "2bp", "1pc", "1dd", "1cc", "2px", "1nd", "1nc"],
+    )
+    def test_numbers_and_units_are_written_as_they_are(self, value):
+        """A number or a number with a unit gives the same TeX as before."""
+        tex = static_backend(
+            [("a", "b")], edge_size=value, edge_opacity=value, node_opacity=value, margin=value
+        ).to_tex()
+        assert f"lw={value},opacity={value}](a)(b);" in tex
+        assert f"opacity={value},style={{draw opacity={value}}}," in tex
+        assert f"{{0.5 + {value}}}" in tex
+
+    @pytest.mark.parametrize(
+        "value",
+        [INJECTION, "1+1", "0.5*2", "1/2", r"1.5\pgflinewidth", "thick", "2 miles", "2,5", "", "nan", "inf", "2mm 3"]
+        + ["--2", "\u0662", float("inf"), True],
+    )
+    @pytest.mark.parametrize(
+        ("attribute", "message"),
+        [
+            ("edge_size", "edge_size"),
+            ("edge_weight", "edge_size"),
+            ("edge_opacity", "edge_opacity"),
+            ("node_size", "node_size"),
+            ("node_opacity", "node_opacity"),
+            ("margin", "margin"),
+        ],
+    )
+    def test_other_values_are_refused(self, attribute, message, value):
+        """Any other text is TeX code. The error names the attribute and the value."""
+        with pytest.raises(ValueError, match=message) as error:
+            static_backend([("a", "b"), ("b", "c")], **{attribute: value}).to_tex()
+        assert repr(value) in str(error.value)
+
+    @pytest.mark.parametrize("value", ["2", "2mm"])
+    def test_node_size_is_not_a_text(self, value):
+        """The size of a node is scaled, which is not possible with a text or a unit."""
+        with pytest.raises(ValueError, match="node_size") as error:
+            static_backend([("a", "b")], node_size=value).to_tikz()
+        assert repr(value) in str(error.value)
+
+    def test_fractions_are_numbers(self):
+        """A fraction gives the same TeX as the decimal number, not the text 1/2."""
+        names = ("edge_size", "edge_opacity", "node_opacity", "node_size", "margin")
+        fraction, decimal = (
+            static_backend([("a", "b"), ("b", "c")], **dict.fromkeys(names, value)).to_tex()
+            for value in (Fraction(31, 2), 15.5)
+        )
+        assert fraction == decimal
+        assert "lw=15.5,opacity=15.5]" in fraction
+
+    def test_fractions_among_other_values(self):
+        """A fraction does not change how the other values are written, missing ones included."""
+        edges = [("a", "b"), ("b", "c"), ("c", "a")]
+        code = static_backend(
+            edges, edge_size=[Fraction(1, 2), None, "2mm"], node_size=[Fraction(31, 2), 10, 12]
+        ).to_tikz()
+        assert edge_ends_without(code, ("b", "c")) == [("a", "b"), ("c", "a")]
+        assert "lw=0.5," in code
+        assert "lw=2mm," in code
+        assert f"size={15.5 * 0.075}," in code
+
+    @pytest.mark.parametrize("attribute", ["edge_size", "edge_opacity", "node_opacity"])
+    def test_every_value_is_checked(self, attribute):
+        """One wrong value among correct and missing ones is enough."""
+        with pytest.raises(ValueError, match=attribute):
+            static_backend([("a", "b"), ("b", "c"), ("c", "a")], **{attribute: ["2", None, INJECTION]}).to_tikz()
+
+    def test_edge_weight_of_the_graph_is_checked(self):
+        """The weights come from the data, for example from a CSV file."""
+        from pathpyG.io.pandas import df_to_graph
+
+        graph = df_to_graph(pd.DataFrame({"v": ["a", "b"], "w": ["b", "c"], "edge_weight": [INJECTION, "2"]}))
+        with pytest.raises(ValueError, match="edge_weight"):
+            TikzBackend(NetworkPlot(graph), show_labels=True).to_tikz()
+
+    def test_edge_weight_as_number(self):
+        """Numeric weights are written as before."""
+        graph = Graph.from_edge_list([("a", "b"), ("b", "c")])
+        graph.data["edge_weight"] = torch.tensor([1.0, 2.5])
+        code = TikzBackend(NetworkPlot(graph), show_labels=True).to_tikz()
+        assert "lw=1.0," in code
+        assert "lw=2.5," in code
+
+    @pytest.mark.parametrize("attribute", ["edge_size", "edge_opacity"])
+    def test_missing_number_behaves_as_before(self, attribute):
+        """A missing size or opacity is not an error in this version."""
+        code = static_backend([("a", "b"), ("b", "c"), ("c", "a")], **{attribute: [1, None, 2]}).to_tikz()
+        assert edge_ends_without(code, ("b", "c")) == [("a", "b"), ("c", "a")]
+
+    @pytest.mark.parametrize("attribute", ["node_color", "edge_color"])
+    @pytest.mark.parametrize(
+        ("color", "written"),
+        [("red", "255, 0, 0"), ("#00ff00", "0, 255, 0"), ("#F0F", "255, 0, 255"), ((1, 2, 3), "1, 2, 3")],
+    )
+    def test_colors(self, attribute, color, written):
+        """Colors give the same TeX as before."""
+        code = static_backend([("a", "b")], **{attribute: color}).to_tikz()
+        assert f"RGB,color={{{written}}}," in code
+
+    @pytest.mark.parametrize("attribute", ["node_color", "edge_color"])
+    @pytest.mark.parametrize("color", ["#abcd", "#11223344"])
+    def test_colors_with_opacity_are_accepted(self, attribute, color):
+        """Colors with four or eight hexadecimal digits are no error."""
+        code = static_backend([("a", "b")], **{attribute: color}).to_tikz()
+        assert edge_ends(code) == [("a", "b")]
+
+    @pytest.mark.parametrize("attribute", ["node_color", "edge_color"])
+    @pytest.mark.parametrize("color", ["#" + INJECTION, "#", "#12", "#12345", "#gg0000", "#+1+1+1", "##ff0000", "#ff0000\n"])
+    @pytest.mark.parametrize("other", ["red", None])
+    def test_wrong_colors_are_refused(self, attribute, color, other):
+        """Every color is checked, also if another one is missing."""
+        with pytest.raises(ValueError, match=attribute) as error:
+            static_backend([("a", "b"), ("b", "c"), ("c", "a")], **{attribute: [color, other, "red"]}).to_tikz()
+        assert repr(color) in str(error.value)
+
+    @pytest.mark.parametrize("attribute", ["node_color", "edge_color"])
+    @pytest.mark.parametrize("colors", [["red", None, "red"], None])
+    def test_missing_color_is_refused(self, attribute, colors):
+        """With a missing color, the others were written as raw text."""
+        with pytest.raises(ValueError, match=attribute):
+            static_backend([("a", "b"), ("b", "c"), ("c", "a")], **{attribute: colors}).to_tikz()
+
+    def test_unfolded_values_are_checked(self):
+        """The check covers time-unfolded plots as well."""
+        edges = [("a", "b", 1), ("b", "c", 2)]
+        for attribute in ("edge_size", "edge_opacity", "node_size", "node_opacity"):
+            with pytest.raises(ValueError, match=attribute):
+                unfolded_backend(edges, **{attribute: INJECTION}).to_tikz()
+        for attribute in ("edge_color", "node_color"):
+            with pytest.raises(ValueError, match=attribute):
+                unfolded_backend(edges, **{attribute: "#" + INJECTION}).to_tikz()
+
+    def test_class_options_stay_tex_code(self):
+        """The option latex_class_options is TeX on purpose."""
+        assert r"\documentclass[border=2mm]{standalone}" in static_backend(
+            [("a", "b")], latex_class_options="border=2mm"
+        ).to_tex()

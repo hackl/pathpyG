@@ -43,6 +43,7 @@ import subprocess
 import time
 import webbrowser
 from contextlib import contextmanager
+from numbers import Integral, Rational
 from string import Template
 from typing import Any, Iterator
 
@@ -66,6 +67,14 @@ SUPPORTED_KINDS = {
 # names that TikZ reads as nothing but a name, also if two of them are joined by "->"
 _PLAIN_NAME = re.compile(r"[A-Za-z0-9]+(?:->[A-Za-z0-9]+)*")
 _PLAIN_TIME = re.compile(r"[0-9]+")
+
+# a number, or a number with a unit that TikZ knows
+_TEX_NUMBER = re.compile(
+    r"\s*[+-]?(?:[0-9]+\.?[0-9]*|\.[0-9]+)"
+    r"(?:[eE][+-]?[0-9]+|\s*(?:pt|pc|in|bp|cm|mm|dd|cc|sp|ex|em|px|nd|nc))?\s*",
+    re.ASCII,
+)
+_HEX_COLOR = re.compile(r"#(?:[0-9a-fA-F]{3,4}|[0-9a-fA-F]{6}|[0-9a-fA-F]{8})")
 
 # characters that TeX prints as they are in math mode
 _LITERAL_CHARACTERS = frozenset("abcdefghijklmnopqrstuvwxyzABCDEFGHIJKLMNOPQRSTUVWXYZ0123456789+-*/()<>|!?.@")
@@ -102,6 +111,40 @@ def _compile_folder() -> Iterator[str]:
         shutil.rmtree(temp_dir, ignore_errors=True)
         raise
     os.chdir(current_dir)
+
+
+def _fraction_to_float(value: Any) -> Any:
+    """Return a fraction as a decimal number, because its text 1/2 is an expression, and all else as it is."""
+    return float(value) if isinstance(value, Rational) and not isinstance(value, Integral) else value
+
+
+def _check_number(name: str, value: Any) -> str:
+    """Return the text of a number, with or without a unit, and refuse everything else."""
+    text = str(_fraction_to_float(value))
+    if not _TEX_NUMBER.fullmatch(text):
+        raise ValueError(f"{name} must be a number or a number with a TeX unit, such as 2 or '2mm', but got {value!r}.")
+    return text
+
+
+def _numbers_to_tex(name: str, values: pd.Series) -> pd.Series:
+    """Return the values as text after a check of every value that is not missing."""
+    for value in values[values.notna().to_numpy()]:
+        _check_number(name, value)
+    if values.dtype == object:
+        # keep the type object, so that the other values keep their text
+        values = pd.Series([_fraction_to_float(value) for value in values], index=values.index, dtype=object)
+    return values.astype(str)
+
+
+def _colors_to_tex(name: str, colors: pd.Series) -> pd.Series:
+    """Return the colors in the form that the option RGB of tikz-network expects."""
+    for color in colors:
+        if not isinstance(color, str) or not _HEX_COLOR.fullmatch(color):
+            raise ValueError(
+                f"{name} must be a color for every node or edge, such as 'red', '#ff0000' or (255, 0, 0), "
+                f"but got {color!r}."
+            )
+    return "RGB,color={" + colors.map(hex_to_rgb).astype(str).str.strip("()") + "},"
 
 
 def _escape_label(text: str) -> str:
@@ -382,6 +425,9 @@ class TikzBackend(PlotBackend):
         Note:
             The generated document is self-contained and includes all necessary
             TikZ packages and configuration for network visualization.
+
+        Raises:
+            ValueError: If the margin, a size, an opacity or a color is not valid.
         """
         # get path to the pathpy templates
         template_dir = os.path.join(
@@ -401,7 +447,7 @@ class TikzBackend(PlotBackend):
             classoptions=self.config.get("latex_class_options"),
             width=unit_str_to_float(self.config.get("width"), "cm"),  # type: ignore[arg-type]
             height=unit_str_to_float(self.config.get("height"), "cm"),  # type: ignore[arg-type]
-            margin=self.config.get("margin"),
+            margin=_check_number("margin", self.config.get("margin")),
             tikz=data,
         )
 
@@ -425,11 +471,20 @@ class TikzBackend(PlotBackend):
             The output assumes the tikz-network package is loaded in the template.
             Coordinates are assumed to be normalized to [0, 1] range and scaled
             according to the specified document dimensions.
+
+        Raises:
+            ValueError: If the size of a node is not a number, if another size or an
+                opacity is not a number or a number with a TeX unit, or if a color
+                is missing or not a color.
         """
         tikz = ""
         node_names, source_names, target_names = self._tikz_names()
         # generate node strings
         if not self.data["nodes"].empty:
+            # the size is scaled below, which is not possible with a unit
+            for size in self.data["nodes"]["size"].dropna():
+                if isinstance(size, str) or not _TEX_NUMBER.fullmatch(str(_fraction_to_float(size))):
+                    raise ValueError(f"node_size must be a number without a unit, but got {size!r}.")
             node_strings: pd.Series = "\\Vertex["
             # show labels if specified
             if self.show_labels and self._kind == "static":
@@ -437,15 +492,11 @@ class TikzBackend(PlotBackend):
                 node_strings += (
                     r"fontsize=\fontsize{" + str(int(0.6 * self.data["nodes"]["size"].mean())) + r"}{10}\selectfont,"
                 )
-            # Convert hex colors to rgb if necessary
-            if self.data["nodes"]["color"].str.startswith("#").all():
-                colors = self.data["nodes"]["color"].map(hex_to_rgb)
-                node_strings += "RGB,color={" + colors.astype(str).str.strip("()") + "},"
-            else:
-                node_strings += "color=" + self.data["nodes"]["color"] + ","
+            node_strings += _colors_to_tex("node_color", self.data["nodes"]["color"])
             # add other options
             node_strings += "size=" + (self.data["nodes"]["size"] * 0.075).astype(str) + ","
-            node_strings += "opacity=" + self.data["nodes"]["opacity"].astype(str) + ",style={draw opacity=" + self.data["nodes"]["opacity"].astype(str) + "}," 
+            opacities = _numbers_to_tex("node_opacity", self.data["nodes"]["opacity"])
+            node_strings += "opacity=" + opacities + ",style={draw opacity=" + opacities + "},"
             # add position
             node_strings += (
                 "x="
@@ -525,13 +576,9 @@ class TikzBackend(PlotBackend):
                 edge_strings += "bend=15,"
             if self.config["directed"]:
                 edge_strings += "Direct,"
-            if self.data["edges"]["color"].str.startswith("#").all():
-                colors = self.data["edges"]["color"].map(hex_to_rgb)
-                edge_strings += "RGB,color={" + colors.astype(str).str.strip("()") + "},"
-            else:
-                edge_strings += "color=" + self.data["edges"]["color"] + ","
-            edge_strings += "lw=" + self.data["edges"]["size"].astype(str) + ","
-            edge_strings += "opacity=" + self.data["edges"]["opacity"].astype(str) + "]"
+            edge_strings += _colors_to_tex("edge_color", self.data["edges"]["color"])
+            edge_strings += "lw=" + _numbers_to_tex("edge_size (or edge_weight)", self.data["edges"]["size"]) + ","
+            edge_strings += "opacity=" + _numbers_to_tex("edge_opacity", self.data["edges"]["opacity"]) + "]"
             edge_strings += "(" + source_names + ")(" + target_names + ");\n"
             tikz += edge_strings.str.cat()
 
