@@ -104,11 +104,6 @@ KNOWN_FAILURES: KnownFailures = {
         "decimals decimals_after_integer unix_decimals",
     ),
     **_known(
-        "0.3.2: the data frame of the caller is changed",
-        "caller's data frame",
-        "graph_no_header temporal_no_header temporal_text temporal_decimals temporal_rescaled",
-    ),
-    **_known(
         "0.3.2: the parameters in the address are joined by ? and not encoded",
         "netzschleuder list",
         "two_parameters special_characters",

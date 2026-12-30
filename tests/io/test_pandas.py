@@ -552,3 +552,24 @@ def test_read_csv_path_data(tmp_path):
     assert paths.num_paths == 5
     assert paths.data.dag_weight.sum().item() == 34.0
     assert paths.get_walk(0) == ('a', 'b', 'c')
+
+
+@pytest.mark.parametrize(
+    "times",
+    [[50, 100], [0.5, 1.5], ["2024-01-01 00:00:00", "2024-01-01 00:10:00"], pd.to_datetime(["2024-01-01", "2024-01-02"])],
+    ids=["integers", "decimals", "text", "dates"],
+)
+def test_df_to_temporal_graph_leaves_the_data_frame_unchanged(times):
+    df = pd.DataFrame({"v": ["a", "b"], "w": ["b", "c"], "t": times, "weight": [1, 2]}, index=[7, 3])
+    original = df.copy()
+    first, second = (df_to_temporal_graph(df, time_rescale=10) for _ in range(2))
+    pd.testing.assert_frame_equal(df, original)
+    assert first.temporal_edges == second.temporal_edges
+
+
+@pytest.mark.parametrize("read", [df_to_graph, df_to_temporal_graph])
+def test_readers_leave_a_data_frame_without_header_unchanged(read):
+    df = pd.DataFrame([["a", "b", 10, 1.5], ["b", "c", 20, 2.5]])
+    original = df.copy()
+    read(df)
+    pd.testing.assert_frame_equal(df, original)

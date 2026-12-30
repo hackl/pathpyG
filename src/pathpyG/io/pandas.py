@@ -138,6 +138,9 @@ def df_to_graph(
         print(n)
         ```
     """
+    # columns are renamed and replaced in a shallow copy, so that the data frame of the caller stays as it is
+    df = df.copy(deep=False)
+
     # assign column names if no header is present
     no_header = all(isinstance(x, int) for x in df.columns.values.tolist())
 
@@ -356,6 +359,9 @@ def df_to_temporal_graph(
         print(g)
         ```
     """
+    # columns are renamed and replaced in a shallow copy, so that the data frame of the caller stays as it is
+    df = df.copy(deep=False)
+
     # assign column names if no header is present
     no_header = all(isinstance(x, int) for x in df.columns.values.tolist())
 
