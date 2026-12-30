@@ -796,7 +796,11 @@ def _(mo):
     mo.md(r"""
     ## `networkx` Delegate Mechanism
 
-    To calculate node centralities, we can use a `networkx` delegate mechanism implemented in the module `pathpyG.algorithms.centrality`. Simply speaking, you can call any function implented in the `networkx.centrality` module whose name ends with `_centrality`. The `pathpyG` graph object will be internally converted to a `networkx.DiGraph` object, the corresponding centrality function (with all of its parameters) will be called, and the result will be mapped back to nodes based on node IDs.
+    To calculate node centralities, we can use a `networkx` delegate mechanism implemented in the module `pathpyG.algorithms.centrality`. Simply speaking, you can call any function implented in the `networkx.centrality` module whose name ends with `_centrality`. The `pathpyG` graph object will be internally converted to a `networkx.DiGraph` object, or to a `networkx.Graph` object if it is undirected, the corresponding centrality function (with all of its parameters) will be called, and the result will be mapped back to nodes based on node IDs.
+
+    Parallel edges are merged in this conversion, while `Graph.degrees()` counts each of them. With two edges from `a` to `b` in a graph of three nodes, `degree_centrality` gives `a` the value $\frac{1}{2}$, because `a` is connected to one of the two other nodes. Such a call warns about it. Note that `TemporalGraph.to_static_graph()` returns a graph with parallel edges by default, with one edge for each time-stamped edge.
+
+    To use edge weights, pass the name of the edge attribute to the parameter that the `networkx` function has for it, for example `distance="edge_weight"` in `closeness_centrality`. If parallel edges are merged, the merged edge keeps the value of the last one. In an undirected graph, `degree_centrality` counts a self-loop twice, as `networkx` does, while `Graph.degrees()` counts it once.
 
     In order to calculate the closeness centralities of all nodes for the graph above, we can call:
     """)
