@@ -330,7 +330,7 @@ class Graph:
             Graph: Graph with coalesced edges
         """
         i, w = torch_geometric.utils.coalesce(
-            self.data.edge_index.as_tensor(),
+            _as_tensor(self.data.edge_index),
             torch.ones(self.data.edge_index.size(1), device=self.data.edge_index.device),
         )
         n = self.data.num_nodes
@@ -362,8 +362,17 @@ class Graph:
 
     def _move_data(self, device: torch.device) -> None:
         """Move every tensor in `data` to the given device, whatever the name of its attribute."""
+        edge_index = self.data.edge_index
         for attr in self.data.keys():
             self.data[attr] = _to_device(self.data[attr], device)
+        if isinstance(edge_index, EdgeIndex) and not isinstance(self.data.edge_index, EdgeIndex):
+            # in `torch.inference_mode`, PyG returns the moved edge index as a plain tensor
+            self.data.edge_index = EdgeIndex(
+                self.data.edge_index,
+                sparse_size=edge_index.sparse_size(),
+                sort_order=edge_index.sort_order,
+                is_undirected=edge_index.is_undirected,
+            )
 
     def node_attrs(self) -> List[str]:
         """Return a list of node attributes.

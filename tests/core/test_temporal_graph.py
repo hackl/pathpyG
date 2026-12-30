@@ -610,6 +610,104 @@ def test_static_graph_keeps_times_of_nodes():
     assert Graph(data)["time"].tolist() == [10, 11, 12]
 
 
+def _part(graph):
+    """Return the content of a graph that was made from another one."""
+    edges = graph.temporal_edges if isinstance(graph, TemporalGraph) else graph.edges
+    attributes = {key: graph[key].tolist() for key in graph.edge_attrs() + graph.node_attrs()}
+    return edges, attributes, graph.n, graph.m, graph.is_undirected()
+
+
+def _shuffled(graph):
+    torch.manual_seed(5)
+    graph.shuffle_time()
+    return graph.temporal_edges, graph["edge_x"].tolist()
+
+
+def _assigned(graph, key):
+    graph[key] = 9.0
+    return graph[key].item(), graph["edge_x"].tolist()
+
+
+CALLS = {
+    "get_batch": lambda graph: _part(graph.get_batch(1, 5)),
+    "get_window": lambda graph: _part(graph.get_window(2, 4)),
+    "to_static_graph": lambda graph: _part(graph.to_static_graph()),
+    "to_static_graph weighted": lambda graph: _part(graph.to_static_graph(weighted=True)),
+    "to_static_graph window": lambda graph: _part(graph.to_static_graph(weighted=True, time_window=(2, 4))),
+    "to_undirected": lambda graph: _part(graph.to_undirected()),
+    "shuffle_time": _shuffled,
+    "set value of edge": lambda graph: _assigned(graph, ("edge_x", "a", "b")),
+    "set value of event": lambda graph: _assigned(graph, ("edge_x", "a", "b", graph["time"][0].item())),
+    "sum": lambda graph: _part(graph + graph),
+}
+CALLS_ON_EDGE_INDEX = {
+    "to": lambda graph: _part(graph.to("cpu").get_window(1, 5)),
+    "event graph": lambda graph: EventGraph.from_temporal_graph(graph, delta=1).edges,
+    "multi-order model": lambda graph: _layers(MultiOrderModel.from_temporal_graph(graph, delta=1, max_order=2)),
+}
+
+
+def _graph_in_order(order, is_undirected):
+    """Return a graph whose events are stored in time order, or have shuffled or new timestamps."""
+    contacts = [("a", "b", 1), ("b", "c", 2), ("a", "c", 3), ("a", "b", 4)]
+    events = [event for v, w, t in contacts for event in ((v, w, t), (w, v, t))]
+    graph = TemporalGraph.from_edge_list(events, is_undirected=is_undirected)
+    graph["edge_x"] = torch.arange(8.0) // 2
+    graph["node_y"] = torch.arange(3.0)
+    if order == "new":
+        graph["time"] = torch.tensor([4, 4, 1, 1, 3, 3, 2, 2])
+    elif order == "shuffled":
+        torch.manual_seed(1)
+        graph.shuffle_time()
+    return graph
+
+
+@pytest.mark.parametrize("built_inside, used_inside", [(False, True), (True, False), (True, True)])
+@pytest.mark.parametrize("order", ["sorted", "shuffled", "new"])
+@pytest.mark.parametrize("is_undirected", [False, True])
+@pytest.mark.parametrize("name", [*CALLS, *CALLS_ON_EDGE_INDEX])
+def test_inference_mode(name, is_undirected, order, built_inside, used_inside):
+    """The results are the same inside and outside of the inference mode, wherever the graph was built."""
+    if name.startswith("set value") and built_inside and not used_inside:
+        pytest.skip("PyTorch forbids writing to these tensors outside of the inference mode")
+    call = {**CALLS, **CALLS_ON_EDGE_INDEX}[name]
+    expected = call(_graph_in_order(order, is_undirected))
+    with torch.inference_mode(built_inside):
+        graph = _graph_in_order(order, is_undirected)
+    with torch.inference_mode(used_inside):
+        assert call(graph) == expected
+
+
+@pytest.mark.parametrize("order", ["sorted", "shuffled", "new"])
+@pytest.mark.parametrize("name", CALLS)
+def test_edge_index_that_is_a_plain_tensor(name, order):
+    """A plain tensor that is assigned as edge index gives the results of a directed graph."""
+    graph = _graph_in_order(order, is_undirected=False)
+    expected = CALLS[name](_graph_in_order(order, is_undirected=False))
+    graph.data.edge_index = graph.data.edge_index.as_tensor().clone()
+    assert graph.is_directed() and not graph.is_undirected()
+    assert CALLS[name](graph) == expected
+
+
+@pytest.mark.parametrize("graph_class", [Graph, TemporalGraph])
+@pytest.mark.parametrize("built_inside, used_inside", [(False, True), (True, False), (True, True)])
+def test_to_in_inference_mode(graph_class, built_inside, used_inside):
+    """The edge index stays an `EdgeIndex` with its properties, although PyG returns a plain tensor."""
+    with torch.inference_mode(built_inside):
+        edge_index = EdgeIndex(torch.tensor([[0, 1], [1, 0]]), sparse_size=(3, 3), is_undirected=True)
+        graph = graph_class(Data(edge_index=edge_index, time=torch.tensor([1, 1]), num_nodes=3))
+        graph["edge_x"] = torch.zeros(2)
+    before = graph.data.edge_index
+    with torch.inference_mode(used_inside):
+        moved = graph.to("cpu").data.edge_index
+        assert isinstance(moved, EdgeIndex) and graph.is_undirected()
+        assert (moved.sparse_size(), moved.sort_order) == (before.sparse_size(), before.sort_order)
+        assert moved.tolist() == [[0, 1], [1, 0]]
+        if used_inside:
+            graph["edge_x", 0, 1] = 5.0
+            assert graph["edge_x"].tolist() == [5.0, 5.0]
+
+
 @pytest.mark.parametrize("duplicate", [copy.copy, copy.deepcopy, lambda graph: pickle.loads(pickle.dumps(graph))])
 def test_changes_of_a_copy_are_noticed(duplicate):
     """A copy looks at its own events."""
@@ -1060,6 +1158,22 @@ def test_static_graph_of_directions_at_different_times():
     # a window with one direction only
     static = graph.to_static_graph(time_window=(1, 2))
     assert static.is_directed() and static.m == 1
+
+
+def test_other_calls_with_an_edge_index_that_is_a_plain_tensor():
+    """Moving the graph and counting its edges accept a plain tensor as edge index."""
+    graph = _graph_in_order("new", is_undirected=False)
+    expected = _part(graph.get_window(1, 5))
+    graph.data.edge_index = graph.data.edge_index.as_tensor().clone()
+    assert _part(graph.to("cpu").get_window(1, 5)) == expected
+    assert not isinstance(graph.data.edge_index, EdgeIndex)
+
+    static = Graph.from_edge_list([("a", "b"), ("b", "c"), ("a", "b")])
+    expected = static.to_weighted_graph()
+    static.data.edge_index = static.data.edge_index.as_tensor().clone()
+    weighted = static.to_weighted_graph()
+    assert weighted.data.edge_index.tolist() == expected.data.edge_index.tolist()
+    assert weighted["edge_weight"].tolist() == expected["edge_weight"].tolist() == [2, 1]
 
 
 def test_str(simple_temporal_graph):
