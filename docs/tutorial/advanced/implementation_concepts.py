@@ -129,7 +129,7 @@ def _(mo):
 @app.cell
 def _(cumsum, degree, torch):
     def lift_order_edge_index(edge_index: torch.Tensor, num_nodes: int) -> torch.Tensor:
-        """Lift order function as implemented in PathpyG."""
+        """Lift order function as implemented in PathpyG for edges that are sorted by source node."""
         outdegree = degree(edge_index[0], dtype=torch.long, num_nodes=num_nodes)
         outdegree_per_dst = outdegree[edge_index[1]]
         num_new_edges = outdegree_per_dst.sum()
@@ -158,9 +158,9 @@ def _(mo):
     </div>
 
     <div class="admonition warning">
-        <p class="admonition-title">Edge index must be sorted!</p>
+        <p class="admonition-title">The code above needs a sorted edge index!</p>
 
-        The <code>lift_order_edge_index</code> function assumes that the input <code>edge_index</code> is sorted by source nodes. This is not enforced by the function itself, because we ensure that the edge indices are sorted whenever we create a <code>PathpyG.Graph</code> object. This step is crucial for the correct functioning of the <code>lift_order_edge_index</code> function.
+        The code shown here assumes that the input <code>edge_index</code> is sorted by source nodes, as it is in every <code>PathpyG.Graph</code> object. The function in PathpyG accepts the edges in any order: if they are not sorted, it uses an additional <code>argsort</code> to translate the computed positions into positions of the input.
 
 
     </div>
@@ -412,7 +412,7 @@ def _(mo):
     <div class="admonition warning">
         <p class="admonition-title">Warning</p>
 
-        If we use the standard <code>lift_order_edge_index</code> function, we need to ensure that the input edge index is sorted by source nodes because the <code>edge_index</code> of a <code>TemporalGraph</code> is sorted by time and not by source nodes.
+        The <code>edge_index</code> of a <code>TemporalGraph</code> is sorted by time and not by source nodes. The code of <code>lift_order_edge_index</code> shown above needs edges that are sorted by source nodes, so we sort them first. The function in PathpyG also accepts unsorted edges, but is faster if they are sorted.
 
 
     </div>

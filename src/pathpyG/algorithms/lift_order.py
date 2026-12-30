@@ -49,10 +49,11 @@ def lift_order_edge_index(edge_index: torch.Tensor, num_nodes: int | None = None
     """Line graph transformation.
 
     Do a line graph transformation on the edge index to lift the order of the graph by one.
-    Assumes that the edge index is sorted.
+    Node `i` of the line graph is the edge at position `i` of the edge index. The edges can be
+    in any order; it is faster if they are sorted by source node.
 
     Args:
-        edge_index: A **sorted** edge index tensor of shape (2, num_edges).
+        edge_index: An edge index tensor of shape (2, num_edges).
         num_nodes: The number of nodes in the graph. If not given,
             it will be inferred from the edge index (maximum node index + 1).
 
@@ -76,6 +77,11 @@ def lift_order_edge_index(edge_index: torch.Tensor, num_nodes: int | None = None
     idx_correction = torch.arange(ho_edge_srcs.size(0), dtype=torch.long, device=edge_index.device)
     idx_correction -= cumsum(outdegree_per_dst, dim=0)[ho_edge_srcs]
     ho_edge_dsts += idx_correction
+
+    # The destinations count the edges in the order of their source nodes. If the edges are given
+    # in another order, translate the destinations to the positions in the given edge index.
+    if bool((edge_index[0][1:] < edge_index[0][:-1]).any()):
+        ho_edge_dsts = torch.argsort(edge_index[0], stable=True)[ho_edge_dsts]
     return torch.stack([ho_edge_srcs, ho_edge_dsts], dim=0)
 
 
@@ -86,10 +92,10 @@ def lift_order_edge_index_weighted(
 
     Do a line graph transformation on the edge index to lift the order of the graph by one.
     Additionally, aggregate the edge weights of the (k-1)-th order graph to the (k)-th order graph.
-    Assumes that the edge index is sorted.
+    The edges can be in any order; it is faster if they are sorted by source node.
 
     Args:
-        edge_index: A **sorted** edge index tensor of shape (2, num_edges).
+        edge_index: An edge index tensor of shape (2, num_edges).
         edge_weight: The edge weights of the (k-1)th order graph.
         num_nodes: The number of nodes in the graph.
         aggr: The aggregation method to use. One of "src", "dst", "max", "mul" or "add".
@@ -113,7 +119,7 @@ def lift_node_sequence(edge_index: torch.Tensor, node_sequence: torch.Tensor) ->
     representing the path of `u` followed by the last first-order node of `v`.
 
     Args:
-        edge_index: A **sorted** edge index tensor of shape (2, num_edges).
+        edge_index: An edge index tensor of shape (2, num_edges).
         node_sequence: The node sequences of the (k-1)-th order graph, of shape (num_nodes, k-1).
 
     Returns:
@@ -137,7 +143,7 @@ def lift_order_step(
     (or [`HigherOrderGraph.aggregate`][pathpyG.core.higher_order_graph.HigherOrderGraph.aggregate]) to merge.
 
     Args:
-        edge_index: A **sorted** edge index tensor of shape (2, num_edges).
+        edge_index: An edge index tensor of shape (2, num_edges).
         node_sequence: The node sequences of the (k-1)-th order graph.
         edge_weight: The edge weights of the (k-1)-th order graph. If None, the lifted
             graph is returned without weights.

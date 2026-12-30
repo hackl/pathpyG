@@ -213,7 +213,6 @@ def _via(name: str, *routes: str) -> tuple[str, ...]:
 _STORED = ("walks", "walk weights", "walk lengths", "walk edges")
 _ID_LOOKUPS = ("number of IDs", "ID to index", "index to ID", "indices to IDs", "IDs to indices")
 
-_UNSORTED = "0.3.2: lift_order_edge_index is wrong if the edges are not sorted"
 _ROUNDED = "0.3.3 block 2: path weights are rounded to float32"
 _MIXED = "0.3.3 block 2: IDs of mixed types are accepted and become text"
 _MIXED_TUPLE = "0.3.3 block 2: the parts of a tuple ID with mixed types become text"
@@ -263,13 +262,6 @@ KNOWN_FAILURES: KnownFailures = {
     ("empty lookup", "tuple"): _EMPTY_TUPLE_LOOKUP,
     ("list as ID", "add_id"): _LIST_ID,
     # line graph
-    **_known(
-        _UNSORTED,
-        ("line graph, unsorted edges", "weighted line graph, unsorted edges"),
-        (
-            "triangle_u", "star_u", "diamond_u", "complete4_u", "parallel_u", "toy_d", "toy_u", "int_ids_d", "int_ids_u",
-        ),
-    ),
     **_known(
         _NO_EDGES, ("line graph, no edges",), ("lift_order_edge_index", "lift_order_edge_index_weighted")
     ),
