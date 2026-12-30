@@ -31,7 +31,7 @@ from torch_geometric.utils import scatter, to_undirected
 from pathpyG.core.index_map import IndexMap
 from pathpyG.utils import to_numpy
 
-logger = logging.getLogger("root")
+logger = logging.getLogger(__name__)
 
 # Names that PyG gives to node attributes: the keys it knows as such, the targets of `Data`, and the masks
 # of `torch_geometric.transforms.RandomNodeSplit`, for which PyG has no list.

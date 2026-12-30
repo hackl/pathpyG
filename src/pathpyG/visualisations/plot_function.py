@@ -67,7 +67,7 @@ from pathpyG.visualisations.temporal_network_plot import TemporalNetworkPlot
 from pathpyG.visualisations.unfolded_network_plot import TimeUnfoldedNetworkPlot
 
 # create logger
-logger = logging.getLogger("root")
+logger = logging.getLogger(__name__)
 
 # supported backends
 class Backends(str, Enum):

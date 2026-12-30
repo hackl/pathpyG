@@ -25,7 +25,7 @@ from pathpyG.core.temporal_graph import TemporalGraph
 from pathpyG.utils.convert import to_numpy
 from pathpyG.utils.tensor import unique_rows
 
-logger = logging.getLogger("root")
+logger = logging.getLogger(__name__)
 
 # Regex to check if the attribute is iterable (e.g., list or tuple), a number (int or float), or an integer.
 _iterable_re = re.compile(r"^\s*[\[\(].*[\]\)]\s*$")

@@ -19,7 +19,7 @@ from pathpyG.io.pandas import (
     temporal_graph_to_df,
 )
 
-logger = logging.getLogger("root")
+logger = logging.getLogger(__name__)
 
 
 def _quote_table_name(name: str) -> str:

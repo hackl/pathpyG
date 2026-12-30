@@ -70,19 +70,21 @@ args=({str(marker)!r},)
     assert "logging.toml" not in process.stdout + process.stderr
 
 
-def test_logger_is_not_configured(tmp_path):
-    """The logger that pathpyG offers has no level and no handler that writes something."""
-    run(
+def test_logger_has_only_a_null_handler(tmp_path):
+    """The logger `pathpyG` prints nothing by itself, and it is the one that pathpyG offers."""
+    process = run(
         tmp_path,
         """
 import logging
 import pathpyG
 from pathpyG.utils.logger import logger
 assert logger is pathpyG.logger is logging.getLogger("pathpyG")
-assert [handler for handler in logger.handlers if not isinstance(handler, logging.NullHandler)] == []
+assert [type(handler) for handler in logger.handlers] == [logging.NullHandler]
 assert logger.level == logging.NOTSET and logger.propagate
+pathpyG.io.sql.logger.error("a message that nobody asked for")
 """,
     )
+    assert "nobody asked for" not in process.stdout + process.stderr
 
 
 @pytest.mark.parametrize("configure_first", [False, True])
@@ -94,8 +96,45 @@ import pandas as pd
 pp.io.df_to_temporal_graph(pd.DataFrame([["a", "b", 1], ["b", "c", 2]]))
 """
     process = run(tmp_path, "\n".join(["import logging", *(steps if configure_first else steps[::-1]), code]))
-    assert "Interpreting first three columns" in process.stderr
+    assert "INFO:pathpyG.io.pandas:Interpreting first three columns" in process.stderr
     assert process.stdout == ""
 
     process = run(tmp_path, "import pathpyG as pp" + code)
     assert "Interpreting first three columns" not in process.stdout + process.stderr
+
+
+def test_every_module_logs_under_its_own_name(tmp_path):
+    """All loggers are children of `pathpyG`, so a program can select the messages of pathpyG or of a part of it."""
+    run(
+        tmp_path,
+        """
+import logging, pkgutil, importlib
+import pathpyG
+for module in pkgutil.walk_packages(pathpyG.__path__, "pathpyG."):
+    if "_manim" not in module.name:  # an optional dependency
+        importlib.import_module(module.name)
+modules = {name: module for name, module in sys.modules.items() if name.startswith("pathpyG.")}
+loggers = {name: getattr(module, "logger", None) for name, module in modules.items()}
+loggers = {name: logger.name for name, logger in loggers.items() if isinstance(logger, logging.Logger)}
+assert loggers.pop("pathpyG.utils.logger") == "pathpyG"
+assert len(loggers) > 10
+assert [name for name, logger in loggers.items() if name != logger] == []
+""",
+    )
+
+
+def test_program_can_write_the_messages_to_a_file(tmp_path):
+    """A handler on the logger `pathpyG` receives the messages of all modules, and no others."""
+    run(
+        tmp_path,
+        """
+import logging
+import pandas as pd
+import pathpyG as pp
+logging.getLogger("pathpyG").addHandler(logging.FileHandler("pathpyG.log"))
+logging.getLogger("pathpyG").setLevel(logging.INFO)
+logging.getLogger("my_program").error("not a message of pathpyG")
+pp.io.df_to_temporal_graph(pd.DataFrame([["a", "b", 1], ["b", "c", 2]]))
+""",
+    )
+    assert (tmp_path / "pathpyG.log").read_text() == "Interpreting first three columns as v, w, t\n"

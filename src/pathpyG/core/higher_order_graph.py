@@ -19,7 +19,7 @@ from pathpyG.core.path_data import PathData
 from pathpyG.core.temporal_graph import TemporalGraph
 from pathpyG.utils import to_numpy, unique_rows
 
-logger = logging.getLogger("root")
+logger = logging.getLogger(__name__)
 
 
 class HigherOrderGraph(Graph):

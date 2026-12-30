@@ -22,7 +22,7 @@ if TYPE_CHECKING:
     from pathpyG.core.temporal_graph import TemporalGraph
 
 # create logger
-logger = logging.getLogger("root")
+logger = logging.getLogger(__name__)
 
 
 class TemporalNetworkPlot(NetworkPlot):

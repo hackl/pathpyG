@@ -17,7 +17,7 @@ from pathpyG.core.path_data import PathData
 from pathpyG.core.temporal_graph import TemporalGraph
 from pathpyG.utils import to_numpy
 
-logger = logging.getLogger("root")
+logger = logging.getLogger(__name__)
 
 
 def temporal_shortest_paths(

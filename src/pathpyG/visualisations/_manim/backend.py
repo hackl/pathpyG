@@ -43,7 +43,7 @@ from pathpyG.visualisations.temporal_network_plot import TemporalNetworkPlot
 from pathpyG.visualisations.utils import prepare_tempfile, unit_str_to_float
 
 # create logger
-logger = logging.getLogger("root")
+logger = logging.getLogger(__name__)
 
 SUPPORTED_KINDS: dict[type, str] = {
     TemporalNetworkPlot: "temporal",

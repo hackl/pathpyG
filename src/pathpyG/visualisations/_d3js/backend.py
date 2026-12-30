@@ -31,7 +31,7 @@ from pathpyG.visualisations.unfolded_network_plot import TimeUnfoldedNetworkPlot
 from pathpyG.visualisations.utils import in_marimo_notebook, rgb_to_hex, unit_str_to_float
 
 # create logger
-logger = logging.getLogger("root")
+logger = logging.getLogger(__name__)
 
 SUPPORTED_KINDS: dict[type, str] = {
     NetworkPlot: "static",

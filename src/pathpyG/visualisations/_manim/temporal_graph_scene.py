@@ -16,8 +16,8 @@ from pathpyG.visualisations.layout import Layout
 
 # set manim log level to warning
 logging.getLogger("manim").setLevel(logging.WARNING)
-# set root logger
-logger = logging.getLogger("root")
+# create logger
+logger = logging.getLogger(__name__)
 
 
 def _literal_label(node: Any) -> str | Text:

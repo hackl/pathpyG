@@ -24,7 +24,7 @@ from pathpyG.core.graph import Graph
 from pathpyG.core.index_map import IndexMap
 from pathpyG.utils import unique_rows
 
-logger = logging.getLogger("root")
+logger = logging.getLogger(__name__)
 
 # after so many sequences with impossible degrees, `generate_degree_sequence` gives up
 _MAX_IMPOSSIBLE_SEQUENCES = 100_000

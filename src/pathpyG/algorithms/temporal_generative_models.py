@@ -20,7 +20,7 @@ from torch_geometric.utils import cumsum
 from pathpyG.core.index_map import IndexMap
 from pathpyG.core.temporal_graph import TemporalGraph
 
-logger = logging.getLogger("root")
+logger = logging.getLogger(__name__)
 
 
 def _generator(seed: Optional[int]) -> torch.Generator:

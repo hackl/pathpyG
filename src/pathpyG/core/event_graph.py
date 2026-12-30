@@ -16,7 +16,7 @@ from pathpyG.core.graph import Graph
 from pathpyG.core.index_map import IndexMap
 from pathpyG.core.temporal_graph import TemporalGraph, _select
 
-logger = logging.getLogger("root")
+logger = logging.getLogger(__name__)
 
 
 def _copy_attr(value: Any) -> Any:

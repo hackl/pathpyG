@@ -46,7 +46,7 @@ if TYPE_CHECKING:
 
 
 # create logger
-logger = logging.getLogger("root")
+logger = logging.getLogger(__name__)
 
 
 class NetworkPlot(PathPyPlot):

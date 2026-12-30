@@ -3,7 +3,7 @@
 import logging
 from pathlib import Path
 
-logger = logging.getLogger("root")
+logger = logging.getLogger(__name__)
 
 # Base URL of the `docs/data` folder in the pathpyG GitHub repository.
 EXAMPLE_DATA_URL = "https://raw.githubusercontent.com/pathpy/pathpyG/main/docs/data/"

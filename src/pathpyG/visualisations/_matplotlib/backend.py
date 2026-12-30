@@ -19,7 +19,7 @@ from pathpyG.visualisations.plot_backend import PlotBackend
 from pathpyG.visualisations.unfolded_network_plot import TimeUnfoldedNetworkPlot
 from pathpyG.visualisations.utils import unit_str_to_float
 
-logger = logging.getLogger("root")
+logger = logging.getLogger(__name__)
 
 SUPPORTED_KINDS = {
     NetworkPlot: "static",
