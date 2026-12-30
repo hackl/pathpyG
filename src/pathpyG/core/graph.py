@@ -3,9 +3,7 @@
 from __future__ import annotations
 
 import logging
-import sys
 import warnings
-from copy import copy
 from typing import (
     Any,
     Dict,
@@ -24,9 +22,8 @@ from torch_geometric.data import Data
 from torch_geometric.data.storage import N_KEYS
 from torch_geometric.utils import scatter, to_undirected
 
-from pathpyG.core.base_graph import BaseGraph
+from pathpyG.core.base_graph import BaseGraph, _as_tensor, _stacklevel_of_caller, _take
 from pathpyG.core.index_map import IndexMap
-from pathpyG.utils import to_numpy
 
 logger = logging.getLogger(__name__)
 
@@ -48,23 +45,6 @@ def infer_mapping(edge_array: np.ndarray) -> IndexMap:
     if np.issubdtype(node_ids.dtype, str) and np.char.isnumeric(node_ids).all():
         node_ids = np.sort(node_ids.astype(int)).astype(str)
     return IndexMap(node_ids)
-
-
-def _as_tensor(edge_index: torch.Tensor) -> torch.Tensor:
-    """Return a plain tensor view of an edge index that may be a `torch_geometric.EdgeIndex`."""
-    return edge_index.as_tensor() if isinstance(edge_index, EdgeIndex) else edge_index
-
-
-def _stacklevel_of_caller() -> int:
-    """Return the `stacklevel` for a warning, so that it points at the line outside of pathpyG that caused it.
-
-    A user can reach the code that warns directly or through other functions of pathpyG, for example through the
-    constructor of a subclass. The number is valid in the function that calls this one.
-    """
-    level, frame = 1, sys._getframe(1)
-    while frame.f_back is not None and frame.f_globals.get("__name__", "").partition(".")[0] == "pathpyG":
-        level, frame = level + 1, frame.f_back
-    return level
 
 
 def _warn_if_directedness_differs(first: BaseGraph, second: BaseGraph) -> None:
@@ -93,35 +73,6 @@ def _refuse_temporal_graph(graph: Any, function: str) -> None:
             "to_time_aggregated_graph(). The aggregated graph has one edge per pair of nodes, and its edge "
             "attribute edge_count holds the number of events."
         )
-
-
-def _take(values: Any, index: torch.Tensor, dim: int = 0) -> Any:
-    """Return the values at the given positions of a tensor, an array, a list or a tuple.
-
-    Args:
-        values: values of an attribute
-        index: positions of the values to return, in this order
-        dim: dimension of a tensor or an array that `index` refers to
-    """
-    if isinstance(values, list) and type(values) is not list:
-        entries = [values[i] for i in index.tolist()]
-        try:
-            taken = type(values)(entries)
-        except Exception:
-            taken = None
-        if taken is None or len(taken) != len(entries):
-            # the constructor of the subclass takes other arguments, which a copy of the object holds
-            taken = copy(values)
-            taken[:] = entries
-        return taken
-    if isinstance(values, (list, tuple)):
-        return type(values)(values[i] for i in index.tolist())
-    if isinstance(values, np.ndarray):
-        return np.take(values, to_numpy(index), axis=dim)
-    if isinstance(values, torch.Tensor):
-        return values.index_select(dim, index)
-    # any other container that PyG accepts, such as a `TensorFrame`, has one row per value
-    return values[index]
 
 
 class Graph(BaseGraph):

@@ -37,7 +37,7 @@ from manim import WHITE
 from manim import config as manim_config
 
 from pathpyG import config
-from pathpyG.core.graph import _stacklevel_of_caller
+from pathpyG.core.base_graph import _stacklevel_of_caller
 from pathpyG.visualisations._manim.temporal_graph_scene import TemporalGraphScene
 from pathpyG.visualisations.pathpy_plot import PathPyPlot
 from pathpyG.visualisations.plot_backend import PlotBackend

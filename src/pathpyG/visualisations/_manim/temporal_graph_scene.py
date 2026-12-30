@@ -12,7 +12,7 @@ from typing import Any
 import numpy as np
 from manim import BLACK, RIGHT, UP, Arrow, Create, Dot, GrowArrow, LabeledDot, Scene, Text, Transform, Uncreate
 
-from pathpyG.core.graph import _stacklevel_of_caller
+from pathpyG.core.base_graph import _stacklevel_of_caller
 from pathpyG.visualisations._tikz.backend import _escape_label
 from pathpyG.visualisations.layout import Layout
 

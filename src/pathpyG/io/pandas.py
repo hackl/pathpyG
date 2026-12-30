@@ -16,9 +16,9 @@ import torch
 from pandas.io.common import get_handle
 from torch_geometric.data import Data
 
-from pathpyG.core.base_graph import BaseGraph
+from pathpyG.core.base_graph import BaseGraph, _as_tensor, _stacklevel_of_caller
 from pathpyG.core.event_graph import EventGraph
-from pathpyG.core.graph import Graph, _as_tensor, _stacklevel_of_caller
+from pathpyG.core.graph import Graph
 from pathpyG.core.higher_order_graph import HigherOrderGraph
 from pathpyG.core.index_map import IndexMap
 from pathpyG.core.path_data import PathData

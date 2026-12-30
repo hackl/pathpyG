@@ -9,8 +9,8 @@ from typing import Union
 
 import pandas as pd
 
-from pathpyG.core.base_graph import BaseGraph
-from pathpyG.core.graph import Graph, _stacklevel_of_caller
+from pathpyG.core.base_graph import BaseGraph, _stacklevel_of_caller
+from pathpyG.core.graph import Graph
 from pathpyG.core.temporal_graph import TemporalGraph
 from pathpyG.io.pandas import (
     _check_timestamps,

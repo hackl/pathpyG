@@ -13,13 +13,10 @@ from torch_geometric import EdgeIndex
 from torch_geometric.data import Data
 from torch_geometric.utils import cumsum
 
-from pathpyG.core.base_graph import BaseGraph
+from pathpyG.core.base_graph import BaseGraph, _as_tensor, _stacklevel_of_caller, _take
 from pathpyG.core.graph import (
     _PYG_NODE_ATTRS,
     Graph,
-    _as_tensor,
-    _stacklevel_of_caller,
-    _take,
     _warn_if_directedness_differs,
     infer_mapping,
 )

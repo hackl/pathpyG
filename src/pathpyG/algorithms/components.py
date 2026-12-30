@@ -14,7 +14,8 @@ from torch_geometric.data import Data
 from torch_geometric.typing import TensorFrame
 from torch_geometric.utils import subgraph
 
-from pathpyG.core.graph import Graph, _refuse_temporal_graph, _take
+from pathpyG.core.base_graph import _take
+from pathpyG.core.graph import Graph, _refuse_temporal_graph
 from pathpyG.core.index_map import IndexMap
 
 

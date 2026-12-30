@@ -13,8 +13,9 @@ from torch_geometric.data import Data
 from torch_geometric.utils import coalesce, scatter
 
 from pathpyG.algorithms.lift_order import aggregate_edge_index
+from pathpyG.core.base_graph import _stacklevel_of_caller
 from pathpyG.core.event_graph import EventGraph
-from pathpyG.core.graph import Graph, _refuse_temporal_graph, _stacklevel_of_caller
+from pathpyG.core.graph import Graph, _refuse_temporal_graph
 from pathpyG.core.index_map import IndexMap
 from pathpyG.core.path_data import PathData
 from pathpyG.core.temporal_graph import TemporalGraph

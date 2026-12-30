@@ -58,8 +58,9 @@ from torch_geometric.utils import to_networkx
 from tqdm import tqdm
 
 from pathpyG.algorithms.temporal import temporal_shortest_paths
+from pathpyG.core.base_graph import _as_tensor, _stacklevel_of_caller
 from pathpyG.core.event_graph import EventGraph
-from pathpyG.core.graph import Graph, _as_tensor, _refuse_temporal_graph, _stacklevel_of_caller
+from pathpyG.core.graph import Graph, _refuse_temporal_graph
 from pathpyG.core.path_data import PathData
 from pathpyG.core.temporal_graph import TemporalGraph
 from pathpyG.utils import to_numpy

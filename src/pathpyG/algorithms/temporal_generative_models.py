@@ -18,7 +18,7 @@ import torch
 from torch_geometric.data import Data
 from torch_geometric.utils import cumsum
 
-from pathpyG.core.graph import _stacklevel_of_caller
+from pathpyG.core.base_graph import _stacklevel_of_caller
 from pathpyG.core.index_map import IndexMap
 from pathpyG.core.temporal_graph import TemporalGraph
 

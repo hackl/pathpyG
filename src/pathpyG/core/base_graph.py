@@ -53,6 +53,52 @@ def _to_device(value: Any, device: torch.device | str) -> Any:
     return value
 
 
+def _as_tensor(edge_index: torch.Tensor) -> torch.Tensor:
+    """Return a plain tensor view of an edge index that may be a `torch_geometric.EdgeIndex`."""
+    return edge_index.as_tensor() if isinstance(edge_index, EdgeIndex) else edge_index
+
+
+def _stacklevel_of_caller() -> int:
+    """Return the `stacklevel` for a warning, so that it points at the line outside of pathpyG that caused it.
+
+    A user can reach the code that warns directly or through other functions of pathpyG, for example through the
+    constructor of a subclass. The number is valid in the function that calls this one.
+    """
+    level, frame = 1, sys._getframe(1)
+    while frame.f_back is not None and frame.f_globals.get("__name__", "").partition(".")[0] == "pathpyG":
+        level, frame = level + 1, frame.f_back
+    return level
+
+
+def _take(values: Any, index: torch.Tensor, dim: int = 0) -> Any:
+    """Return the values at the given positions of a tensor, an array, a list or a tuple.
+
+    Args:
+        values: values of an attribute
+        index: positions of the values to return, in this order
+        dim: dimension of a tensor or an array that `index` refers to
+    """
+    if isinstance(values, list) and type(values) is not list:
+        entries = [values[i] for i in index.tolist()]
+        try:
+            taken = type(values)(entries)
+        except Exception:
+            taken = None
+        if taken is None or len(taken) != len(entries):
+            # the constructor of the subclass takes other arguments, which a copy of the object holds
+            taken = copy(values)
+            taken[:] = entries
+        return taken
+    if isinstance(values, (list, tuple)):
+        return type(values)(values[i] for i in index.tolist())
+    if isinstance(values, np.ndarray):
+        return np.take(values, to_numpy(index), axis=dim)
+    if isinstance(values, torch.Tensor):
+        return values.index_select(dim, index)
+    # any other container that PyG accepts, such as a `TensorFrame`, has one row per value
+    return values[index]
+
+
 def _of_aggregated(call: str) -> str:
     """Return the text for a member that only the static graph has, with the call on the aggregated graph of `t`."""
     return f"Use t.to_time_aggregated_graph(){call} instead."

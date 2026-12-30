@@ -18,8 +18,9 @@ from pathpyG.algorithms.lift_order import (
     lift_order_step,
 )
 from pathpyG.algorithms.temporal import walk_counts
+from pathpyG.core.base_graph import _as_tensor, _stacklevel_of_caller
 from pathpyG.core.event_graph import EventGraph
-from pathpyG.core.graph import Graph, _as_tensor, _stacklevel_of_caller
+from pathpyG.core.graph import Graph
 from pathpyG.core.higher_order_graph import HigherOrderGraph
 from pathpyG.core.index_map import IndexMap
 from pathpyG.core.path_data import PathData
