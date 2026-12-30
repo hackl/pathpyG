@@ -775,6 +775,33 @@ def test_sum_with_a_graph_without_events():
     assert (empty + empty).num_events == 0
 
 
+def _graph_for_sums(num_nodes):
+    """Return a graph with six events. The number of its nodes, which is 4, can be missing in the data."""
+    data = Data(edge_index=torch.tensor([[0, 1, 0, 2, 2, 3], [1, 2, 1, 0, 3, 0]]), edge_time=torch.arange(1, 7))
+    if num_nodes is not None:
+        data.num_nodes = num_nodes
+    graph = TemporalGraph(data)
+    graph["edge_x"] = graph["edge_time"] * 10
+    return graph
+
+
+def _assert_sum_of_events(total, first, second):
+    """Check the events of a sum, the values that belong to them, and the nodes."""
+    assert total.temporal_edges == sorted(first.temporal_edges + second.temporal_edges, key=lambda event: event[2])
+    assert total["edge_x"].tolist() == [10 * time for _, _, time in total.temporal_edges]
+    assert total.n == max(first.n, second.n)
+
+
+@pytest.mark.parametrize("num_nodes", [4, None])
+def test_sum_of_a_graph_and_its_window(num_nodes):
+    """A window always stores its number of nodes. The graph that it was taken from can lack it."""
+    graph = _graph_for_sums(num_nodes)
+    for part in (graph.get_window(2, 5), graph.get_batch(0, 1), graph.get_window(8, 9)):
+        _assert_sum_of_events(graph + part, graph, part)
+        _assert_sum_of_events(part + graph, part, graph)
+    assert ("num_nodes" in graph.data) == (num_nodes is not None)
+
+
 def test_sum_with_a_static_graph_is_refused():
     """The sum of a temporal and a static graph has no meaning, in either order."""
     temporal = TemporalGraph.from_edge_list([("a", "b", 1), ("b", "c", 2)])
@@ -2388,3 +2415,47 @@ def test_static_graph_can_have_an_attribute_time():
     graph = Graph.from_edge_list([("a", "b"), ("b", "c")])
     graph["time"] = torch.tensor([5, 6])
     assert graph["time"].tolist() == [5, 6]
+
+
+VALUES_OF_THE_GRAPH = {
+    "title": "abc",
+    "meta": {"a": 1, "b": 2, "c": 3},
+    "year": 2020,
+    "y": torch.tensor([1.0, 2.0]),
+    "names": ["r", "s"],
+    "pair": Pair(5, 7),
+    "x": torch.arange(5.0),
+    "pos": np.zeros((5, 2)),
+}
+
+
+@pytest.mark.parametrize("num_events", [0, 1, 3, 4])
+def test_part_of_the_events_has_all_nodes(num_events):
+    """PyG would take the number of nodes from an attribute such as `node_x` or `x`."""
+    graph = _graph_with(list(range(num_events)), "node_x", torch.arange(3), num_nodes=7)
+    for part in (graph.get_window(0, 9), graph.get_batch(0, num_events), graph.get_window(0, 2).get_window(0, 1)):
+        assert part.n == part.data.num_nodes == part.data["num_nodes"] == 7
+
+
+def test_attributes_that_belong_to_the_whole_graph():
+    """An attribute without a prefix belongs to the events only if it has one value for each of them."""
+    values = {**VALUES_OF_THE_GRAPH, "cost": torch.arange(3), "pair_index": torch.zeros(2, 3), "e_id": torch.arange(3)}
+
+    def names(num_events, num_nodes):
+        graph = _graph_with(list(range(num_events)), "edge_x", torch.arange(num_events), num_nodes)
+        for name, value in values.items():
+            graph.data[name] = value
+        return {name for name in graph.data.keys() if name not in ("edge_index", "edge_time", "edge_x", "num_nodes")
+                and graph._is_value_of_graph(name)}  # fmt: skip
+
+    assert names(3, 5) == set(VALUES_OF_THE_GRAPH)
+    # as many nodes as events, or at most one event: the length does not say that the values belong to the events
+    assert names(3, 3) == names(1, 5) == names(0, 5) == set(values) - {"e_id"}
+
+
+def test_attribute_that_the_constructor_sorted_belongs_to_the_events():
+    """The constructor sorts this list with the events, although the graph has as many nodes as events."""
+    graph = _graph_with([3, 1, 2], "cost", [30, 10, 20], num_nodes=3)
+    assert graph["cost"] == [10, 20, 30] and not graph._is_value_of_graph("cost")
+    graph.data["cost"] = "high"
+    assert graph._is_value_of_graph("cost")

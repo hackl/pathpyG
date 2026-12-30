@@ -334,6 +334,21 @@ class TemporalGraph(BaseGraph):
         is_single_value = isinstance(values, tuple) and type(values) is not tuple
         return not is_single_value and _has_entry_per_event(values, self.num_events)
 
+    def _is_value_of_graph(self, name: str) -> bool:
+        """Return whether an attribute without a prefix belongs to the graph and not to its events.
+
+        Such an attribute stays valid for a part of the events, because the nodes stay the same. It can also hold one
+        value per node, such as `x`. An attribute with one value per event belongs to the events if the constructor or
+        a sum sorted it with them, or if the graph has another number of nodes than events. The length of a value says
+        nothing if there is at most one event. The `e_id` that the loaders of PyG add always belongs to the events.
+        """
+        if name.startswith(("edge_", "node_")) or name in ("num_nodes", "e_id"):
+            return False
+        if self.num_events < 2 or not self._has_value_per_event(name):
+            return True
+        # a graph that was pickled by an earlier version does not have these names
+        return self.num_events == self.n and name not in self.__dict__.get("_constructed_event_attrs", [])
+
     def _has_only_rows_per_event(self, name: str) -> bool:
         """Return whether an attribute without a prefix has one row per event where `_edge_dim` expects columns.
 
@@ -784,7 +799,7 @@ class TemporalGraph(BaseGraph):
         object, is indexed as it is.
 
         Args:
-            data: The edge index and the timestamps of the selected events.
+            data: The edge index and the timestamps of the selected events, and the number of nodes.
             index: Positions of the selected events in this graph as a slice or a mask.
         """
         num_events = self.data.edge_index.size(1)
@@ -938,7 +953,7 @@ class TemporalGraph(BaseGraph):
         graph = self._in_time_order()
         index = slice(start_idx, end_idx)
         # Create new Data object with the selected batch of edges and times
-        data = Data(edge_index=graph._select_edges(index), edge_time=graph.data.edge_time[index])
+        data = Data(edge_index=graph._select_edges(index), edge_time=graph.data.edge_time[index], num_nodes=self.n)
         return graph._with_attributes(data, index)
 
     def get_window(self, start_time: int, end_time: int) -> "TemporalGraph":
@@ -964,7 +979,9 @@ class TemporalGraph(BaseGraph):
         # The time helper of PyG for this, `Data.snapshot`, cannot handle numpy arrays as edge attributes.
         edge_mask = (self.data.edge_time >= start_time).logical_and(self.data.edge_time < end_time)
         # Create a new Data object with the selected edges and times, which its graph sorts by time
-        data = Data(edge_index=self._select_edges(edge_mask), edge_time=self.data.edge_time[edge_mask])
+        data = Data(
+            edge_index=self._select_edges(edge_mask), edge_time=self.data.edge_time[edge_mask], num_nodes=self.n
+        )
         return self._with_attributes(data, edge_mask)
 
     def __getitem__(self, key: Union[tuple, str]) -> Any:

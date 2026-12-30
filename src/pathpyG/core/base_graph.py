@@ -432,10 +432,13 @@ class BaseGraph(ABC):
         Returns:
             The combined `Data` object and the joint `IndexMap`.
         """
+        # PyG joins only data with the same attributes, and a graph does not have to store its number of nodes
         d1 = self.data.clone()
+        d1.num_nodes = self.n
         m1 = self.mapping
 
         d2 = other.data.clone()
+        d2.num_nodes = other.n
         m2 = other.mapping
 
         nodes = np.concatenate([m1.to_ids(np.arange(self.n)), m2.to_ids(np.arange(other.n))])
