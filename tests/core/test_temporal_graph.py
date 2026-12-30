@@ -257,5 +257,48 @@ def test_get_window(long_temporal_graph):
     assert (t_3.data.edge_array == np.array([1, 2, 3])).all()
 
 
+def test_sum_of_several_graphs_keeps_the_timestamps_with_their_edges():
+    """The sum of two temporal graphs can be a summand itself."""
+    first = TemporalGraph.from_edge_list([("c", "a", 1), ("a", "b", 2)])
+    second = TemporalGraph.from_edge_list([("b", "c", 3), ("a", "c", 4)])
+    third = TemporalGraph.from_edge_list([("a", "a", 5)])
+    for total in (first + second + third, first + (second + third)):
+        events = [(*edge, time) for edge, time in zip(total.edges, total["time"].tolist())]
+        assert sorted(events, key=lambda event: event[2]) == [
+            *first.temporal_edges,
+            *second.temporal_edges,
+            *third.temporal_edges,
+        ]
+
+
+def test_sum_keeps_attributes_and_timestamps_together():
+    """Edge attributes and timestamps of a sum follow the edges in the same way."""
+    first = TemporalGraph.from_edge_list([("c", "a", 1), ("a", "b", 2)])
+    second = TemporalGraph.from_edge_list([("b", "c", 3), ("a", "c", 4)])
+    for graph in (first, second):
+        graph["edge_x"] = graph["time"] * 10
+    total = first + second
+    assert total.edges == [("a", "b"), ("a", "c"), ("b", "c"), ("c", "a")]
+    assert total["time"].tolist() == [2, 4, 3, 1]
+    assert total["edge_x"].tolist() == [20, 40, 30, 10]
+
+
+def test_static_graph_keeps_times_of_nodes():
+    """The attribute `time` of a static graph can hold one value per node, also with as many edges as nodes."""
+    data = Data(edge_index=torch.tensor([[2, 0, 1], [0, 1, 2]]), time=torch.tensor([10, 11, 12]), num_nodes=3)
+    assert Graph(data)["time"].tolist() == [10, 11, 12]
+
+
+def test_sum_of_static_graphs_keeps_times_of_nodes():
+    """The attribute `time` with one value per node is not sorted like the edges, also with fewer edges than nodes."""
+
+    def graph(edge_index, time):
+        return Graph(Data(edge_index=torch.tensor(edge_index), time=torch.tensor(time), num_nodes=4))
+
+    total = graph([[1, 0], [2, 1]], [1, 2, 3, 4]) + graph([[0], [2]], [5, 6, 7, 8])
+    assert total.data.edge_index.tolist() == [[0, 0, 1], [1, 2, 2]]
+    assert total["time"].tolist() == [1, 2, 3, 4, 5, 6, 7, 8]
+
+
 def test_str(simple_temporal_graph):
     assert str(simple_temporal_graph)

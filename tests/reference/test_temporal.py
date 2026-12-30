@@ -216,14 +216,6 @@ KNOWN_FAILURES: KnownFailures = {
     ),
     **_known("0.3.2: to_static_graph drops node attributes", "static attributes", all_but=""),
     **_known(
-        "0.3.2: t1 + t2 sorts the edges but not their time stamps",
-        "sum with itself",
-        all_but="t_one_event t_no_events t_one_node",
-    ),
-    **_known(
-        "0.3.2: t1 + t2 sorts the edges but not their time stamps", "sum with other", all_but="t_no_events t_one_node"
-    ),
-    **_known(
         "0.3.2: g[attr, v, w, t] = x ignores t and changes the last event from v to w",
         "write attribute",
         "t_revisit t_toy t_dense",

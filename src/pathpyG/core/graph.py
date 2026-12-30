@@ -796,6 +796,14 @@ class Graph:
             {'Edge Attributes': {}, 'Graph Attributes': {'num_nodes': "<class 'int'>"}, 'Node Attributes': {}}
         """
         data, mapping = self._add_data(other, reduce)
+        if "time" in data and torch.is_tensor(data.time) and data.time.size()[:1] == (data.edge_index.size(1),):
+            # The sum of temporal graphs has one timestamp per edge. The constructor cannot tell timestamps of
+            # edges from values of nodes with the same name, so the edges are sorted here.
+            data.edge_index, sorted_idx = data.edge_index.sort_by("row")
+            if sorted_idx is not None:
+                for attr in data.keys():
+                    if attr == "time" or (attr.startswith("edge_") and attr != "edge_index"):
+                        data[attr] = data[attr][sorted_idx]
         return Graph(data, mapping=mapping)
 
     def _add_data(self, other: Graph, reduce: str = "sum") -> tuple[Data, IndexMap]:
