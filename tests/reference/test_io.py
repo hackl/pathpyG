@@ -37,21 +37,6 @@ KNOWN_FAILURES: KnownFailures = {
         "edges_condition nodes_condition edges_space nodes_space",
     ),
     **_known(
-        "0.3.2: decimal time stamps are rounded down",
-        ("df_to_temporal_graph", "df_to_temporal_graph, no multi-edges", "read_csv_temporal_graph"),
-        "t_float_times t_int_then_float",
-    ),
-    **_known(
-        "0.3.2: decimal time stamps are rounded down",
-        ("through a table", "through CSV", "through SQL"),
-        "t_float_times t_int_then_float",
-    ),
-    **_known(
-        "0.3.2: decimal time stamps are rounded down",
-        ("times in a table", "times in CSV", "times in SQL"),
-        "decimals decimals_after_integer unix_decimals",
-    ),
-    **_known(
         "0.3.2: the parameters in the address are joined by ? and not encoded",
         "netzschleuder list",
         "two_parameters special_characters",

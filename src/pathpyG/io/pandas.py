@@ -30,19 +30,16 @@ _integer_re = re.compile(r"^\s*[+-]?\d+\s*$")
 
 
 def _parse_timestamp(df: pd.DataFrame, timestamp_format: str = "%Y-%m-%d %H:%M:%S", time_rescale: int = 1) -> None:
-    """Parse time stamps in a [DataFrame][pandas.DataFrame].
+    """Convert the timestamps in the column `t` of a [DataFrame][pandas.DataFrame] to rescaled numbers.
 
-    Parses the time stamps in the [DataFrame][pandas.DataFrame] and returns them as seconds since the minimum timestamp.
-    The time stamps are then rescaled using the given time rescale factor.
-    The time stamps are expected to be in a column named `t`. If the column is of type `object`, it is assumed to
-    contain time stamps in the specified format.
+    Text in the given format and dates are converted to whole seconds since the first timestamp. Numbers keep
+    their unit and are left as they are if `time_rescale` is 1. The column is replaced in `df` itself.
 
     Args:
         df: The DataFrame containing the time stamps in a column named `t`.
         timestamp_format: The format of the time stamps in the `t` column.
         time_rescale: The factor by which to rescale the time stamps. Defaults to 1, meaning no rescaling.
     """
-    # optionally parse time stamps
     if pd.api.types.is_string_dtype(df["t"]):
         df["t"] = pd.to_datetime(df["t"], format=timestamp_format)
         # convert time stamps to seconds since first timestamp
@@ -50,8 +47,9 @@ def _parse_timestamp(df: pd.DataFrame, timestamp_format: str = "%Y-%m-%d %H:%M:%
         # rescale time stamps to seconds with optional rescaling
         df["t"] = df["t"] // time_rescale
     elif df["t"].dtype == "int64" or df["t"].dtype == "float64":
-        # rescale time stamps
-        df["t"] = df["t"] // time_rescale
+        # without rescaling, the numbers are the timestamps, also those with decimals
+        if time_rescale != 1:
+            df["t"] = df["t"] // time_rescale
     elif pd.api.types.is_datetime64_any_dtype(df["t"]):
         df["t"] = (df["t"] - df["t"].min()).dt.total_seconds().astype(int)  # rescale to start at 0
         df["t"] = df["t"] // time_rescale
@@ -500,7 +498,7 @@ def df_to_temporal_graph(
     mapped to edge attributes.
 
     Time stamps given as text or dates are converted to whole seconds since the
-    first time stamp. Numeric time stamps keep their unit.
+    first time stamp. Numeric time stamps keep their unit and their decimals.
 
     Args:
         df: pandas.DataFrame with rows containing time-stamped edges and optional edge

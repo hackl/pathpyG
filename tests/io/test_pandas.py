@@ -1083,3 +1083,18 @@ def test_columns_are_exported_in_the_order_of_the_attributes(tmp_path):
     # without a header, the order is the only way to tell the columns apart
     write_csv(static, path_or_buf=tmp_path / "graph.csv", header=False)
     assert (tmp_path / "graph.csv").read_text().splitlines() == ["a,b,0,1,2,3,4,5,6,7", "b,c,10,11,12,13,14,15,16,17"]
+
+
+def test_decimal_timestamps_stay_as_they_are(tmp_path):
+    df = pd.DataFrame({"v": ["a", "a", "b"], "w": ["b", "b", "c"], "t": [0.1, 0.5, 0.9]})
+    events = [("a", "b", 0.1), ("a", "b", 0.5), ("b", "c", 0.9)]
+    assert df_to_temporal_graph(df).temporal_edges == events
+    df.to_csv(tmp_path / "events.csv", index=False)
+    assert read_csv_temporal_graph(str(tmp_path / "events.csv")).temporal_edges == events
+
+
+def test_whole_timestamps_keep_their_type():
+    # protects what was right before
+    df = pd.DataFrame({"v": ["a", "b"], "w": ["b", "c"], "t": [2**60, 2**60 + 1]})
+    assert df_to_temporal_graph(df).data.time.tolist() == [2**60, 2**60 + 1]
+    assert df_to_temporal_graph(df).data.time.dtype == torch.int64
