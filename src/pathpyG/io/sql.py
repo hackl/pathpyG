@@ -124,7 +124,18 @@ def write_sql(g: Graph, db_path: str | Path, edge_table: str = "edges", node_tab
         db_path: Path to the SQL database file.
         edge_table: Name of the table to store edges and edge attributes. Defaults to "edges".
         node_table: Name of the table to store nodes and node attributes. Defaults to "nodes".
+
+    Raises:
+        ValueError: If `edge_table` and `node_table` name the same table. SQLite does not distinguish the
+            upper and lower case of the letters A to Z in the name of a table.
     """
+    # Like SQLite, `bytes.lower` changes the letters A to Z only: "Ä" and "ä" are two tables
+    if edge_table.encode().lower() == node_table.encode().lower():
+        raise ValueError(
+            f"edge_table and node_table must name two different tables, got {edge_table!r} and {node_table!r}. "
+            "SQLite does not distinguish upper and lower case in the names of tables."
+        )
+
     if isinstance(db_path, str):
         db_path = Path(db_path)
     if db_path.exists():

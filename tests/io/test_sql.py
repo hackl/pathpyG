@@ -288,6 +288,35 @@ class TestWriteSql:
             write_sql(g, db_path)
             mock_logger.warning.assert_called_once()
 
+    @pytest.mark.parametrize(("edge_table", "node_table"), [("x", "x"), ("edges", "EDGES"), ("Nodes", "nodes")])
+    def test_write_sql_refuses_one_name_for_both_tables(self, tmp_path, edge_table, node_table):
+        """Test that one name for both tables is an error and that nothing is written."""
+        g = Graph.from_edge_list([("A", "B"), ("B", "C")])
+
+        with pytest.raises(ValueError, match=f"edge_table and node_table .* got '{edge_table}' and '{node_table}'"):
+            write_sql(g, tmp_path / "new.db", edge_table=edge_table, node_table=node_table)
+        assert not (tmp_path / "new.db").exists()
+
+        db_path = tmp_path / "existing.db"
+        write_sql(g, db_path)
+        before = db_path.read_bytes()
+        with pytest.raises(ValueError, match="edge_table and node_table"):
+            write_sql(g, db_path, edge_table=edge_table, node_table=node_table)
+        assert db_path.read_bytes() == before
+
+    @pytest.mark.parametrize(("edge_table", "node_table"), [("x", "x "), ("Äx", "äx"), ("straße", "strasse")])
+    def test_write_sql_accepts_names_that_differ_in_sqlite(self, tmp_path, edge_table, node_table):
+        """Test that names that are two tables in SQLite are still accepted."""
+        db_path = tmp_path / "output.db"
+        g = Graph.from_edge_list([("A", "B"), ("B", "C")])
+        g.data["node_size"] = [5, 6, 7]
+
+        write_sql(g, db_path, edge_table=edge_table, node_table=node_table)
+        g_read = read_sql(str(db_path), edge_table=edge_table, node_table=node_table)
+
+        assert g_read.edges == g.edges
+        assert g_read.data["node_size"].tolist() == [5, 6, 7]
+
     def test_write_read_roundtrip(self, tmp_path):
         """Test that graph can be written and read back."""
         db_path = tmp_path / "roundtrip.db"
