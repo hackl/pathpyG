@@ -779,6 +779,11 @@ def _assigned(graph, key):
     return graph[key].item(), graph["edge_x"].tolist()
 
 
+def _first_time(graph, v, w):
+    """Return the time of the first stored event from `v` to `w`."""
+    return next(t for source, target, t in graph.temporal_edges if (source, target) == (v, w))
+
+
 CALLS = {
     "get_batch": lambda graph: _part(graph.get_batch(1, 5)),
     "get_window": lambda graph: _part(graph.get_window(2, 4)),
@@ -788,7 +793,7 @@ CALLS = {
     "to_undirected": lambda graph: _part(graph.to_undirected()),
     "shuffle_time": _shuffled,
     "set value of edge": lambda graph: _assigned(graph, ("edge_x", "a", "b")),
-    "set value of event": lambda graph: _assigned(graph, ("edge_x", "a", "b", graph["time"][0].item())),
+    "set value of event": lambda graph: _assigned(graph, ("edge_x", "a", "b", _first_time(graph, "a", "b"))),
     "sum": lambda graph: _part(graph + graph),
 }
 CALLS_ON_EDGE_INDEX = {
