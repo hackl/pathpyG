@@ -240,12 +240,6 @@ KNOWN_FAILURES: KnownFailures = {
         "distances from event graph, predecessors from event graph, shuffled distances from event graph",
         "t_one_event",
     ),
-    # ---- 0.3.2: the direction and the contacts of undirected temporal graphs, moving to a device
-    **_known(
-        "0.3.2: the result for an undirected temporal graph is directed, so its m counts every contact twice",
-        "direction after get_window",
-        "t_chain_u t_toy_u t_self_loop_u",
-    ),
     # ---- entries that cannot be built, so that every measure fails; must stay last
     # left out: measures that fail for a reason of a later release even if the entry can be built
     **_known(

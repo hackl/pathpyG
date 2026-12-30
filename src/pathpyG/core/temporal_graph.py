@@ -366,6 +366,33 @@ class TemporalGraph(Graph):
         is_undirected = self.is_undirected() and _has_both_directions(edge_index, self.n, time if timed else None)
         return EdgeIndex(edge_index.contiguous(), sparse_size=(self.n, self.n), is_undirected=is_undirected)
 
+    def _with_attributes(self, data: Data, index: Union[slice, torch.Tensor]) -> "TemporalGraph":
+        """Return a temporal graph of the selected events in `data` with the attributes of this graph.
+
+        Attributes with the prefix `edge_` are cut to the selected events if they hold one value per event.
+        Others, for example a text for the whole graph, are kept as they are. A value of another type with as
+        many entries as events, for example a pandas object, is indexed as it is.
+
+        Args:
+            data: The edge index and the timestamps of the selected events.
+            index: Positions of the selected events in this graph as a slice or a mask.
+        """
+        num_events = self.data.edge_index.size(1)
+        for node_attr in self.node_attrs():
+            data[node_attr] = self.data[node_attr]
+        others = {}
+        for edge_attr in self.edge_attrs():
+            values = self.data[edge_attr]
+            if _has_value_per_event(values, num_events):
+                data[edge_attr] = _select(values, index)
+            else:
+                others[edge_attr] = values[index] if _has_entry_per_event(values, num_events) else values
+        graph = TemporalGraph(data=data, mapping=self.mapping)
+        # The constructor would take these for values of the events if their number is the one of the selected events.
+        for edge_attr, values in others.items():
+            graph.data[edge_attr] = values
+        return graph
+
     def to_static_graph(self, weighted: bool = False, time_window: Optional[Tuple[int, int]] = None) -> Graph:
         """Return weighted time-aggregated instance of [`Graph`][pathpyG.Graph] graph.
 
@@ -466,6 +493,9 @@ class TemporalGraph(Graph):
         edges in a given batch defined by start and (non-inclusive) end, where start
         and end refer to the index of the first and last event in the time-ordered list of events.
 
+        In an undirected graph, the two directions of a contact are two events of this list. The batch
+        is undirected if it holds both directions of all its contacts, and directed otherwise.
+
         Args:
             start_idx: The starting index of the batch (inclusive).
             end_idx: The ending index of the batch (exclusive).
@@ -482,26 +512,15 @@ class TemporalGraph(Graph):
         graph = self._in_time_order()
         index = slice(start_idx, end_idx)
         # Create new Data object with the selected batch of edges and times
-        data = Data(edge_index=graph.data.edge_index[:, index], time=graph.data.time[index])
-
-        # Copy all node attributes
-        for node_attr in self.node_attrs():
-            data[node_attr] = graph.data[node_attr]
-        # Copy only edge attributes for the selected batch
-        for edge_attr in self.edge_attrs():
-            data[edge_attr] = graph.data[edge_attr][index]
-
-        return TemporalGraph(
-            data=data,
-            mapping=self.mapping,
-        )
+        data = Data(edge_index=graph._select_edges(index), time=graph.data.time[index])
+        return graph._with_attributes(data, index)
 
     def get_window(self, start_time: int, end_time: int) -> "TemporalGraph":
         """Return a time window of temporal edges based on start and end timestamps.
 
         Return an instance of the TemporalGraph that captures all time-stamped
         edges in a given time window defined by start and (non-inclusive) end, where start
-        and end refer to the time stamps.
+        and end refer to the time stamps. The window of an undirected graph is undirected.
 
         Args:
             start_time: The starting timestamp of the window (inclusive).
@@ -519,19 +538,9 @@ class TemporalGraph(Graph):
         # While there is a PyG function `Data.snapshot`,
         # we do it manually since it cannot handle numpy arrays as edge attributes.
         edge_mask = (self.data.time >= start_time).logical_and(self.data.time < end_time)
-        # Create a new Data object with the selected edges and times
-        data = Data(
-            edge_index=self.data.edge_index[:, edge_mask],
-            time=self.data.time[edge_mask],
-        )
-        # Copy all node attributes
-        for node_attr in self.node_attrs():
-            data[node_attr] = self.data[node_attr]
-        # Copy only edge attributes for the selected edges
-        for edge_attr in self.edge_attrs():
-            data[edge_attr] = self.data[edge_attr][edge_mask]
-
-        return TemporalGraph(data=data, mapping=self.mapping)
+        # Create a new Data object with the selected edges and times, which its graph sorts by time
+        data = Data(edge_index=self._select_edges(edge_mask), time=self.data.time[edge_mask])
+        return self._with_attributes(data, edge_mask)
 
     def __getitem__(self, key: Union[tuple, str]) -> Any:
         """Return node, edge, temporal edge, or graph attribute.
