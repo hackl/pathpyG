@@ -359,6 +359,31 @@ class TemporalGraph(Graph):
         times = to_numpy(self.data.time).tolist()
         return list(zip(edge_ids[0], edge_ids[1], times))
 
+    @property
+    def num_events(self) -> int:
+        """Return the number of stored events.
+
+        This is the number of entries of `temporal_edges` and of every attribute with one value per event.
+        A contact of an undirected graph is stored as two events, one in each direction, and counts twice.
+        A self-loop is stored once and counts once.
+
+        Returns:
+            int: number of stored events
+
+        Examples:
+            >>> import pathpyG as pp
+            >>> t = pp.TemporalGraph.from_edge_list([("a", "b", 1), ("b", "c", 2), ("c", "c", 3)])
+            >>> t.num_events
+            3
+
+            The undirected graph has two events for each contact between two nodes:
+
+            >>> t.to_undirected().num_events
+            5
+        """
+        # not `data.num_edges`, because `data` can hold an attribute of this name with another number
+        return self.data.edge_index.size(1)
+
     def to(self, device: torch.device) -> "TemporalGraph":
         """Moves all graph data to the specified device (CPU or GPU).
 

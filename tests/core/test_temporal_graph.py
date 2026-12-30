@@ -37,6 +37,49 @@ def test_init():
     assert equal(tgraph.data.edge_weight, torch.tensor([1, 3, 2, 4]))
 
 
+def _check_num_events(graph, expected):
+    assert type(graph.num_events) is int
+    assert graph.num_events == expected
+    assert graph.num_events == len(graph.temporal_edges)
+    assert graph.num_events == len(graph.data.time)
+
+
+def test_num_events_directed():
+    # an event that occurs twice at the same time is stored and counted twice
+    graph = TemporalGraph.from_edge_list([("a", "b", 1), ("a", "b", 1), ("b", "a", 2), ("b", "c", 3)])
+    graph["edge_weight"] = torch.arange(4)
+    _check_num_events(graph, 4)
+    assert graph.num_events == len(graph["edge_weight"])
+    _check_num_events(graph.get_window(1, 3), 3)
+
+
+def test_num_events_does_not_read_an_attribute_num_edges():
+    graph = TemporalGraph.from_edge_list([("a", "b", 1), ("b", "c", 2), ("c", "a", 3)])
+    graph.data["num_edges"] = 7
+    assert graph.data.num_edges == 7
+    _check_num_events(graph, 3)
+
+
+def test_num_events_undirected():
+    graph = TemporalGraph.from_edge_list([("a", "b", 1), ("b", "c", 2)]).to_undirected()
+    assert graph.is_undirected()
+    _check_num_events(graph, 4)
+
+
+def test_num_events_self_loop():
+    graph = TemporalGraph.from_edge_list([("a", "b", 1), ("b", "b", 2)])
+    _check_num_events(graph, 2)
+    # a self-loop is its own opposite direction, so it is stored once
+    _check_num_events(graph.to_undirected(), 3)
+
+
+@pytest.mark.parametrize("mapping, n", [(None, 0), (IndexMap(["a", "b"]), 2)])
+def test_num_events_without_events(mapping, n):
+    graph = TemporalGraph.from_edge_list([], mapping=mapping)
+    assert graph.n == n
+    _check_num_events(graph, 0)
+
+
 def test_from_edge_list():
     tedges = [("a", "b", 1), ("b", "c", 5), ("c", "d", 9), ("c", "e", 9)]
     tgraph = TemporalGraph.from_edge_list(tedges)
