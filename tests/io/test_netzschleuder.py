@@ -144,3 +144,14 @@ def test_time_attr_that_is_no_column_is_refused(netzschleuder, time_attr):
     with pytest.raises(ValueError, match=rf"no attribute '{time_attr}'.*\['t', 'weight'\]"):
         read_netzschleuder_graph("data", time_attr=time_attr)
     assert read_netzschleuder_graph("data", time_attr="t").data.time.tolist() == [20, 40]
+
+
+def test_attributes_with_the_name_of_a_column_that_the_graph_needs_are_named(netzschleuder):
+    netzschleuder("# source, target, time, t\n0, 1, 20, 3\n1, 2, 40, 5\n", "# index\n0\n1\n2\n")
+    with pytest.raises(ValueError, match="columns 'time' and 't' would both be read as the column 't'"):
+        read_netzschleuder_graph("data", time_attr="time")
+    # without timestamps, both are attributes of the edges
+    assert read_netzschleuder_graph("data").edge_attrs() == ["edge_time", "edge_t"]
+    netzschleuder("# source, target, w\n0, 1, 20\n", "# index\n0\n1\n")
+    with pytest.raises(ValueError, match="columns 'target' and 'w' would both be read as the column 'w'"):
+        read_netzschleuder_graph("data")

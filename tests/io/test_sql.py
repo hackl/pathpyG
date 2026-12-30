@@ -251,3 +251,21 @@ def test_missing_timestamp_names_the_column_in_the_database(tmp_path, times):
         table.to_sql("edges", connection, index=False)
     with pytest.raises(ValueError, match="1 of 2 rows have no timestamp in the column 'sent'"):
         read_sql(str(tmp_path / "events.db"), time_name="sent")
+
+
+def test_columns_with_the_name_of_a_column_that_the_graph_needs_are_named(tmp_path):
+    path = str(tmp_path / "events.db")
+    with closing(sqlite3.connect(path)) as connection:
+        table = pd.DataFrame({"source": ["a", "b"], "target": ["b", "c"], "sent": [1, 2], "t": [3, 4]})
+        table.to_sql("edges", connection, index=False)
+        table.rename(columns={"t": "v"}).to_sql("other_edges", connection, index=False)
+        pd.DataFrame({"node_id": ["a", "b", "c"], "v": [1, 2, 3]}).to_sql("nodes", connection, index=False)
+    with pytest.raises(ValueError, match="columns 'sent' and 't' would both be read as the column 't'"):
+        read_sql(path, time_name="sent")
+    with pytest.raises(ValueError, match="columns 'source' and 'v' would both be read as the column 'v'"):
+        read_sql(path, edge_table="other_edges")
+    with pytest.raises(ValueError, match="columns 'node_id' and 'v' would both be read as the column 'v'"):
+        read_sql(path, node_table="nodes")
+    # the names can be exchanged, and without `time_name` both columns are attributes
+    assert read_sql(path, source_name="target", target_name="source").edges == [("b", "a"), ("c", "b")]
+    assert read_sql(path).edge_attrs() == ["edge_sent", "edge_t"]

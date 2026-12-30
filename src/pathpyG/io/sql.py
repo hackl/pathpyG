@@ -10,6 +10,7 @@ from pathpyG.core.graph import Graph
 from pathpyG.core.temporal_graph import TemporalGraph
 from pathpyG.io.pandas import (
     _check_timestamps,
+    _rename_columns,
     add_node_attributes,
     df_to_graph,
     df_to_temporal_graph,
@@ -68,7 +69,8 @@ def read_sql(
     Raises:
         ValueError: If the edge table has a column `index` or `edge_index`, the name under which the graph stores
             its edges. `pandas.DataFrame.to_sql` writes such a column unless it is called with `index=False`.
-            Also if two columns of a table would be stored under the same name, such as `x` and `edge_x`, or
+            Also if two columns of a table would be stored under the same name, such as `x` and `edge_x`, if a
+            column besides those named in the arguments is called `v`, `w` or, with `time_name`, `t`, or
             if `time_rescale` is 0, or if a row has no timestamp in the column `time_name`. Such a table can be
             read with `pandas.read_sql_query` and passed to `df_to_temporal_graph` without these rows.
     """
@@ -76,13 +78,13 @@ def read_sql(
 
     # Read edges
     edge_query = f"SELECT * FROM {edge_table}"
-    edges_df = pd.read_sql_query(edge_query, conn).rename(columns={source_name: "v", target_name: "w"})
+    edges_df = _rename_columns(pd.read_sql_query(edge_query, conn), {source_name: "v", target_name: "w"})
 
     # Create graph
     g: Graph
     if time_name and time_name in edges_df.columns:
         _check_timestamps(edges_df[time_name], time_name)
-        edges_df = edges_df.rename(columns={time_name: "t"})
+        edges_df = _rename_columns(edges_df, {time_name: "t"})
         g = df_to_temporal_graph(df=edges_df, timestamp_format=timestamp_format, time_rescale=time_rescale)
     else:
         if time_name:
@@ -92,7 +94,7 @@ def read_sql(
     # Read and add node attributes if node_table is provided
     if node_table:
         node_query = f"SELECT * FROM {node_table}"
-        nodes_df = pd.read_sql_query(node_query, conn).rename(columns={node_name: "v"})
+        nodes_df = _rename_columns(pd.read_sql_query(node_query, conn), {node_name: "v"})
         add_node_attributes(df=nodes_df, g=g)
 
     conn.close()

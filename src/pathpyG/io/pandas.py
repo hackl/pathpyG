@@ -200,6 +200,20 @@ def _parse_timestamp(
         )
 
 
+def _rename_columns(df: pd.DataFrame, names: dict[Any, str]) -> pd.DataFrame:
+    """Return a table with other column names, or raise a `ValueError` if two columns would get the same name."""
+    renamed = df.rename(columns=names)
+    is_repeated = renamed.columns.duplicated()
+    if is_repeated.any():
+        name = renamed.columns[is_repeated][0]
+        first, second = df.columns[renamed.columns == name][:2]
+        raise ValueError(
+            f"The columns {first!r} and {second!r} would both be read as the column {name!r}. "
+            "Please rename or remove one of them."
+        )
+    return renamed
+
+
 def _attribute_prefixes(df: pd.DataFrame, prefix: str, id_columns: set[str], reserved: set[str]) -> dict[str, str]:
     """Return the attribute columns of a table, each with the prefix that its name lacks.
 

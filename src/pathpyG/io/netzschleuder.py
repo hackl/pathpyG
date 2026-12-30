@@ -13,7 +13,13 @@ import pandas as pd
 
 from pathpyG.core.graph import Graph
 from pathpyG.core.temporal_graph import TemporalGraph
-from pathpyG.io.pandas import _check_timestamps, add_node_attributes, df_to_graph, df_to_temporal_graph
+from pathpyG.io.pandas import (
+    _check_timestamps,
+    _rename_columns,
+    add_node_attributes,
+    df_to_graph,
+    df_to_temporal_graph,
+)
 
 
 def list_netzschleuder_records(base_url: str = "https://networks.skewed.de", **kwargs: Any) -> Union[list, dict]:
@@ -114,8 +120,9 @@ def read_netzschleuder_graph(
         Graph or TemporalGraph object
 
     Raises:
-        ValueError: If the edges have no attribute `time_attr`, or if a row has no timestamp in this column. In
-            the second case, the files of the record can be downloaded, read with pandas, and passed to
+        ValueError: If the edges have an attribute `v` or `w`, or an attribute `t` besides `time_attr`. Also if
+            they have no attribute `time_attr`, or if a row has no timestamp in this column. In the last case,
+            the files of the record can be downloaded, read with pandas, and passed to
             `df_to_temporal_graph` without these rows.
     """
     # build URL
@@ -155,7 +162,7 @@ def read_netzschleuder_graph(
                     )
 
                     # rename columns
-                    edges.rename(columns={"# source": "v", "target": "w"}, inplace=True)
+                    edges = _rename_columns(edges, {"# source": "v", "target": "w"})
                     if timestamps:
                         attributes = [column for column in edges.columns if column not in ("v", "w")]
                         if time_attr not in attributes:
@@ -164,7 +171,7 @@ def read_netzschleuder_graph(
                                 f"`time_attr`. Their attributes are {attributes}."
                             )
                         _check_timestamps(edges[time_attr], time_attr)
-                        edges.rename(columns={time_attr: "t"}, inplace=True)
+                        edges = _rename_columns(edges, {time_attr: "t"})
 
                     # construct graph and assign edge attributes
                     if not timestamps:
