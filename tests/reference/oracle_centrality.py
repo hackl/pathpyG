@@ -111,22 +111,14 @@ def harmonic(spec: GraphSpec) -> dict[Any, float]:
     return nx.harmonic_centrality(simple_graph(spec))
 
 
-def degree(
-    spec: GraphSpec, mode: str = "total", counted: bool = False, undirected_loop_once: bool = False
-) -> dict[Any, float]:
+def degree(spec: GraphSpec, mode: str = "total", counted: bool = False) -> dict[Any, float]:
     """Return the degree divided by n - 1; `mode` is "total", "in" or "out". Origin: networkx.
 
     The total degree of a directed graph is the in-degree plus the out-degree. The only node of a
-    graph has the value 1. A self-loop adds 2 to the total degree; with `undirected_loop_once` it
-    adds 1 if the graph is undirected (by hand: 1 / (n - 1) less for every self-loop of the node).
+    graph has the value 1. A self-loop adds 2 to the total degree.
     """
     functions = {"total": nx.degree_centrality, "in": nx.in_degree_centrality, "out": nx.out_degree_centrality}
-    graph = _graph(spec, counted)
-    values = functions[mode](graph)
-    if undirected_loop_once and not spec.directed:
-        for node, _ in nx.selfloop_edges(graph):
-            values[node] -= 1 / (len(spec.nodes) - 1)
-    return values
+    return functions[mode](_graph(spec, counted))
 
 
 def katz(spec: GraphSpec, alpha: float, counted: bool = False) -> dict[Any, float]:

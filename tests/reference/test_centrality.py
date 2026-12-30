@@ -4,7 +4,7 @@ from __future__ import annotations
 
 from dataclasses import dataclass
 from itertools import product
-from typing import Any, Callable
+from typing import Any
 
 import networkx as nx
 import pytest
@@ -86,15 +86,6 @@ def assert_same_as_one_of(value: Any, accepted: list[Any], tol: float = 1e-9) ->
         except AssertionError as error:
             messages.append(str(error))
     raise AssertionError("no accepted convention holds: " + " | ".join(dict.fromkeys(messages)))
-
-
-def merged_or_counted(measure: Callable[..., dict], spec: GraphSpec, *args: Any) -> list[dict]:
-    """Return the values with parallel edges merged and with every parallel edge counted.
-
-    Degrees and matrices of pathpyG count every parallel edge, but whether that also holds for the
-    measures it takes from networkx is not decided. Without parallel edges both values are equal.
-    """
-    return [measure(spec, *args, counted=counted) for counted in (False, True)]
 
 
 ########################################################################################
@@ -258,6 +249,8 @@ def test_betweenness_refuses_an_unknown_source():
 
 ########################################################################################
 # Centralities forwarded to networkx
+#
+# Parallel edges are merged for all of them, although the degrees and matrices of pathpyG count every one.
 ########################################################################################
 
 
@@ -273,32 +266,27 @@ def test_harmonic(spec):
 
 @pytest.mark.parametrize("spec", known_cases("degree", zoo.static()))
 def test_degree(spec):
-    # not decided: parallel edges merged or counted, an undirected self-loop counted twice (networkx) or
-    # once (the degrees of pathpyG)
-    accepted = [
-        oracle.degree(spec, counted=counted, undirected_loop_once=once)
-        for counted, once in product((False, True), repeat=2)
-    ]
-    assert_same_as_one_of(adapter.forwarded_node_centrality(spec, "degree_centrality"), accepted)
+    # an undirected self-loop counts twice, as in networkx; the degrees of pathpyG count it once
+    assert_same(adapter.forwarded_node_centrality(spec, "degree_centrality"), oracle.degree(spec))
 
 
 @pytest.mark.parametrize("spec", known_cases("in_degree", zoo.static(directed=True)))
 def test_in_degree(spec):
     value = adapter.forwarded_node_centrality(spec, "in_degree_centrality")
-    assert_same_as_one_of(value, merged_or_counted(oracle.degree, spec, "in"))
+    assert_same(value, oracle.degree(spec, "in"))
 
 
 @pytest.mark.parametrize("spec", known_cases("out_degree", zoo.static(directed=True)))
 def test_out_degree(spec):
     value = adapter.forwarded_node_centrality(spec, "out_degree_centrality")
-    assert_same_as_one_of(value, merged_or_counted(oracle.degree, spec, "out"))
+    assert_same(value, oracle.degree(spec, "out"))
 
 
 @pytest.mark.parametrize("spec", known_cases("katz", zoo.static(min_nodes=1)))
 def test_katz(spec):
     # networkx iterates; the options make it precise enough and show that they are passed on
     value = adapter.forwarded_node_centrality(spec, "katz_centrality", alpha=0.2, tol=1e-12, max_iter=10_000)
-    assert_same_as_one_of(value, merged_or_counted(oracle.katz, spec, 0.2), tol=1e-8)
+    assert_same(value, oracle.katz(spec, 0.2), tol=1e-8)
 
 
 @pytest.mark.parametrize(
@@ -306,19 +294,19 @@ def test_katz(spec):
 )
 def test_eigenvector(spec):
     value = adapter.forwarded_node_centrality(spec, "eigenvector_centrality", tol=1e-12, max_iter=10_000)
-    assert_same_as_one_of(value, merged_or_counted(oracle.eigenvector, spec), tol=1e-8)
+    assert_same(value, oracle.eigenvector(spec), tol=1e-8)
 
 
 @pytest.mark.parametrize("spec", known_cases("laplacian", zoo.static(directed=False, min_edges=1)))
 def test_laplacian(spec):
     value = adapter.forwarded_node_centrality(spec, "laplacian_centrality")
-    assert_same_as_one_of(value, merged_or_counted(oracle.laplacian, spec))
+    assert_same(value, oracle.laplacian(spec))
 
 
 @pytest.mark.parametrize("spec", known_cases("subgraph", zoo.static(directed=False, min_nodes=1)))
 def test_subgraph(spec):
     value = adapter.forwarded_node_centrality(spec, "subgraph_centrality")
-    assert_same_as_one_of(value, merged_or_counted(oracle.subgraph, spec))
+    assert_same(value, oracle.subgraph(spec))
 
 
 @pytest.mark.parametrize("spec", known_cases("global_reaching", zoo.static(min_edges=1)))
