@@ -217,7 +217,6 @@ _ID_LOOKUPS = ("number of IDs", "ID to index", "index to ID", "indices to IDs", 
 
 _DROPPED = "0.3.2: an empty first walk drops the last edge of another walk"
 _MINUS_ONE = "0.3.2: append_walks counts -1 edges for an empty walk"
-_LENGTHS = "0.3.2: walks and weights of different lengths are accepted"
 _UNSORTED = "0.3.2: lift_order_edge_index is wrong if the edges are not sorted"
 _ROUNDED = "0.3.3 block 2: path weights are rounded to float32"
 _MIXED = "0.3.3 block 2: IDs of mixed types are accepted and become text"
@@ -266,11 +265,6 @@ KNOWN_FAILURES: KnownFailures = {
     **_known(_DROPPED, ("walk edges",), _via("empty_first", "append_walks")),
     **_known(_MINUS_ONE, ("walk lengths",), _via("empty_first", "append_walks", "both")),
     **_known(_MINUS_ONE, ("walk lengths",), _via("empty_middle", "append_walks")),
-    **_known(_LENGTHS, ("unmatched weights",), _via("too_few_weights", "append_walks", "from_walks")),
-    **_known(_LENGTHS, ("unmatched weights",), _via("too_many_weights", "append_walks", "from_walks")),
-    ("unmatched counts", "five_nodes_counted_as_four"): (
-        "0.3.2: from_walks accepts node counts that do not add up to the number of nodes"
-    ),
     **_known(_ROUNDED, ("walk weights",), _via("large_weights", *ROUTES)),
     **_known(_NO_MAPPING, ("text without mapping",), ("append_walk", "append_walks")),
     **_known(_NO_WALKS, _STORED, _via("no_walks", "append_walks")),

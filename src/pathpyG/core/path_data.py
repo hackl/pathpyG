@@ -127,12 +127,19 @@ class PathData:
             node_seqs: List or tuple of lists or tuples of node IDs
             weights: List or tuple of weights for each walk
 
+        Raises:
+            ValueError: If the number of weights differs from the number of walks. None of the walks is
+                stored in this case.
+
         Examples:
             >>> import pathpyG as pp
             >>> mapping = pp.IndexMap(["a", "b", "c", "d", "e"])
             >>> walks = pp.PathData(mapping)
             >>> walks.append_walks([["a", "c", "d"], ["b", "c", "e"]], [2.0, 1.0])
         """
+        if len(node_seqs) != len(weights):
+            raise ValueError(f"got {len(node_seqs)} walks, but {len(weights)} weights")
+
         idx_seqs = torch.cat(
             [self.mapping.to_idxs(seq, device=self.data.edge_index.device) for seq in node_seqs]
         ).unsqueeze(1)
@@ -181,6 +188,10 @@ class PathData:
         Returns:
             PathData: The walks, stored as a single DAG with one component per walk.
 
+        Raises:
+            ValueError: If the number of weights differs from the number of walks, or if
+                `num_nodes_per_walk` does not add up to the number of nodes in `node_sequence`.
+
         Examples:
             >>> import torch
             >>> import pathpyG as pp
@@ -199,6 +210,14 @@ class PathData:
                 (node_sequence.size(0),), node_sequence.size(1), dtype=torch.long, device=device
             )
         flat_node_sequence = node_sequence.reshape(-1)
+        num_counted_nodes = int(num_nodes_per_walk.sum().item())
+        if num_counted_nodes != flat_node_sequence.numel():
+            raise ValueError(
+                f"`num_nodes_per_walk` adds up to {num_counted_nodes} nodes, "
+                f"but `node_sequence` has {flat_node_sequence.numel()}"
+            )
+        if weights is not None and weights.numel() != num_nodes_per_walk.numel():
+            raise ValueError(f"got {num_nodes_per_walk.numel()} walks, but {weights.numel()} weights")
 
         path_data = cls(mapping=mapping, device=device)
         num_edges_per_walk = num_nodes_per_walk - 1
