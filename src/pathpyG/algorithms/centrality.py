@@ -20,12 +20,12 @@ Example:
         ('a', 'b', 7)
     ])
 
-    bw_t = pp.algorithms.temporal_betweenness_centrality(g, delta=1)
-    cl_t = pp.algorithms.temporal_closeness_centrality(g, delta=1)
+    bw_t = pp.algorithms.centrality.temporal_betweenness_centrality(g, delta=1)
+    cl_t = pp.algorithms.centrality.temporal_closeness_centrality(g, delta=1)
 
     static_graph = g.to_static_graph()
-    bw_s = pp.algorithms.betweenness_centrality(static_graph)
-    bw_s = pp.algorithms.closeness_centrality(static_graph)
+    bw_s = pp.algorithms.centrality.betweenness_centrality(static_graph)
+    bw_s = pp.algorithms.centrality.closeness_centrality(static_graph)
     ```
 
 Centralities that this module does not define, such as `degree_centrality` or `katz_centrality`, are computed
@@ -118,7 +118,7 @@ def betweenness_centrality(graph: Graph, sources: list[str] | None = None) -> di
         import pathpyG as pp
         graph = pp.Graph.from_edge_list([('a', 'b'), ('b', 'c'),
                             ('b', 'd'), ('c', 'e'), ('d', 'e')])
-        bw = pp.algorithms.betweenness_centrality(graph)
+        bw = pp.algorithms.centrality.betweenness_centrality(graph)
         ```
     """
     bw: dict[str, float] = dict.fromkeys(graph.nodes, 0.0)
@@ -226,7 +226,7 @@ def temporal_betweenness_centrality(graph: TemporalGraph, delta: int = 1) -> dic
         import pathpyG as pp
         t = pp.TemporalGraph.from_edge_list([('a', 'b', 1), ('b', 'c', 2),
                             ('b', 'd', 2), ('c', 'e', 3), ('d', 'e', 3)])
-        bw = pp.algorithms.temporal_betweenness_centrality(t, delta=1)
+        bw = pp.algorithms.centrality.temporal_betweenness_centrality(t, delta=1)
         ```
     """
     # generate temporal event DAG
@@ -350,7 +350,7 @@ def temporal_closeness_centrality(graph: TemporalGraph, delta: int) -> dict[str,
         import pathpyG as pp
         t = pp.TemporalGraph.from_edge_list([('a', 'b', 1), ('b', 'c', 2),
                             ('b', 'd', 2), ('c', 'e', 3), ('d', 'e', 3)])
-        cl = pp.algorithms.temporal_closeness_centrality(t, delta=1)
+        cl = pp.algorithms.centrality.temporal_closeness_centrality(t, delta=1)
         ```
     """
     centralities = dict()
