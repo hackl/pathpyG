@@ -111,25 +111,20 @@ def degree_generating_function(spec: GraphSpec, x: float, mode: str) -> float:
     return math.fsum(x**d for d in degrees) / len(degrees)
 
 
-def degree_assortativity(spec: GraphSpec, mode: str, both_ways: bool = False) -> float:
+def degree_assortativity(spec: GraphSpec, mode: str) -> float:
     """Return the Pearson correlation of the degrees at the two ends of an edge.
 
     Directed: the correlation over the edges between the degree of the source and the degree of
-    the target, both in the given mode. For "in" and "out" this is networkx'
+    the target, both in the given mode (decided, also for "total"). For "in" and "out" this is networkx'
     `degree_assortativity_coefficient(G, x=mode, y=mode)`. Undirected: every edge counts in both
     directions, which gives Equation 10.27 in Newman's "Networks", the formula pathpyG documents.
 
-    With `both_ways`, the direction of the edges is ignored and every directed edge counts in both
-    directions too. For the mode "total" it is not decided which of the two is meant.
-
-    NaN if the degrees at one end do not vary (for example in a regular graph) or if there is no
+    NaN (decided) if the degrees at one end do not vary (for example in a regular graph) or if there is no
     edge, because the correlation is 0 / 0 there; networkx returns NaN for a regular graph.
     Origin: formula, in integer arithmetic up to the last step.
     """
     degrees = degree_sequence(spec, mode)
     pairs = [(degrees[node], degrees[neighbor]) for node, neighbor in edge_ends(spec)]
-    if both_ways and spec.directed:
-        pairs += [(y, x) for x, y in pairs]
     count = len(pairs)
     sum_x, sum_y = sum(x for x, _ in pairs), sum(y for _, y in pairs)
     covariance = count * sum(x * y for x, y in pairs) - sum_x * sum_y

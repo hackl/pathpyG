@@ -21,20 +21,13 @@ def known(reason: str, measures: str, names: str) -> dict[tuple[str, str], str]:
 
 NO_GRAPH = "0.3.3 block 2: IndexMap([]) raises an IndexError, so a graph without nodes cannot be built from its IDs"
 OUT_OF_RANGE = "0.3.2: the formula for undirected graphs is applied to a directed graph (results down to -9.5)"
-TOTAL_DEFINITION = (
-    "0.3.3 block 3: results down to -6.4 for the total degree of a directed graph (a definition is needed: "
-    "along the edges, or every edge in both directions)"
-)
-NO_VARIANCE = (
-    "0.3.3 block 3: ZeroDivisionError if all degrees are equal or there is no edge (the result is to be decided)"
-)
+NO_VARIANCE = "0.3.2: ZeroDivisionError instead of nan if the degrees at one end are all equal or there is no edge"
 SINGLE_PRECISION = "0.3.2: sums in single precision cancel, 0.0320 instead of 0.0129"
 NO_EDGE = "0.3.3 block 3: ZeroDivisionError for a graph without edges (the result is to be decided)"
 OVERFLOW = "0.3.2: the product of two degrees overflows 32 bits, -17949.2 instead of 25000.5"
 NO_BACKLINK = "0.3.2: 1 is subtracted from the out-degree for every edge, also if no edge leads back (results below 0)"
 BACKLINK_DEFINITION = (
-    "0.3.3 block 3: the results fit no reading of 'exclude the backlink' (a definition is needed: "
-    "the edge back, or the edge of arrival)"
+    "0.3.3 block 3: the modes follow different readings of 'exclude the backlink' (one reading for all modes is needed)"
 )
 SELF_LOOP = "0.3.2: a self-loop counts as a neighbour and closes triads (coefficients up to 1.5)"
 PARALLEL = "0.3.2: parallel edges count in the degree but not in the triads, 1/3 instead of 1"
@@ -52,13 +45,8 @@ KNOWN_FAILURES: KnownFailures = {
     **known(
         OUT_OF_RANGE,
         "assortativity total",
-        "path3_d isolated_last_d isolated_first_d two_components_d toy_d",
-    ),
-    # the two readings of the mode "total" differ here, and today's values fit neither
-    **known(
-        TOTAL_DEFINITION,
-        "assortativity total",
-        "star_d self_loop_d parallel_d int_ids_d bidirectional_d two_sources_d cycle_tail_d",
+        "path3_d star_d self_loop_d isolated_last_d isolated_first_d two_components_d parallel_d toy_d int_ids_d "
+        "bidirectional_d two_sources_d cycle_tail_d",
     ),
     **known(
         NO_VARIANCE,
@@ -87,16 +75,12 @@ KNOWN_FAILURES: KnownFailures = {
         "neighbor degree without backlink out, neighbor degree without backlink total",
         "large_hub_u",
     ),
-    # Both readings of the backlink agree on these graphs. A fix has to choose one, though, and then also removes
-    # the entries of BACKLINK_DEFINITION; the same holds for the mode "total" of the assortativity above.
     **known(
         NO_BACKLINK,
         "neighbor degree without backlink out",
-        "edge_d path3_d triangle_d star_d diamond_d complete4_d isolated_last_d isolated_first_d two_components_d "
-        "parallel_d toy_d int_ids_d two_sources_d cycle_tail_d",
+        "edge_d path3_d triangle_d star_d diamond_d complete4_d self_loop_d isolated_last_d isolated_first_d "
+        "two_components_d parallel_d toy_d int_ids_d bidirectional_d two_sources_d cycle_tail_d",
     ),
-    # the readings differ here, and today's values fit none of them
-    **known(BACKLINK_DEFINITION, "neighbor degree without backlink out", "self_loop_d bidirectional_d"),
     **known(BACKLINK_DEFINITION, "one reading", "backlink"),
     # generating function
     **known(INTEGER, "integer argument", "0 1 2"),
@@ -280,15 +264,12 @@ def test_degree_generating_function_rejects_text():
 ########################################################################################
 
 
+@pytest.mark.filterwarnings("error::RuntimeWarning")
 @pytest.mark.parametrize("mode, spec", mode_cases("assortativity", [*DEGREE_GRAPHS, NEARLY_REGULAR]))
 def test_degree_assortativity(mode, spec):
-    # For the mode "total" of a directed graph it is not decided whether an edge counts in one or both directions.
-    readings = (False, True) if mode == "total" else (False,)
-    assert_one_of(
-        lambda: adapter_statistics.degree_assortativity(spec, mode),
-        [oracle_statistics.degree_assortativity(spec, mode, both_ways) for both_ways in readings],
-        SINGLE,
-    )
+    # The correlation runs along the edges in every mode, and an undefined value (0 / 0) is NaN.
+    value = adapter_statistics.degree_assortativity(spec, mode)
+    assert_same(value, oracle_statistics.degree_assortativity(spec, mode), SINGLE)
 
 
 def neighbor_degrees(spec, mode, backlinks):
@@ -309,18 +290,21 @@ def test_mean_neighbor_degree(mode, spec):
     )
 
 
-# It is not decided which edge is the backlink in a directed graph. In the modes "in" and "total" pathpyG
-# returns today what the reading "end of arrival" gives, so only the mode "out" is certainly wrong.
+#: Which edge is left out of the degree of a neighbour in each mode of a directed graph (decided for 0.3.2).
+#: One reading for all modes is not decided yet.
+DECIDED_BACKLINK = {"in": "end of arrival", "out": "edge back", "total": "end of arrival"}
+
+
 @pytest.mark.parametrize("mode, spec", mode_cases("neighbor degree without backlink", [*DEGREE_GRAPHS, LARGE_HUB]))
 def test_mean_neighbor_degree_without_backlink(mode, spec):
     assert_one_of(
         lambda: adapter_statistics.mean_neighbor_degree(spec, mode, exclude_backlink=True),
-        neighbor_degrees(spec, mode, BACKLINK_READINGS),
+        neighbor_degrees(spec, mode, [DECIDED_BACKLINK[mode]]),
     )
 
 
-# The tests above accept every reading for each graph alone. Whatever is decided, one reading has to explain
-# the results for all graphs and all modes.
+# The test above has one reading for each mode, but not the same for all. Whatever is decided, one reading
+# has to explain the results for all graphs and all modes.
 @pytest.mark.parametrize(
     "option", used_cases("one reading", [SimpleNamespace(name="all"), SimpleNamespace(name="backlink")])
 )
