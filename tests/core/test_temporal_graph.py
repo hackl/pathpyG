@@ -1,6 +1,7 @@
 from __future__ import annotations
 
 import copy
+import itertools
 import pickle
 import warnings
 from collections import Counter, OrderedDict, defaultdict, deque, namedtuple
@@ -793,6 +794,44 @@ def _assert_sum_of_events(total, first, second):
 
 
 @pytest.mark.parametrize("num_nodes", [4, None])
+@pytest.mark.parametrize(
+    "value",
+    ["title", torch.tensor([7, 8]), [7, 8, 9], np.arange(3), {"a": 1}, torch.arange(4.0), torch.zeros(3, 7)],
+    ids=["text", "tensor", "list", "array", "dict", "per node", "rows"],
+)
+def test_sum_of_windows_leaves_out_values_of_the_whole_graph(value, num_nodes):
+    """Windows and batches share these values with the graph, and a sum would append one to the other."""
+    graph = _graph_for_sums(num_nodes)
+    graph.data["label"] = value
+    parts = [
+        *(graph.get_window(first, last) for first, last in ((1, 3), (2, 5), (4, 5), (1, 7), (8, 9))),
+        *(graph.get_batch(first, last) for first, last in ((0, 2), (1, 4), (5, 6))),
+        graph.get_window(1, 5).get_batch(1, 3),
+    ]
+    for first, second in itertools.product(parts, parts):
+        total = first + second
+        assert "label" not in total.data
+        _assert_sum_of_events(total, first, second)
+        assert first.data["label"] is second.data["label"] is value
+
+
+@pytest.mark.parametrize("value", ["T", torch.tensor([7, 8])])
+def test_sum_of_windows_after_a_value_of_the_whole_graph_is_deleted(value):
+    """A window can lack a value that it had from its graph, and then the sum has nothing to leave out."""
+    graph = _graph_for_sums(4)
+    graph.data["label"] = value
+    first, second, other = graph.get_window(1, 3), graph.get_window(3, 7), graph.get_batch(0, 4)
+    del first.data["label"], other.data["label"]
+    for left, right in itertools.product((first, second, other), repeat=2):
+        total = left + right
+        assert "label" not in total.data
+        _assert_sum_of_events(total, left, right)
+    # a value that is assigned later belongs to the window itself
+    first.data["label"] = other.data["label"] = torch.tensor([1, 2, 3])
+    assert (first + other)["label"].tolist() == [1, 2, 3, 1, 2, 3]
+
+
+@pytest.mark.parametrize("num_nodes", [4, None])
 def test_sum_of_a_graph_and_its_window(num_nodes):
     """A window always stores its number of nodes. The graph that it was taken from can lack it."""
     graph = _graph_for_sums(num_nodes)
@@ -800,6 +839,31 @@ def test_sum_of_a_graph_and_its_window(num_nodes):
         _assert_sum_of_events(graph + part, graph, part)
         _assert_sum_of_events(part + graph, part, graph)
     assert ("num_nodes" in graph.data) == (num_nodes is not None)
+
+
+def test_sum_of_windows_joins_their_own_values():
+    """A sum leaves out only what a window has from its graph, and not what was assigned to the window."""
+    graph = _graph_for_sums(4)
+    graph.data["label"] = torch.tensor([7, 8])
+    first, second = graph.get_window(1, 3), graph.get_window(3, 7)
+    first.data["label"], second.data["label"] = torch.tensor([1, 2, 3]), torch.tensor([4])
+    assert (first + second)["label"].tolist() == [1, 2, 3, 4]
+    with pytest.raises(AttributeError, match="not compatible"):
+        first + graph.get_window(3, 7)
+
+
+@pytest.mark.parametrize("num_events", [1, 2, 4, 5, 6])
+def test_sum_of_windows_joins_attributes_with_the_prefix_of_the_events(num_events):
+    """An attribute with the prefix `edge_` that has no value per event is joined, unlike one without a prefix.
+
+    Two windows with three events are left out: their sum would take the three values for those of the events.
+    """
+    graph = _graph_for_sums(4)
+    graph.data["edge_levels"] = torch.tensor([3, 2, 1])
+    window = graph.get_window(1, 1 + num_events)
+    total = window + window
+    _assert_sum_of_events(total, window, window)
+    assert total["edge_levels"].tolist() == [3, 2, 1, 3, 2, 1]
 
 
 def test_sum_with_a_static_graph_is_refused():
@@ -2459,3 +2523,193 @@ def test_attribute_that_the_constructor_sorted_belongs_to_the_events():
     assert graph["cost"] == [10, 20, 30] and not graph._is_value_of_graph("cost")
     graph.data["cost"] = "high"
     assert graph._is_value_of_graph("cost")
+
+
+def _graph_with_values(num_events=6, num_nodes=5):
+    """Return a graph with values of the whole graph, some of which have as many entries as a part has events."""
+    graph = _graph_with(list(range(num_events)), "edge_x", torch.arange(num_events), num_nodes)
+    for name, value in VALUES_OF_THE_GRAPH.items():
+        graph.data[name] = value
+    return graph
+
+
+def _assert_values_of_graph(graph, left_out=()):
+    """Check that the graph shares the values of the whole graph."""
+    assert all(graph.data[name] is value for name, value in VALUES_OF_THE_GRAPH.items())
+    assert not any(name in graph.data for name in left_out)
+
+
+@pytest.mark.parametrize("num_nodes", [5, 9])
+def test_parts_keep_attributes_without_a_prefix(num_nodes):
+    """The content of a window does not depend on the number of its events. All lengths from 0 to 6 occur."""
+    graph = _graph_with_values(num_nodes=num_nodes)
+    graph.data["cost"] = torch.arange(6.0)
+    graph.data["pair_index"] = torch.zeros(2, 6)
+    graph["codes"] = list("abcdef")
+    graph["e_id"] = torch.arange(6)
+    left_out = ("cost", "pair_index", "codes", "e_id")
+    for num_events in range(7):
+        for part in (graph.get_window(0, num_events), graph.get_batch(0, num_events)):
+            assert part.num_events == num_events and part.n == num_nodes
+            assert part["edge_x"].tolist() == list(range(num_events))
+            _assert_values_of_graph(part, left_out)
+            # a value is recognised again, whatever the number of events in between
+            for smaller in (part.get_window(0, 2), part.get_batch(0, 1), part.get_window(3, 5).get_batch(0, 9)):
+                _assert_values_of_graph(smaller, left_out)
+
+
+def test_parts_keep_values_in_a_graph_with_as_many_nodes_as_events():
+    """The length does not say that the values belong to the events, so they are kept with all entries."""
+    graph = _graph_with([3, 1, 2], "cost", torch.tensor([30, 10, 20]), num_nodes=3)
+    graph["x"] = torch.arange(3)
+    graph["e_id"] = torch.arange(3)
+    for part in (graph.get_window(1, 3), graph.get_batch(0, 3), graph.get_batch(1, 2).get_batch(0, 1)):
+        assert part["cost"] is graph["cost"] and part["x"] is graph["x"] and "e_id" not in part.data
+
+
+@pytest.mark.parametrize("num_events", [0, 1])
+def test_parts_of_a_graph_with_at_most_one_event_keep_attributes_without_a_prefix(num_events):
+    graph = _graph_with_values(num_events)
+    graph["cost"] = torch.ones(num_events)
+    graph["e_id"] = torch.arange(num_events)
+    for part in (graph.get_window(0, 9), graph.get_window(5, 9), graph.get_batch(0, 1)):
+        _assert_values_of_graph(part, ("e_id",))
+        assert part["cost"] is graph["cost"]
+    # the constructor sorts a value of one event, which says nothing about the value
+    assert _graph_with([4], "y", torch.tensor([7.0])).get_window(4, 5)["y"].tolist() == [7.0]
+
+
+def test_values_that_the_constructor_sorted_are_left_out_of_parts():
+    graph = _graph_with([3, 1, 2], "cost", torch.tensor([30, 10, 20]))
+    assert "cost" not in graph.get_window(1, 3).data and "cost" not in graph.get_batch(0, 2).data
+    # the sum of graphs with as many events as nodes knows that these are values of the events
+    total = _graph_with([1, 2], "cost", torch.tensor([1, 2])) + _graph_with([3, 4], "cost", torch.tensor([3, 4]))
+    assert total["cost"].tolist() == [1, 2, 3, 4] and "cost" not in total.get_batch(0, 3).data
+
+
+def test_parts_of_events_in_another_order_keep_values_of_the_whole_graph():
+    """Times that are written into the data object make `get_batch` use a sorted copy of the graph."""
+    graph = _graph_with_values().get_batch(0, 5)
+    graph.data.edge_time = torch.tensor([5, 4, 3, 2, 1])
+    for part in (graph.get_batch(0, 2), graph.get_window(1, 3)):
+        assert part["edge_x"].tolist() == [4, 3]
+        _assert_values_of_graph(part)
+
+
+def test_new_value_in_place_of_a_value_of_the_whole_graph():
+    """The library knows only the value that it copied. The length decides about a value that replaces it."""
+    window = _graph_with_values().get_window(0, 2)
+    window["y"] = torch.tensor([3.0, 4.0])
+    window["names"] = ["r", "s", "t"]
+    part = window.get_window(0, 1)
+    assert "y" not in part.data and part["names"] is window["names"]
+    assert "y" in _graph_with_values().get_window(0, 2).get_window(0, 1).data
+
+
+@pytest.mark.parametrize(
+    "duplicate", [lambda graph: graph.to("cpu"), copy.copy, copy.deepcopy, lambda graph: pickle.loads(pickle.dumps(graph))]
+)
+def test_copy_of_a_window_knows_the_values_of_the_whole_graph(duplicate):
+    window = duplicate(_graph_with_values().get_window(0, 2))
+    assert window.get_window(0, 1)["y"].tolist() == [1.0, 2.0]
+
+
+def test_moved_window_knows_the_values_of_the_whole_graph():
+    graph = _graph_with_values()
+    window, other = graph.get_window(0, 2), graph.get_window(0, 2)
+    window["names"] = ["t", "u"]
+    window.to("meta")
+    assert window["y"].device.type == "meta" and window._is_value_of_graph("y")
+    assert not window._is_value_of_graph("names")
+    # the other window of the same graph is not changed
+    assert other["y"] is graph["y"] and other._is_value_of_graph("y")
+
+
+def test_window_with_values_of_the_whole_graph_allows_new_times():
+    """The values are known not to belong to the events, so they stay, without an error or a warning."""
+    for num_events in (2, 5):
+        window = _graph_with_values().get_window(0, num_events)
+        with warnings.catch_warnings():
+            warnings.simplefilter("error")
+            window["edge_time"] = list(range(num_events))[::-1]
+            window.shuffle_time()
+        assert sorted(window["edge_x"].tolist()) == list(range(num_events))
+        _assert_values_of_graph(window)
+
+
+def test_parts_of_an_undirected_graph_keep_values_of_the_whole_graph():
+    graph = _graph_with_values(3).to_undirected()
+    for name, value in VALUES_OF_THE_GRAPH.items():
+        graph.data[name] = value
+    window = graph.get_window(0, 1)
+    assert window.is_undirected() and window.num_events == 2
+    _assert_values_of_graph(window)
+    _assert_values_of_graph(window.get_batch(0, 1))
+
+
+def test_parts_keep_a_value_with_the_name_of_a_property_of_pyg():
+    graph = _graph_with([1, 2, 3], "edge_x", torch.arange(3))
+    graph.data["num_edges"] = 42
+    window = graph.get_window(1, 3)
+    assert window.data["num_edges"] == 42 and window.num_events == 2 and window["edge_x"].tolist() == [0, 1]
+    assert window.get_window(1, 2).num_events == 1
+
+
+VALUES_OF_THE_GRAPH_WITH_A_PREFIX = {
+    "edge_kind": "mail",
+    "edge_palette": ["red", "blue"],
+    "edge_levels": torch.tensor([0.5, 1.5, 2.5]),
+    "edge_limits": np.arange(4),
+    "edge_pair": Pair(5, 7),
+    "edge_size": torch.Size([1, 2, 3, 4, 5, 6]),
+    "edge_label_index": torch.tensor([[0, 1, 2], [4, 4, 4]]),
+    "edge_series": pd.Series([1, 2, 3, 4, 5]),
+    "edge_count": torch.tensor([7, 8]),
+}
+
+
+@pytest.mark.parametrize("num_events", range(7))
+def test_parts_keep_values_of_the_graph_with_the_prefix_of_the_events(num_events):
+    """A value that is not per event is in every part, also if the part has as many events as it has entries."""
+    graph = _graph_with([0, 1, 2, 3, 4, 5], "edge_x", torch.arange(6))
+    values = VALUES_OF_THE_GRAPH_WITH_A_PREFIX
+    for name, value in values.items():
+        graph.data[name] = value
+
+    def assert_kept(result):
+        assert all(result.data[name] is value for name, value in values.items())
+
+    for part in (graph.get_window(0, num_events), graph.get_batch(0, num_events)):
+        for size in range(num_events + 1):
+            assert_kept(part.get_window(0, size))
+            assert_kept(part.get_batch(0, size))
+        with warnings.catch_warnings():
+            warnings.simplefilter("error")
+            part["edge_time"] = list(range(num_events))[::-1]
+        assert_kept(part)
+        assert part["edge_x"].tolist() == list(range(num_events))[::-1]
+        # times that are written into the data are sorted in a copy
+        part.data.edge_time = torch.arange(num_events).flip(0)
+        assert_kept(part.get_batch(0, num_events))
+
+
+def test_parts_keep_a_sparse_tensor_with_one_column_per_event():
+    """The columns of a sparse tensor in the CSR layout cannot be cut, so a part has all of them."""
+    graph = _graph_with([1, 2, 3], "edge_x", torch.arange(3))
+    columns = torch.arange(1.0, 7.0).reshape(2, 3).to_sparse_csr()
+    graph.data["edge_column_index"] = columns
+    for part in (graph.get_window(1, 3), graph.get_batch(0, 2), graph.get_batch(0, 1), graph.get_window(8, 9)):
+        assert part["edge_x"].tolist() == list(range(part.num_events))
+        assert part["edge_column_index"] is columns
+
+
+def test_rows_of_a_value_of_the_whole_graph_allow_new_times_of_a_window():
+    """The graph has no value per event in these attributes, so the size of a window makes none of them unclear."""
+    graph = _graph_with([1, 2, 3, 4, 5], "edge_x", torch.arange(5))
+    values = {"pair_index": torch.zeros(3, 7), "square_index": torch.zeros(3, 3)}
+    for name, value in values.items():
+        graph.data[name] = value
+    window = graph.get_window(1, 4)
+    window["edge_time"] = [3, 2, 1]
+    assert window["edge_x"].tolist() == [2, 1, 0]
+    assert all(window[name] is value for name, value in values.items())

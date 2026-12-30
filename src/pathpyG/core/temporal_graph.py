@@ -325,8 +325,13 @@ class TemporalGraph(BaseGraph):
         self._has_paired_events = self._are_events_paired()
 
     def _has_value_per_event(self, name: str) -> bool:
-        """Return whether an attribute of any type has one entry per stored event."""
+        """Return whether an attribute of any type has one entry per stored event.
+
+        A value that an operation copied to this graph as a value of the whole graph has none, whatever its length.
+        """
         values = self.data[name]
+        if self._copied_values.get(name) is values:
+            return False
         is_nested = isinstance(values, torch.Tensor) and values.is_nested
         if isinstance(values, (torch.Tensor, np.ndarray, TensorFrame)) and not is_nested:
             return self._edge_dim(name) is not None
@@ -335,19 +340,35 @@ class TemporalGraph(BaseGraph):
         return not is_single_value and _has_entry_per_event(values, self.num_events)
 
     def _is_value_of_graph(self, name: str) -> bool:
-        """Return whether an attribute without a prefix belongs to the graph and not to its events.
+        """Return whether an attribute belongs to the graph and not to its nodes or events.
 
-        Such an attribute stays valid for a part of the events, because the nodes stay the same. It can also hold one
-        value per node, such as `x`. An attribute with one value per event belongs to the events if the constructor or
-        a sum sorted it with them, or if the graph has another number of nodes than events. The length of a value says
-        nothing if there is at most one event. The `e_id` that the loaders of PyG add always belongs to the events.
+        Such an attribute stays valid for a part of the events, because the nodes stay the same.
+
+        An attribute with the prefix `edge_` belongs to the graph unless it has one value per event. An attribute
+        without a prefix can also hold one value per node, such as `x`. If it has one value per event, it belongs to
+        the events if the constructor or a sum sorted it with them, or if the graph has another number of nodes than
+        events. The length of a value without a prefix says nothing if there is at most one event. The `e_id` that the
+        loaders of PyG add always belongs to the events.
         """
-        if name.startswith(("edge_", "node_")) or name in ("num_nodes", "e_id"):
+        if name.startswith("node_") or name in ("num_nodes", "e_id", "edge_index", "edge_time"):
             return False
+        if name.startswith("edge_"):
+            return not self._has_value_per_event(name)
         if self.num_events < 2 or not self._has_value_per_event(name):
             return True
         # a graph that was pickled by an earlier version does not have these names
         return self.num_events == self.n and name not in self.__dict__.get("_constructed_event_attrs", [])
+
+    def _copy_values_of_graph(self, result: BaseGraph) -> None:
+        """Set the attributes that belong to the whole graph on the result of an operation, and note them there.
+
+        This is done after the constructor of `result` has run, because the constructor could take a value for one of
+        the edges or events by its length. The values are shared and not copied.
+        """
+        values = {name: value for name, value in self.data if self._is_value_of_graph(name)}
+        for name, value in values.items():
+            result.data[name] = value
+        result._copied_values = values
 
     def _has_only_rows_per_event(self, name: str) -> bool:
         """Return whether an attribute without a prefix has one row per event where `_edge_dim` expects columns.
@@ -355,6 +376,8 @@ class TemporalGraph(BaseGraph):
         If the name contains "index" or is "face", PyG looks only at the last dimension, so it does not see these rows.
         """
         values = self.data[name]
+        if self._copied_values.get(name) is values:
+            return False
         is_index = ("index" in name or name == "face") and not name.startswith(("node_", "edge_"))
         is_array = isinstance(values, (torch.Tensor, np.ndarray)) and not getattr(values, "is_nested", False)
         return (
@@ -794,9 +817,9 @@ class TemporalGraph(BaseGraph):
         """Return a temporal graph of the selected events in `data` with the attributes of this graph.
 
         Other attributes with the prefix `edge_` are cut to the selected events if they hold one value per event, in
-        their rows or, if the name contains "index", in their columns. Others, for example a text for the whole
-        graph, are kept as they are. A value of another type with as many entries as events, for example a pandas
-        object, is indexed as it is.
+        their rows or, if the name contains "index", in their columns. A value of another type with as many entries as
+        events, for example a pandas object, is indexed as it is. The values of the whole graph, for example a text,
+        are kept as they are, with the prefix `edge_` or without a prefix. The result notes them.
 
         Args:
             data: The edge index and the timestamps of the selected events, and the number of nodes.
@@ -812,14 +835,14 @@ class TemporalGraph(BaseGraph):
         positions = positions[_storage_order(data)]
         edge_attrs = {}
         for edge_attr in self.edge_attrs():
-            if edge_attr == "edge_time":
-                # `data` has the times of the selected events
+            # `data` has the times of the selected events
+            if edge_attr == "edge_time" or not self._has_value_per_event(edge_attr):
                 continue
             values = self.data[edge_attr]
             dim = self._event_dim(edge_attr)
             if dim is None:
-                is_whole = _can_follow_events(values) or not _has_entry_per_event(values, num_events)
-                edge_attrs[edge_attr] = values if is_whole else values[index]
+                # a sparse tensor with one column per event is kept as it is
+                edge_attrs[edge_attr] = values[index] if _has_entry_per_event(values, num_events) else values
             elif dim == 0 or values.ndim == 1:
                 edge_attrs[edge_attr] = _select(values, positions)
             else:
@@ -827,6 +850,7 @@ class TemporalGraph(BaseGraph):
         graph = TemporalGraph(data=data, mapping=self.mapping)
         for edge_attr, values in edge_attrs.items():
             graph.data[edge_attr] = values
+        self._copy_values_of_graph(graph)
         return graph
 
     def to_static_graph(self, weighted: bool = False, time_window: Optional[Tuple[int, int]] = None) -> Graph:
@@ -937,6 +961,13 @@ class TemporalGraph(BaseGraph):
         In an undirected graph, the two directions of a contact are two events of this list. The batch
         is undirected if it holds both directions of all its contacts, and directed otherwise.
 
+        All nodes, the node attributes and the attributes without a prefix are kept. The latter belong to the whole
+        graph, for example a title or the values `x` of the nodes, and both graphs share them. The values of edge
+        attributes are cut to the selected events, and an attribute with the prefix `edge_` that has no value per event
+        is kept as it is. An attribute without the prefix `edge_` that has one value per event is left out, and so is
+        the `e_id` of the loaders of PyG. If the graph has as many nodes as events, or a single event, the length does
+        not tell what an attribute belongs to, and it is kept with all its values.
+
         Args:
             start_idx: The starting index of the batch (inclusive).
             end_idx: The ending index of the batch (exclusive).
@@ -962,6 +993,13 @@ class TemporalGraph(BaseGraph):
         Return an instance of the TemporalGraph that captures all time-stamped
         edges in a given time window defined by start and (non-inclusive) end, where start
         and end refer to the time stamps. The window of an undirected graph is undirected.
+
+        All nodes, the node attributes and the attributes without a prefix are kept. The latter belong to the whole
+        graph, for example a title or the values `x` of the nodes, and both graphs share them. The values of edge
+        attributes are cut to the selected events, and an attribute with the prefix `edge_` that has no value per event
+        is kept as it is. An attribute without the prefix `edge_` that has one value per event is left out, and so is
+        the `e_id` of the loaders of PyG. If the graph has as many nodes as events, or a single event, the length does
+        not tell what an attribute belongs to, and it is kept with all its values.
 
         Args:
             start_time: The starting timestamp of the window (inclusive).
@@ -1105,6 +1143,9 @@ class TemporalGraph(BaseGraph):
         `face`, as PyG does it. If such a tensor has one row per event, the sum mixes up its values or raises a
         `RuntimeError`. A tensor with one row per event needs another name.
 
+        The sum leaves out the attributes without a prefix that a window or a batch has from the graph it was taken
+        from, such as a title. An attribute that only one of the two graphs has raises an `AttributeError`.
+
         The sum of two undirected graphs is undirected. The sum of a directed and an undirected graph is directed and
         has each undirected contact in both directions; a warning says so.
 
@@ -1138,6 +1179,13 @@ class TemporalGraph(BaseGraph):
         graph._sort_attrs_of_summands(data, self, other)
         return graph
 
+    def _is_left_out_of_sums(self, name: str) -> bool:
+        """Return whether a sum leaves out an attribute that an operation copied to this graph.
+
+        A sum joins the attributes with the prefix `edge_`, which windows and batches had before they had the others.
+        """
+        return not name.startswith("edge_")
+
     def _sort_attrs_of_summands(self, data: Data, first: "TemporalGraph", second: "TemporalGraph") -> None:
         """Sort the values of events in the sum as the two graphs know them, or warn that it is not clear.
 
@@ -1161,7 +1209,7 @@ class TemporalGraph(BaseGraph):
         order = _storage_order(data)
         is_reordered = not torch.equal(order, torch.arange(len(order), device=order.device))
         known = set(self._constructed_event_attrs)
-        for attr in sorted({*first.data.keys()} & {*second.data.keys()} - {"edge_index", "edge_time"}):
+        for attr in sorted({*data.keys()} & {*first.data.keys()} & {*second.data.keys()} - {"edge_index", "edge_time"}):
             if attr.startswith("node_") or not isinstance(data[attr], (torch.Tensor, list)):
                 continue
             # the dimension in which PyG joined the values; it joins lists and tuples to a list

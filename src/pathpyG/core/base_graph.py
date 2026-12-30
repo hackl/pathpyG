@@ -175,6 +175,11 @@ class BaseGraph(ABC):
     # by `node_attrs()` and are not accepted by a plain `Graph`.
     _internal_node_attrs: frozenset[str] = frozenset()
 
+    # The attributes that an operation copied to this graph as values of the whole graph. They remain such values as
+    # long as they are not replaced, also if their length equals the number of edges. The dictionary is never changed
+    # in place, because this one belongs to the class.
+    _copied_values: dict[str, Any] = {}
+
     # Names of the tensors that a subclass stores on the graph itself and not in `data`.
     _index_tensors: tuple[str, ...] = ()
 
@@ -243,7 +248,10 @@ class BaseGraph(ABC):
         """Move every tensor in `data` to the given device, whatever the name of its attribute."""
         edge_index = self.data.edge_index
         for attr in self.data.keys():
-            self.data[attr] = _to_device(self.data[attr], device)
+            value = self.data[attr]
+            self.data[attr] = _to_device(value, device)
+            if self._copied_values.get(attr) is value:
+                self._copied_values = {**self._copied_values, attr: self.data[attr]}
         if isinstance(edge_index, EdgeIndex) and not isinstance(self.data.edge_index, EdgeIndex):
             # in `torch.inference_mode`, PyG returns the moved edge index as a plain tensor
             self.data.edge_index = EdgeIndex(
@@ -402,9 +410,12 @@ class BaseGraph(ABC):
         """Return the dimension in which an attribute has one entry per stored edge, or None if it has none.
 
         The stored edges of a temporal graph are its events. The size decides, as in PyG, so that this is also a
-        dimension for a node attribute if the graph has as many nodes as stored edges.
+        dimension for a node attribute if the graph has as many nodes as stored edges. A value of the whole graph
+        that an operation copied to this one has no such dimension, whatever its size.
         """
         value = self.data[name]
+        if self._copied_values.get(name) is value:
+            return None
         # not `data.num_edges`, because `data` can hold an attribute of this name with another number
         num_edges = self.data.edge_index.size(1)
         if isinstance(value, (torch.Tensor, np.ndarray)) and value.ndim > 0:
@@ -422,6 +433,24 @@ class BaseGraph(ABC):
                 return 0
         return None
 
+    def _data_for_sum(self) -> Data:
+        """Return a copy of the data that can be joined with those of another graph.
+
+        PyG joins only data with the same attributes, so the copy always has the number of nodes. The values of the
+        whole graph that an operation copied to this one are left out: PyG would append one to the other, or raise an
+        error if they are neither tensors nor lists.
+        """
+        data = self.data.clone()
+        data.num_nodes = self.n
+        for name, value in self._copied_values.items():
+            if name in self.data and self.data[name] is value and self._is_left_out_of_sums(name):
+                del data[name]
+        return data
+
+    def _is_left_out_of_sums(self, name: str) -> bool:
+        """Return whether a sum leaves out an attribute that an operation copied to this graph."""
+        return True
+
     def _add_data(self, other: BaseGraph, reduce: str = "sum") -> tuple[Data, IndexMap]:
         """Combine the data of this graph with that of `other`, remapping node indices to a joint mapping.
 
@@ -432,13 +461,10 @@ class BaseGraph(ABC):
         Returns:
             The combined `Data` object and the joint `IndexMap`.
         """
-        # PyG joins only data with the same attributes, and a graph does not have to store its number of nodes
-        d1 = self.data.clone()
-        d1.num_nodes = self.n
+        d1 = self._data_for_sum()
         m1 = self.mapping
 
-        d2 = other.data.clone()
-        d2.num_nodes = other.n
+        d2 = other._data_for_sum()
         m2 = other.mapping
 
         nodes = np.concatenate([m1.to_ids(np.arange(self.n)), m2.to_ids(np.arange(other.n))])
