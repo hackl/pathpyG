@@ -142,11 +142,6 @@ KNOWN_FAILURES: KnownFailures = {
         "shifted_ids_d",
     ): "0.3.3 block 3: the forwarding takes a node ID in the arguments for an index (value of another node)",
     **_known(
-        "weighted_closeness",
-        "0.3.2: the forwarding drops the edge weights, also when the call names them",
-        "diamond_d diamond_u",
-    ),
-    **_known(
         "not_a_graph",
         "0.3.3 block 3: the forwarding calls itself without end (RecursionError)",
         "number networkx_graph",

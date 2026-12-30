@@ -33,6 +33,8 @@ by the `networkx` function of the same name. For these functions:
 
 - An undirected graph is passed on as an undirected graph. In `degree_centrality`, `networkx` counts an
   undirected self-loop twice, while `Graph.degrees()` counts it once.
+- An edge attribute is passed on if the call names it, for example `distance="edge_weight"`. If parallel edges
+  are merged, the value of the last one in the order of `Graph.edges` is used.
 """
 
 from collections import defaultdict, deque
@@ -40,6 +42,7 @@ from math import isnan
 from typing import (
     Any,
     Dict,
+    Iterable,
 )
 
 import numpy as _np
@@ -360,6 +363,39 @@ _DIRECTED_ONLY = {
 }
 
 
+def _named_edge_attrs(graph: Graph, arguments: Iterable[Any]) -> list[str]:
+    """Return the edge attributes of the graph that a call names, as in `weight="edge_weight"`.
+
+    Args:
+        graph: Graph object
+        arguments: values of all arguments of the call
+
+    Raises:
+        ValueError: If a named attribute does not have a single number for each stored edge, or if it may belong
+            to other edges.
+    """
+    names = {value for value in arguments if isinstance(value, str) and value in graph.data}
+    edge_attrs = []
+    for name in sorted(names):
+        is_edge_name = name.startswith("edge_") or name == "e_id"
+        has_edge_values = graph._edge_dim(name) is not None
+        if name.startswith("node_") or not (is_edge_name or has_edge_values):
+            continue
+        value = graph.data[name]
+        # a list has as many dimensions as its values, plus one
+        dims = _np.ndim(value[0]) + 1 if isinstance(value, (list, tuple)) and value else _np.ndim(value)
+        if not has_edge_values or dims != 1:
+            raise ValueError(f"the attribute '{name}' must have a single number for each stored edge")
+        # `Graph` takes such an attribute for a node attribute and does not sort it with the edges
+        if graph.n == graph.data.edge_index.size(1) and not is_edge_name and "edge" not in name:
+            raise ValueError(
+                f"the attribute '{name}' may not be in the order of the edges, because the graph has as many nodes "
+                "as stored edges; use the prefix 'edge_' for the names of edge attributes"
+            )
+        edge_attrs.append(name)
+    return edge_attrs
+
+
 def __getattr__(name: str) -> Any:
     """Map to corresponding functions in centrality module of networkx.
 
@@ -373,6 +409,10 @@ def __getattr__(name: str) -> Any:
     centralities, which networkx only has for directed graphs. The result is that of networkx. In
     `degree_centrality`, an undirected self-loop therefore counts twice, while `Graph.degrees()` counts it once.
 
+    An edge attribute is passed on if the call names it, for example `distance="edge_weight"`. It must have a
+    single number for each stored edge. If the graph has as many nodes as stored edges, a name without the prefix
+    `edge_` is refused, because `Graph` takes the attribute for a node attribute and does not sort it with the edges.
+
     Args:
         name: the name of the function that shall be called
     """
@@ -385,8 +425,9 @@ def __getattr__(name: str) -> Any:
         # if first argument is of type Graph, delegate to networkx function
         if isinstance(args[0], Graph):
             as_undirected = args[0].is_undirected() and name not in _DIRECTED_ONLY
+            edge_attrs = _named_edge_attrs(args[0], (*args[1:], *kwargs.values()))
             # "upper" adds only one of the two stored directions of each edge, and self-loops once
-            g = to_networkx(args[0].data, to_undirected="upper" if as_undirected else False)
+            g = to_networkx(args[0].data, edge_attrs=edge_attrs, to_undirected="upper" if as_undirected else False)
             r = getattr(centrality, name)(g, *args[1:], **kwargs)
             if name.index("centrality") > 0 and isinstance(r, dict):
                 return map_to_nodes(args[0], r)

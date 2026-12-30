@@ -1,6 +1,9 @@
 from __future__ import annotations
 
+import numpy as _np
 import pytest
+import torch
+from torch_geometric.data import Data
 
 from pathpyG.algorithms import centrality
 from pathpyG.algorithms.centrality import (
@@ -27,6 +30,67 @@ def test_group_degree_centrality_of_undirected_graph(name):
     # networkx refuses undirected graphs here, so it gets both directions of every edge
     graph = Graph.from_edge_list([("a", "b"), ("b", "c"), ("c", "d")]).to_undirected()
     assert getattr(centrality, name)(graph, [0, 1]) == 0.5
+
+
+def test_edge_attributes_reach_networkx_only_if_named():
+    graph = Graph.from_edge_list([("a", "b"), ("b", "c"), ("c", "d")])
+    graph.data["weight"] = torch.tensor([1.0, 2.0, 4.0])
+    weighted = {"a": 0.0, "b": 1 / 3, "c": 4 / 15, "d": 3 / 17}
+    assert centrality.closeness_centrality(graph, distance="weight") == pytest.approx(weighted)
+    assert centrality.closeness_centrality(graph, None, "weight") == pytest.approx(weighted)
+    # `laplacian_centrality` reads the edge attribute "weight" by default
+    undirected = graph.to_undirected()
+    unweighted = centrality.laplacian_centrality(undirected)
+    undirected.data["weight"] = torch.tensor([1.0, 1.0, 2.0, 2.0, 4.0, 4.0])
+    assert centrality.laplacian_centrality(undirected) == unweighted
+    assert centrality.laplacian_centrality(undirected, weight="weight") != unweighted
+
+
+@pytest.mark.parametrize("name", ["cost", "edge_cost", "edge_index_cost", "cost_index"])
+@pytest.mark.parametrize("values", [torch.tensor([1.0, 2.0, 4.0]), [1.0, 2.0, 4.0]], ids=["tensor", "list"])
+def test_edge_attribute_with_any_name_reaches_networkx(name, values):
+    graph = Graph.from_edge_list([("a", "b"), ("b", "c"), ("c", "d")])
+    graph.data[name] = values
+    expected = {"a": 0.0, "b": 1 / 3, "c": 4 / 15, "d": 3 / 17}
+    assert centrality.closeness_centrality(graph, distance=name) == pytest.approx(expected)
+
+
+@pytest.mark.parametrize(
+    "values",
+    [_np.array([[1.0], [2.0], [4.0]]), torch.ones(3, 2), [[1.0], [2.0], [4.0]], torch.tensor([1.0]), 1.0],
+    ids=["column", "columns", "nested_list", "short", "number"],
+)
+def test_named_edge_attribute_without_one_number_per_edge_is_refused(values):
+    graph = Graph.from_edge_list([("a", "b"), ("b", "c"), ("c", "d")])
+    graph.data["edge_cost"] = values
+    with pytest.raises(ValueError, match="'edge_cost' must have a single number for each stored edge"):
+        centrality.closeness_centrality(graph, distance="edge_cost")
+
+
+def test_attribute_that_was_not_sorted_with_the_edges_is_refused():
+    # with four nodes and four edges, only the prefix tells `Graph` to sort the values with the edges
+    values = torch.tensor([20.0, 1.0, 12.0, 2.0])
+    data = Data(edge_index=torch.tensor([[2, 0, 1, 0], [0, 1, 2, 2]]), num_nodes=4, weight=values, edge_weight=values)
+    graph = Graph(data)
+    assert centrality.closeness_centrality(graph, distance="edge_weight")[1] == pytest.approx(2 / 33)
+    with pytest.raises(ValueError, match="'weight' may not be in the order of the edges"):
+        centrality.closeness_centrality(graph, distance="weight")
+
+
+def test_time_that_may_belong_to_the_nodes_is_refused():
+    # a static graph can have a time for each node, and here it has as many nodes as edges
+    data = Data(edge_index=torch.tensor([[2, 0, 1], [0, 1, 2]]), num_nodes=3, time=torch.tensor([20.0, 1.0, 12.0]))
+    with pytest.raises(ValueError, match="'time' may not be in the order of the edges"):
+        centrality.closeness_centrality(Graph(data), distance="time")
+
+
+def test_e_id_is_the_name_of_an_edge_attribute():
+    # also with as many nodes as edges, because the constructor sorts it with the edges
+    graph = Graph.from_edge_list([("a", "b"), ("b", "c"), ("c", "a")])
+    graph["e_id"] = graph["edge_weight"] = torch.tensor([1.0, 2.0, 3.0])
+    result = centrality.closeness_centrality(graph, distance="e_id")
+    assert result == centrality.closeness_centrality(graph, distance="edge_weight")
+    assert result == pytest.approx({"a": 0.25, "b": 0.4, "c": 0.4})
 
 
 def test_node_traversals(simple_walks):
