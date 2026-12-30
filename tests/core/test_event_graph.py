@@ -543,6 +543,80 @@ def test_shortest_paths_do_not_depend_on_the_returned_temporal_graph():
     assert shuffled_predecessors.tolist() == predecessors.tolist()
 
 
+@pytest.mark.parametrize("sequence", [torch.tensor, np.array])
+@pytest.mark.parametrize("is_weighted", [False, True])
+def test_models_do_not_depend_on_the_returned_temporal_graph(is_weighted, sequence):
+    """The layers follow the events and the weights of the event graph, whatever happens to its temporal graph."""
+    graph = TemporalGraph.from_edge_list([("a", "b", 1), ("b", "c", 2), ("c", "d", 3), ("d", "a", 4)])
+    if is_weighted:
+        graph.data["edge_weight"] = sequence([5.0, 2.0, 7.0, 3.0])
+    event_graph = EventGraph.from_temporal_graph(graph, delta=1)
+
+    def layers():
+        model = MultiOrderModel.from_event_graph(event_graph, max_order=3)
+        return {
+            order: (layer.edges, layer["edge_weight"].tolist(), layer["edge_num_walks"].tolist())
+            for order, layer in model.layers.items()
+            if order
+        }
+
+    expected = layers()
+    assert expected[2][0] == [(("a", "b"), ("b", "c")), (("b", "c"), ("c", "d")), (("c", "d"), ("d", "a"))]
+    assert expected[2][2] == ([5.0, 2.0, 7.0] if is_weighted else [1.0, 1.0, 1.0])
+    returned = event_graph.to_temporal_graph()
+    returned["edge_time"] = torch.tensor([4, 3, 2, 1])
+    assert layers() == expected
+    returned["edge_weight"] = torch.tensor([10.0, 20.0, 30.0, 40.0])
+    assert layers() == expected
+
+
+def _num_walks(event_graph):
+    """Return the weights of the walks of two events, once with a model and once with a single layer."""
+    model = MultiOrderModel.from_event_graph(event_graph, max_order=2)
+    layer = HigherOrderGraph.from_event_graph(event_graph, order=2)
+    return model.layers[2]["edge_num_walks"].tolist(), layer["edge_num_walks"].tolist()
+
+
+def test_every_event_counts_once_after_the_weights_are_removed():
+    graph = TemporalGraph.from_edge_list([("a", "b", 1), ("b", "c", 2), ("c", "d", 3)])
+    graph["edge_weight"] = torch.tensor([5.0, 2.0, 7.0])
+    event_graph = EventGraph.from_temporal_graph(graph, delta=1)
+    assert _num_walks(event_graph) == ([5.0, 2.0], [5.0, 2.0])
+    del event_graph.data["node_weight"]
+    assert _num_walks(event_graph) == ([1.0, 1.0], [1.0, 1.0])
+
+
+def test_weights_that_the_returned_temporal_graph_gets_later_do_not_count():
+    """The events had no weights, so a node attribute with the name `node_weight` does not become one."""
+    graph = TemporalGraph.from_edge_list([("a", "b", 1), ("b", "c", 2), ("c", "d", 3)])
+    event_graph = EventGraph.from_temporal_graph(graph, delta=1)
+    event_graph["node_weight"] = torch.tensor([5.0, 2.0, 7.0])
+    event_graph.to_temporal_graph()["edge_weight"] = torch.tensor([10.0, 20.0, 30.0])
+    assert _num_walks(event_graph) == ([1.0, 1.0], [1.0, 1.0])
+
+
+@pytest.mark.parametrize("is_weighted", [False, True])
+@pytest.mark.parametrize("has_temporal_graph", [False, True])
+def test_models_of_an_event_graph_pickled_by_an_earlier_version(has_temporal_graph, is_weighted):
+    """Such an event graph does not say whether its events have weights, but its temporal graph tells."""
+    graph = TemporalGraph.from_edge_list([("a", "b", 1), ("b", "c", 2), ("c", "d", 3)])
+    if is_weighted:
+        graph["edge_weight"] = torch.tensor([5.0, 2.0, 7.0])
+    event_graph = EventGraph.from_temporal_graph(graph, delta=1)
+    # a node attribute with this name does not come from the temporal graph
+    event_graph["node_weight"] = torch.tensor([5.0, 2.0, 7.0])
+    del event_graph._has_event_weights
+    if not has_temporal_graph:
+        event_graph._temporal_graph = None
+    expected = [5.0, 2.0] if is_weighted and has_temporal_graph else [1.0, 1.0]
+    for _ in range(2):
+        layer = MultiOrderModel.from_event_graph(event_graph, max_order=2).layers[2]
+        assert layer["edge_num_walks"].tolist() == expected
+        assert HigherOrderGraph.from_event_graph(event_graph, order=2)["edge_num_walks"].tolist() == expected
+        # the temporal graph that is created now has no weights either
+        event_graph.to_temporal_graph()
+
+
 @pytest.mark.parametrize("values", [np.array(["red"]), np.array([[1, 2]]), [7]], ids=["text", "row", "list"])
 def test_reduce_delta_keeps_the_attribute_of_a_single_edge_in_a_sequence(values):
     # the second event follows the first after two time units

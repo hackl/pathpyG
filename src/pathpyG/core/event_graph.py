@@ -90,6 +90,8 @@ class EventGraph(Graph):
         self.data.edge_delta = self.data.node_time[ei[1]] - self.data.node_time[ei[0]]
 
         self._temporal_graph: TemporalGraph | None = None
+        # whether `node_weight` holds the weights that the events had in a temporal graph
+        self._has_event_weights = False
 
     @staticmethod
     def build_edge_index(temporal_graph: TemporalGraph, delta: float | int = 1):
@@ -231,6 +233,7 @@ class EventGraph(Graph):
 
         # Attach a clone of the temporal graph since we already have it
         event_graph._temporal_graph = TemporalGraph(temporal_graph.data.clone(), mapping=temporal_graph.mapping)
+        event_graph._has_event_weights = "edge_weight" in temporal_graph.data
 
         return event_graph
 
@@ -260,16 +263,38 @@ class EventGraph(Graph):
     def to_temporal_graph(self) -> TemporalGraph:
         """Return the underlying temporal graph, reconstructing it if necessary."""
         if self._temporal_graph is None:
-            edge_index = self.data.node_sequence.t().contiguous()  # [2, num_events]
-            self._temporal_graph = TemporalGraph(
-                Data(
-                    edge_index=edge_index,
-                    edge_time=self.data.node_time.clone(),
-                    num_nodes=self.n_first_order,
-                ),
-                mapping=self.first_order_mapping,
-            )
+            self._temporal_graph = self._build_temporal_graph()
         return self._temporal_graph
+
+    def _build_temporal_graph(self, **edge_attrs: Any) -> TemporalGraph:
+        """Return a new temporal graph of the events that this event graph holds, sorted by time.
+
+        `to_temporal_graph` returns an object that the caller can change, so code that combines the events with the
+        edges of this graph takes them from here.
+
+        Args:
+            edge_attrs: Edge attributes with one value per event, in the order of the events of this graph.
+        """
+        return TemporalGraph(
+            Data(
+                edge_index=self.data.node_sequence.t().contiguous(),  # [2, num_events]
+                edge_time=self.data.node_time.clone(),
+                num_nodes=self.n_first_order,
+                **edge_attrs,
+            ),
+            mapping=self.first_order_mapping,
+        )
+
+    def _event_weights(self) -> dict[str, Any]:
+        """Return the weights that the events had in a temporal graph as an edge attribute, or nothing.
+
+        Any other attribute with the name `node_weight` does not count as weights of the events.
+        """
+        has_weights = self.__dict__.get("_has_event_weights")
+        if has_weights is None:
+            # an event graph that was pickled by an earlier version, which took the weights from the temporal graph
+            has_weights = self._temporal_graph is not None and "edge_weight" in self._temporal_graph.data
+        return {"edge_weight": self.data["node_weight"]} if has_weights and "node_weight" in self.data else {}
 
     def _edge_index_in_time_order(self) -> torch.Tensor:
         """Return the edge index for the events as `to_temporal_graph` numbers them, by their timestamps.
