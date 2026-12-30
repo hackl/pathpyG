@@ -667,21 +667,23 @@ class TemporalGraph(BaseGraph):
         Every event keeps its nodes and its attributes and gets a new timestamp. In an undirected graph, the
         contacts exchange their timestamps, so both directions of a contact keep a common one.
 
-        The events stay where they are stored, so their new timestamps are not in the order of time. Methods
-        and functions that need this order, such as `get_batch`, sort a copy of the events on every call.
+        The events are sorted by their new timestamps, and their values move with them, as if the timestamps were
+        assigned with `t["edge_time"] = values`. Tensors that were taken from the graph before the call are in the
+        previous order of the events.
+
+        Raises:
+            ValueError: If an attribute of the graph cannot be sorted with the events. This includes an attribute
+                without the prefix `edge_` that has as many entries as events but is not known to belong to them,
+                unless the graph has as many nodes as events. The graph is not changed then.
         """
         time = self.data.edge_time
         if self.is_undirected():
             contact, num_contacts = self._contacts()
             contact_time = time.new_empty(num_contacts)
             contact_time[contact] = time
-            self.data.edge_time = contact_time[torch.randperm(num_contacts)][contact]
+            self._set_times(contact_time[torch.randperm(num_contacts)][contact])
         else:
-            self.data.edge_time = time[torch.randperm(len(time))]
-        # The mappings refer to the previous timestamps.
-        self.__dict__.pop("tedge_to_index", None)
-        self.__dict__.pop("_tedge_to_indices", None)
-        self._has_paired_events = self._are_events_paired()
+            self._set_times(time[torch.randperm(len(time))])
 
     def _contacts(self) -> Tuple[torch.Tensor, int]:
         """Return the contact that each event belongs to, and the number of contacts.

@@ -198,7 +198,7 @@ class EventGraph(Graph):
         Attributes of the temporal graph are propagated to the event graph as described in
         [`lift_attrs`][pathpyG.core.event_graph.EventGraph.lift_attrs]. The events are numbered in
         the order of their timestamps. This differs from the order in which `temporal_graph` stores them after
-        `shuffle_time` or after new timestamps were written into its `data`. Values with one entry per event follow their
+        new timestamps were written into its `data`. Values with one entry per event follow their
         events: attributes with the prefix `edge_`, and attributes that the constructor of the temporal graph
         took for values of the events, such as `weight`. Any other attribute without a prefix belongs to
         the graph and is copied unchanged.

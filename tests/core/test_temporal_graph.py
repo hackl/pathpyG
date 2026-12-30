@@ -283,6 +283,26 @@ def test_new_timestamps_in_any_order(through_data):
     assert graph["edge_x"].tolist() == order
 
 
+UNCLEAR = {
+    "cost": torch.tensor([1.0, 2.0, 3.0]),
+    "names": ["x", "y", "z"],
+    "codes": np.array([[1, 2], [3, 4], [5, 6]]),
+    "pair_index": torch.tensor([[1, 2, 3], [4, 5, 6]]),
+    "row_index": torch.tensor([[1, 2], [3, 4], [5, 6]]),
+    "array_index": np.array([[1, 2], [3, 4], [5, 6]]),
+    "index_pairs": torch.tensor([[1, 2], [3, 4], [5, 6]]),
+    "face": torch.tensor([[1, 2], [3, 4], [5, 6]]),
+}
+
+# What the messages advise for these names. PyG joins the columns of a tensor whose name contains "index".
+ADVISED = {name: f"edge_{name}" for name in UNCLEAR} | {
+    "pair_index": "edge_pair_values",
+    "row_index": "edge_row_values",
+    "array_index": "edge_array_values",
+    "index_pairs": "edge_pairs_values",
+}
+
+
 def test_set_edge_attr_of_undirected_graph():
     """A new value reaches both directions of a contact and no other contact."""
     graph = TemporalGraph.from_edge_list(
@@ -446,27 +466,28 @@ def test_to_moves_containers_of_special_types(graph_class):
 
 
 def test_shuffle_time_leaves_graph_attributes_alone():
-    """Values that are assigned to the graph stay as they are, and values of the events follow the events."""
+    """Values of the whole graph stay as they are, and values of the events follow the events."""
     data = Data(edge_index=torch.tensor([[0, 1, 2], [1, 2, 3]]), edge_time=torch.tensor([1, 2, 3]), num_nodes=4)
     data.cost = torch.tensor([1.0, 2.0, 3.0])
     graph = TemporalGraph(data, mapping=IndexMap(["a", "b", "c", "d"]))
     graph["edge_x"] = torch.tensor([1.0, 2.0, 3.0])
-    graph["params"] = torch.tensor([10.0, 20.0, 30.0])
-    graph["names"] = ["x", "y", "z"]
-    graph["pair_index"] = torch.tensor([[1, 2, 3], [4, 5, 6]])
+    graph["params"] = torch.tensor([10.0, 20.0])
+    graph["names"] = ["x", "y", "z", "u"]
+    graph["pair_index"] = torch.tensor([[1, 2], [3, 4]])
     graph.data["edge_kind"] = "contact"
     torch.manual_seed(0)
     graph.shuffle_time()
-    assert graph["edge_time"].tolist() != [1, 2, 3]
+    assert graph["edge_time"].tolist() == [1, 2, 3]
+    assert graph["edge_x"].tolist() != [1.0, 2.0, 3.0]
     assert {(v, w): graph["edge_x", v, w].item() for v, w, _ in graph.temporal_edges} == {
         ("a", "b"): 1.0,
         ("b", "c"): 2.0,
         ("c", "d"): 3.0,
     }
     assert graph["cost"].tolist() == graph["edge_x"].tolist()
-    assert graph["params"].tolist() == [10.0, 20.0, 30.0]
-    assert graph["names"] == ["x", "y", "z"]
-    assert graph["pair_index"].tolist() == [[1, 2, 3], [4, 5, 6]]
+    assert graph["params"].tolist() == [10.0, 20.0]
+    assert graph["names"] == ["x", "y", "z", "u"]
+    assert graph["pair_index"].tolist() == [[1, 2], [3, 4]]
     assert graph["edge_kind"] == "contact"
 
 
@@ -933,15 +954,61 @@ def test_changes_of_the_edge_index_are_noticed(change):
 
 @pytest.mark.parametrize("seed", range(5))
 def test_weights_assigned_before_shuffle_time(seed):
-    """Weights without the prefix `edge_` that are assigned to the graph stay with their events."""
+    """Weights that are assigned to the graph under a name with the prefix `edge_` stay with their events."""
     graph = TemporalGraph.from_edge_list([("a", "b", 1), ("b", "c", 2), ("c", "d", 3)])
-    graph["cost"] = torch.tensor([1.0, 2.0, 3.0])
+    graph["edge_cost"] = torch.tensor([1.0, 2.0, 3.0])
     torch.manual_seed(seed)
     graph.shuffle_time()
-    layer = MultiOrderModel.from_temporal_graph(graph, delta=1, max_order=1, weight="cost").layers[1]
+    layer = MultiOrderModel.from_temporal_graph(graph, delta=1, max_order=1, weight="edge_cost").layers[1]
     expected = {("a", "b"): 1.0, ("b", "c"): 2.0, ("c", "d"): 3.0}
     assert dict(zip(layer.edges, layer.data.edge_num_walks.tolist())) == expected
-    assert {(v, w): cost for (v, w, _), cost in zip(graph.temporal_edges, graph["cost"].tolist())} == expected
+    assert {(v, w): cost for (v, w, _), cost in zip(graph.temporal_edges, graph["edge_cost"].tolist())} == expected
+
+
+@pytest.mark.parametrize("name", UNCLEAR)
+def test_attribute_that_may_belong_to_the_events_refuses_shuffle_time(name):
+    """`shuffle_time` decides about attributes without the prefix `edge_` like the assignment of new times."""
+    graph = _graph_with([1, 2, 3], "edge_x", torch.tensor([1, 2, 3]))
+    graph[name] = UNCLEAR[name]
+    before = graph.data.to_dict()
+    with pytest.raises(ValueError, match=f"'{name}' has as many entries .* such as '{ADVISED[name]}'"):
+        graph.shuffle_time()
+    assert set(graph.data.keys()) == set(before) and all(graph.data[key] is before[key] for key in before)
+    del graph.data[name]
+    graph.data["edge_note"] = deque([1, 2, 3])
+    with pytest.raises(ValueError, match="'edge_note' has one value per event, but a value of type deque"):
+        graph.shuffle_time()
+    assert graph["edge_time"] is before["edge_time"]
+
+    # with as many nodes as events, the length does not tell
+    graph = _graph_with([1, 2, 3], "edge_x", torch.tensor([1, 2, 3]), num_nodes=3)
+    graph[name] = UNCLEAR[name]
+    torch.manual_seed(0)
+    with pytest.warns(UserWarning, match=rf"'{name}' was taken for a node attribute.*\"{ADVISED[name]}\"\] = values"):
+        graph.shuffle_time()
+    assert graph["edge_x"].tolist() != [1, 2, 3] and graph[name] is UNCLEAR[name]
+
+
+@pytest.mark.parametrize("seed", range(5))
+def test_shuffle_time_sorts_the_events_with_their_values(seed):
+    graph = _ring_with_attributes(False)
+    events = graph.temporal_edges
+    torch.manual_seed(seed)
+    times = graph["edge_time"][torch.randperm(4)].tolist()
+    torch.manual_seed(seed)
+    graph.shuffle_time()
+    order = sorted(range(4), key=times.__getitem__)  # stable
+    assert graph.temporal_edges == [(*events[i][:2], times[i]) for i in order]
+    assert graph._in_time_order() is graph
+    for name in ("edge_tensor", "edge_tuple", "edge_series", "edge_pandas", "weight", "e_id"):
+        assert list(graph[name]) == order, name
+
+    graph = _ring_with_attributes(True)
+    torch.manual_seed(seed)
+    graph.shuffle_time()
+    assert graph["edge_time"].tolist() == [1, 1, 2, 2, 2, 2, 4, 4]
+    pairs = [{0, 1}, {1, 2}, {2, 3}, {3, 0}]
+    assert [{v, w} for v, w, _ in graph.temporal_edges] == [pairs[i] for i in graph["edge_tensor"].tolist()]
 
 
 @pytest.mark.parametrize("is_undirected", [False, True])
@@ -2092,26 +2159,6 @@ def test_values_that_cannot_be_sorted_refuse_new_times(value, times):
         other.data["edge_note"] = value if other.num_events == 2 else deque([1])
         other["edge_time"] = times[: other.num_events]
         assert other.start_time == min(times[: other.num_events])
-
-
-UNCLEAR = {
-    "cost": torch.tensor([1.0, 2.0, 3.0]),
-    "names": ["x", "y", "z"],
-    "codes": np.array([[1, 2], [3, 4], [5, 6]]),
-    "pair_index": torch.tensor([[1, 2, 3], [4, 5, 6]]),
-    "row_index": torch.tensor([[1, 2], [3, 4], [5, 6]]),
-    "array_index": np.array([[1, 2], [3, 4], [5, 6]]),
-    "index_pairs": torch.tensor([[1, 2], [3, 4], [5, 6]]),
-    "face": torch.tensor([[1, 2], [3, 4], [5, 6]]),
-}
-
-# What the messages advise for these names. PyG joins the columns of a tensor whose name contains "index".
-ADVISED = {name: f"edge_{name}" for name in UNCLEAR} | {
-    "pair_index": "edge_pair_values",
-    "row_index": "edge_row_values",
-    "array_index": "edge_array_values",
-    "index_pairs": "edge_pairs_values",
-}
 
 
 @pytest.mark.parametrize("times", [[4, 5, 6], [6, 5, 4]], ids=["sorted", "unsorted"])
