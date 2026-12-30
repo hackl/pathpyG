@@ -53,6 +53,11 @@ def test_init_with_presorted_edge_index_keeps_edge_attrs():
     assert torch.equal(g.data.edge_weight, edge_weight)
 
 
+def test_degrees_ignore_the_mode_of_an_undirected_graph():
+    g = Graph.from_edge_list([("a", "b"), ("b", "c")]).to_undirected()
+    assert g.degrees("total") == g.degrees("in") == {"a": 1, "b": 2, "c": 1}
+
+
 def test_init_with_mapping():
     edge_index = get_random_edge_index(100, 100, 1000)
     data = Data(edge_index=edge_index, num_nodes=100)

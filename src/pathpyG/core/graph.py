@@ -575,14 +575,22 @@ class Graph:
 
         Args:
             mode: `in` or `out` to calculate in- or out-degree for
-                directed networks.
+                directed networks, ignored for undirected networks
             edge_attr: Optional numerical edge attribute that will
                 be used to compute weighted degrees
             return_tensor: if True the function returns a degree tensor, if False (default)
                 a dictionary will be returned that can be indexed by nodes
+
         Returns:
             dict: dictionary containing node degrees
+
+        Raises:
+            ValueError: If the graph is directed and `mode` is neither `in` nor `out`.
         """
+        # both modes are the same in an undirected graph, where the mode is ignored
+        if mode not in ("in", "out") and self.is_directed():
+            raise ValueError(f"mode must be 'in' or 'out', got {mode!r}")
+
         if mode == "in":
             if not edge_attr:
                 d = torch_geometric.utils.degree(self.data.edge_index[1], num_nodes=self.n, dtype=torch.int)

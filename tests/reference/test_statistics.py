@@ -39,7 +39,6 @@ BACKLINK_DEFINITION = (
 SELF_LOOP = "0.3.2: a self-loop counts as a neighbour and closes triads (coefficients up to 1.5)"
 PARALLEL = "0.3.2: parallel edges count in the degree but not in the triads, 1/3 instead of 1"
 INTEGER = "0.3.3 block 3: TypeError for an integer x, although 1.0 is accepted"
-INVALID_MODE = "0.3.2: an invalid mode silently becomes the out-degree, instead of a ValueError"
 
 KNOWN_FAILURES: KnownFailures = {
     **known(NO_GRAPH, "sequence in, sequence out, sequence total", "empty_d empty_u"),
@@ -108,13 +107,6 @@ KNOWN_FAILURES: KnownFailures = {
         "self_loop_d self_loop_u loop_triangle_u loop_triangle_d",
     ),
     **known(PARALLEL, "local clustering, average clustering", "parallel_triangle_u parallel_triangle_d"),
-    # modes
-    **known(
-        INVALID_MODE,
-        "invalid mode",
-        "degree_sequence degree_distribution degree_raw_moment degree_central_moment mean_degree "
-        "degree_generating_function degree_assortativity mean_neighbor_degree",
-    ),
 }
 
 MODES = ("in", "out", "total")
