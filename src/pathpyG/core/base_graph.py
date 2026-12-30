@@ -99,6 +99,17 @@ def _take(values: Any, index: torch.Tensor, dim: int = 0) -> Any:
     return values[index]
 
 
+def _num_entries(values: Any) -> int | None:
+    """Return the number of rows of a tensor or an array, or of values in a list or a tuple."""
+    if isinstance(values, np.ndarray):
+        # an array without a dimension is a single number and has no entries
+        return values.shape[0] if values.ndim > 0 else None
+    # a named tuple or a `torch.Size` is a single value and no container of the values of the nodes or edges
+    if isinstance(values, list) or type(values) is tuple:
+        return len(values)
+    return values.size(0)
+
+
 def _of_aggregated(call: str) -> str:
     """Return the text for a member that only the static graph has, with the call on the aggregated graph of `t`."""
     return f"Use t.to_time_aggregated_graph(){call} instead."
@@ -310,15 +321,19 @@ class BaseGraph(ABC):
 
         Args:
             key: name of attribute to be stored, or a tuple of the name of a node attribute and a node
-            val: value of attribute
+            val: value of attribute. For a whole attribute with the prefix `node_` or `edge_`, this is a tensor, a
+                numpy array, a list or a tuple with one entry per node or per stored edge.
+
+        Raises:
+            ValueError: If the number of entries differs from the number of nodes or of stored edges.
         """
         if not isinstance(key, tuple):
             if key.startswith("node_"):
-                if val.size(0) != self.n:
+                if _num_entries(val) != self.n:
                     raise ValueError("Attribute must have same length as number of nodes")
             elif key.startswith("edge_"):
                 # an undirected edge is stored in both directions, so this is not `m`
-                if val.size(0) != self.data.edge_index.size(1):
+                if _num_entries(val) != self.data.edge_index.size(1):
                     raise ValueError("Attribute must have same length as number of edges")
             self.data[key] = val
         elif key[0] == "edge_index":
