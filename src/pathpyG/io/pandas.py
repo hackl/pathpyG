@@ -32,6 +32,7 @@ _iterable_re = re.compile(r"^\s*[\[\(].*[\]\)]\s*$")
 _number_re = re.compile(r"^\s*[+-]?((\d+\.\d*)|(\.\d+)|(\d+))([eE][+-]?\d+)?\s*$")
 _integer_re = re.compile(r"^\s*[+-]?\d+\s*$")
 
+_DEFAULT_TIMESTAMP_FORMAT = "%Y-%m-%d %H:%M:%S"
 
 # Text that `pandas.to_datetime` reads as a missing date, whatever the format.
 _MISSING_DATES = ["", "NaT", "nat", "NAT", "NaN", "nan", "NAN"]
@@ -147,7 +148,9 @@ def _rescale(times: pd.Series, factor: Any) -> pd.Series:
     return rescaled
 
 
-def _parse_timestamp(df: pd.DataFrame, timestamp_format: str = "%Y-%m-%d %H:%M:%S", time_rescale: int = 1) -> None:
+def _parse_timestamp(
+    df: pd.DataFrame, timestamp_format: str = _DEFAULT_TIMESTAMP_FORMAT, time_rescale: int = 1
+) -> None:
     """Convert the timestamps in the column `t` of a [DataFrame][pandas.DataFrame] to rescaled numbers.
 
     Text in the given format and dates are converted to whole seconds since the first timestamp. Numbers keep
@@ -155,7 +158,8 @@ def _parse_timestamp(df: pd.DataFrame, timestamp_format: str = "%Y-%m-%d %H:%M:%
 
     Args:
         df: The DataFrame containing the time stamps in a column named `t`.
-        timestamp_format: The format of the time stamps in the `t` column.
+        timestamp_format: The format of the time stamps in the `t` column. It is used only for text. If the
+            column holds numbers, such as 20240131, a warning says that the format is ignored.
         time_rescale: The number by which the time stamps are divided. The quotients are rounded down, and a
             warning says how many of them had a remainder. Whole time stamps are divided exactly by the number
             that `time_rescale` stands for: the decimal number as it is written, so 3 with `time_rescale=0.1`
@@ -177,6 +181,13 @@ def _parse_timestamp(df: pd.DataFrame, timestamp_format: str = "%Y-%m-%d %H:%M:%
     if pd.api.types.is_string_dtype(df["t"]):
         df["t"] = _rescale(_to_whole_seconds(pd.to_datetime(df["t"], format=timestamp_format)), time_rescale)
     elif df["t"].dtype == "int64" or df["t"].dtype == "float64":
+        if timestamp_format != _DEFAULT_TIMESTAMP_FORMAT:
+            warnings.warn(
+                f"The format {timestamp_format!r} is not used, because the column with the timestamps holds numbers. "
+                "If these numbers are dates, please read the table with pandas, convert this column to text, for "
+                "example with `astype(str)`, and pass the table to `df_to_temporal_graph`.",
+                stacklevel=_stacklevel_of_caller(),
+            )
         # without rescaling, the numbers are the timestamps, also those with decimals
         if time_rescale != 1:
             df["t"] = _rescale(df["t"], time_rescale)
@@ -637,7 +648,8 @@ def df_to_temporal_graph(
             and time stamp. By default, only the first of them is kept, without a message. The time stamps
             are compared after they were converted and rescaled, so events at different times can become
             equal. Use `multiedges=True` to keep all events.
-        timestamp_format: The format of the time stamps in the `t` column.
+        timestamp_format: The format of the time stamps in the `t` column. It is used only for text. If the
+            column holds numbers, such as 20240131, a warning says that the format is ignored.
         time_rescale: The number by which the time stamps are divided. The quotients are rounded down, and a
             warning says how many of them had a remainder. Whole time stamps are divided exactly by the number
             that `time_rescale` stands for: the decimal number as it is written, so 3 with `time_rescale=0.1`
@@ -852,7 +864,8 @@ def read_csv_temporal_graph(
         filename: The path to the csv file containing the temporal graph data.
         sep: character separating columns in the csv file
         header: whether or not the first line of the csv file is interpreted as header with column names
-        timestamp_format: The format of the time stamps in the `t` column.
+        timestamp_format: The format of the time stamps in the `t` column. It is used only for text. If the
+            column holds numbers, such as 20240131, a warning says that the format is ignored.
         time_rescale: The number by which the time stamps are divided. The quotients are rounded down, and a
             warning says how many of them had a remainder. Whole time stamps are divided exactly by the number
             that `time_rescale` stands for: the decimal number as it is written, so 3 with `time_rescale=0.1`

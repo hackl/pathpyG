@@ -1395,3 +1395,20 @@ def test_rescaling_by_zero_is_refused(times):
 def test_rescaling_by_a_number_that_is_not_finite_is_refused(times, factor):
     with pytest.raises(ValueError, match="`time_rescale` must be a finite number, but it is (-?inf|nan)"):
         _events_at(times, time_rescale=factor)
+
+
+def test_format_is_not_used_for_numbers_and_a_warning_says_so(tmp_path):
+    (tmp_path / "days.csv").write_text("v,w,t\na,b,20240131\nb,c,20240201\n")
+    with pytest.warns(UserWarning, match="The format '%Y%m%d' is not used.*convert this column to text") as record:
+        g = read_csv_temporal_graph(str(tmp_path / "days.csv"), timestamp_format="%Y%m%d")
+    assert g.data.time.tolist() == [20240131, 20240201]
+    assert [warning.filename for warning in record] == [__file__]
+
+
+@pytest.mark.filterwarnings("error")
+def test_format_is_used_for_numbers_that_are_read_as_text(tmp_path):
+    # protects what was right before: the way out that the warning names
+    (tmp_path / "days.csv").write_text("v,w,t\na,b,20240131\nb,c,20240201\n")
+    df = pd.read_csv(tmp_path / "days.csv")
+    for text in (df.assign(t=df["t"].astype(str)), pd.read_csv(tmp_path / "days.csv", dtype={"t": str})):
+        assert df_to_temporal_graph(text, timestamp_format="%Y%m%d").data.time.tolist() == [0, 86400]

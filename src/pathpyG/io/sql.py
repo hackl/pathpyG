@@ -56,7 +56,8 @@ def read_sql(
         target_name: Name of the column representing target nodes in the edge table. Defaults to "target".
         time_name: Name of the column representing timestamps in the edge table. If None, edges are considered static. Defaults to None.
         node_name: Name of the column representing node IDs in the node table. Defaults to "node_id".
-        timestamp_format: Format of the timestamps if time_name is provided. Defaults to "%Y-%m-%d %H:%M:%S".
+        timestamp_format: Format of the timestamps if time_name is provided. It is used only for text, and a warning says
+            so if the column holds numbers. Defaults to "%Y-%m-%d %H:%M:%S".
         time_rescale: Number by which time values are divided (e.g., to convert microseconds to seconds). The quotients
             are rounded down, with a warning if this cuts off a remainder. See `df_to_temporal_graph`. Defaults to 1,
             meaning no rescaling and no rounding.
