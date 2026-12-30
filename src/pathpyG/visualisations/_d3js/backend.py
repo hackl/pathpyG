@@ -38,7 +38,8 @@ SUPPORTED_KINDS: dict[type, str] = {
     TemporalNetworkPlot: "temporal",
     TimeUnfoldedNetworkPlot: "unfolded",
 }
-_CDN_URL = "https://cdn.jsdelivr.net/npm/d3@7/+esm"
+# Same release as the bundled copy `templates/d3.v7.min.js`; change both together
+_CDN_URL = "https://cdn.jsdelivr.net/npm/d3@7.9.0/+esm"
 # Extra iframe height in px for the controls of temporal plots and the default body margin
 _MARIMO_IFRAME_MARGIN = 60
 

@@ -16,6 +16,7 @@ from pathpyG.core.index_map import IndexMap
 from pathpyG.core.multi_order_model import MultiOrderModel
 from pathpyG.core.path_data import PathData
 from pathpyG.core.temporal_graph import TemporalGraph
+from pathpyG.visualisations._d3js import backend as d3js_backend
 from pathpyG.visualisations._d3js.backend import D3jsBackend
 from pathpyG.visualisations.network_plot import NetworkPlot
 from pathpyG.visualisations.temporal_network_plot import TemporalNetworkPlot
@@ -438,6 +439,16 @@ class TestD3jsBackendHTMLGeneration:
         assert 'id = "x' in html1
         assert 'id = "x' in html2
         assert html1 != html2
+
+
+def test_remote_library_is_the_release_of_the_bundled_copy():
+    """A page that loads d3 names an exact release, the one in the package."""
+    template = Path(d3js_backend.__file__).parent / "templates" / "d3.v7.min.js"
+    release = re.search(r"d3js\.org v(\d+\.\d+\.\d+) ", template.read_text(encoding="utf-8")[:100])
+    assert release is not None
+    g = Graph.from_edge_list([("a", "b")])
+    html = D3jsBackend(NetworkPlot(g, layout=None), show_labels=True).to_html()
+    assert re.findall(r"https://cdn[^\"]*", html) == [f"https://cdn.jsdelivr.net/npm/d3@{release.group(1)}/+esm"]
 
 
 class TestD3jsBackendFileOperations:
