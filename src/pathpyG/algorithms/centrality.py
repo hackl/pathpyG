@@ -31,12 +31,15 @@ Example:
 Centralities that this module does not define, such as `degree_centrality` or `katz_centrality`, are computed
 by the `networkx` function of the same name. For these functions:
 
+- Parallel edges are merged, and the call warns about it. `Graph.degrees()` counts each of them. Note that
+  `TemporalGraph.to_static_graph()` returns a graph with parallel edges by default, one for each event.
 - An undirected graph is passed on as an undirected graph. In `degree_centrality`, `networkx` counts an
   undirected self-loop twice, while `Graph.degrees()` counts it once.
 - An edge attribute is passed on if the call names it, for example `distance="edge_weight"`. If parallel edges
   are merged, the value of the last one in the order of `Graph.edges` is used.
 """
 
+import warnings
 from collections import defaultdict, deque
 from math import isnan
 from typing import (
@@ -53,7 +56,7 @@ from tqdm import tqdm
 
 from pathpyG.algorithms.temporal import temporal_shortest_paths
 from pathpyG.core.event_graph import EventGraph
-from pathpyG.core.graph import Graph
+from pathpyG.core.graph import Graph, _as_tensor, _stacklevel_of_caller
 from pathpyG.core.path_data import PathData
 from pathpyG.core.temporal_graph import TemporalGraph
 from pathpyG.utils import to_numpy
@@ -405,6 +408,8 @@ def __getattr__(name: str) -> Any:
     refer to the [networkx documentation](https://networkx.org/documentation/stable/reference/algorithms/centrality.html)
     for a reference of available functions.
 
+    Parallel edges are merged, and the call warns about it. The merged edge keeps the attributes of the last stored one.
+
     An undirected graph is passed to networkx as an undirected graph, except for the in- and out-degree
     centralities, which networkx only has for directed graphs. The result is that of networkx. In
     `degree_centrality`, an undirected self-loop therefore counts twice, while `Graph.degrees()` counts it once.
@@ -428,7 +433,15 @@ def __getattr__(name: str) -> Any:
             edge_attrs = _named_edge_attrs(args[0], (*args[1:], *kwargs.values()))
             # "upper" adds only one of the two stored directions of each edge, and self-loops once
             g = to_networkx(args[0].data, edge_attrs=edge_attrs, to_undirected="upper" if as_undirected else False)
-            r = getattr(centrality, name)(g, *args[1:], **kwargs)
+            function = getattr(centrality, name)
+            source, target = _as_tensor(args[0].data.edge_index).long()
+            # one number per ordered pair of nodes, which is much faster than comparing the columns
+            if len(torch.unique(source * args[0].n + target)) < len(source):
+                message = f"Parallel edges are merged for {name}(), while Graph.degrees() counts each of them."
+                if edge_attrs:
+                    message += " The merged edge keeps the attributes of the last stored one."
+                warnings.warn(message, stacklevel=_stacklevel_of_caller())
+            r = function(g, *args[1:], **kwargs)
             if name.index("centrality") > 0 and isinstance(r, dict):
                 return map_to_nodes(args[0], r)
             return r

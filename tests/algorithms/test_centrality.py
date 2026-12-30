@@ -1,5 +1,8 @@
 from __future__ import annotations
 
+import linecache
+import warnings
+
 import numpy as _np
 import pytest
 import torch
@@ -91,6 +94,50 @@ def test_e_id_is_the_name_of_an_edge_attribute():
     result = centrality.closeness_centrality(graph, distance="e_id")
     assert result == centrality.closeness_centrality(graph, distance="edge_weight")
     assert result == pytest.approx({"a": 0.25, "b": 0.4, "c": 0.4})
+
+
+def test_plain_edge_index_reaches_networkx():
+    graph = Graph.from_edge_list([("a", "b"), ("b", "c"), ("c", "d")])
+    expected = centrality.degree_centrality(graph)
+    graph.data.edge_index = graph.data.edge_index.as_tensor().clone()
+    assert centrality.degree_centrality(graph) == expected
+
+
+MERGED = "Parallel edges are merged for {}(), while Graph.degrees() counts each of them."
+
+
+@pytest.mark.parametrize("name", ["degree_centrality", "in_degree_centrality", "closeness_centrality"])
+@pytest.mark.parametrize("undirected", [False, True])
+def test_warning_about_parallel_edges(name, undirected):
+    edges = [("a", "b"), ("a", "b"), ("a", "b"), ("b", "c"), ("b", "c")]
+    if undirected:
+        edges += [(w, v) for v, w in edges]
+    graph = Graph.from_edge_list(edges, is_undirected=undirected)
+    with pytest.warns(UserWarning, match="Parallel edges are merged") as record:
+        getattr(centrality, name)(graph)
+    # one warning for the call, which points at the line of the call
+    [warning] = record
+    assert str(warning.message) == MERGED.format(name)
+    assert warning.filename == __file__
+    assert "getattr(centrality, name)(graph)" in linecache.getline(__file__, warning.lineno)
+
+
+def test_no_warning_without_parallel_edges():
+    # both directions of an edge and a self-loop are not parallel edges
+    graph = Graph.from_edge_list([("a", "a"), ("a", "b"), ("b", "a"), ("b", "c")])
+    with warnings.catch_warnings():
+        warnings.simplefilter("error")
+        centrality.degree_centrality(graph)
+        centrality.degree_centrality(graph.to_undirected())
+
+
+def test_merged_edge_keeps_last_attribute():
+    graph = Graph.from_edge_list([("a", "b"), ("a", "b")])
+    graph["edge_weight"] = torch.tensor([5.0, 2.0])
+    with pytest.warns(UserWarning, match="Parallel edges are merged") as record:
+        assert centrality.closeness_centrality(graph, distance="edge_weight") == {"a": 0.0, "b": 0.5}
+    last = " The merged edge keeps the attributes of the last stored one."
+    assert [str(warning.message) for warning in record] == [MERGED.format("closeness_centrality") + last]
 
 
 def test_node_traversals(simple_walks):
