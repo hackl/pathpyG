@@ -675,3 +675,28 @@ def test_node_positions_are_accepted_if_the_ids_are_positions_or_missing():
     for g in (df_to_graph(edges, num_nodes=4), Graph.from_edge_index(torch.tensor([[0, 1], [1, 2]]), num_nodes=4)):
         add_node_attributes(table, g)
         assert g.data.node_x.tolist() == [10, 11, 12, 13]
+
+
+def test_events_of_one_pair_need_the_column_with_their_times():
+    g = TemporalGraph.from_edge_list([("a", "b", 1), ("a", "b", 5), ("b", "c", 7)])
+    df = pd.DataFrame({"v": ["a", "a", "b"], "w": ["b", "b", "c"], "t": [1, 5, 7], "x": [1, 2, 3]})
+    with pytest.raises(ValueError, match="several events from 'a' to 'b'.*`time_attr`"):
+        add_edge_attributes(df, g)
+    assert g.edge_attrs() == []
+    add_edge_attributes(df, g, time_attr="t")
+    assert g.data.edge_x.tolist() == [1, 2, 3]
+    # the times belong to the graph already and are not stored again
+    assert g.edge_attrs() == ["edge_x"]
+
+
+def test_error_about_missing_times_names_the_pair_with_several_events():
+    g = TemporalGraph.from_edge_list([("a", "b", 1), ("b", "c", 5), ("b", "c", 7)])
+    with pytest.raises(ValueError, match="several events from 'b' to 'c'"):
+        add_edge_attributes(pd.DataFrame({"v": ["a", "b", "b"], "w": ["b", "c", "c"], "x": [1, 2, 3]}), g)
+
+
+def test_events_of_different_pairs_do_not_need_their_times():
+    # protects what was right before
+    g = TemporalGraph.from_edge_list([("a", "b", 1), ("b", "a", 1), ("b", "c", 7)])
+    add_edge_attributes(pd.DataFrame({"v": ["b", "a", "b"], "w": ["a", "b", "c"], "x": [2, 1, 3]}), g)
+    assert g.data.edge_x.tolist() == [1, 2, 3]

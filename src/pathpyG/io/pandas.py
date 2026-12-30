@@ -13,11 +13,12 @@ from pandas.io.common import get_handle
 from torch_geometric.data import Data
 
 from pathpyG.core.event_graph import EventGraph
-from pathpyG.core.graph import Graph
+from pathpyG.core.graph import Graph, _as_tensor
 from pathpyG.core.index_map import IndexMap
 from pathpyG.core.path_data import PathData
 from pathpyG.core.temporal_graph import TemporalGraph
 from pathpyG.utils.convert import to_numpy
+from pathpyG.utils.tensor import unique_rows
 
 logger = logging.getLogger("root")
 
@@ -288,7 +289,8 @@ def add_edge_attributes(df: pd.DataFrame, g: Graph, time_attr: str | None = None
     Edge attributes are mapped based on source/target node IDs in columns `v` and `w`,
     and edge attributes x are given in columns `edge_x`.
     If `time_attr` is not None, the dataframe is expected to contain temporal data with a timestamp
-    in a column named as specified in `time_attr`.
+    in a column named as specified in `time_attr`. It is needed for a temporal graph in which a pair of
+    nodes has several events.
 
     Args:
         df: A DataFrame with rows containing edges and optional edge attributes.
@@ -296,9 +298,10 @@ def add_edge_attributes(df: pd.DataFrame, g: Graph, time_attr: str | None = None
         time_attr: If not None, the name of the column containing time stamps for temporal edges.
 
     Raises:
-        ValueError: If the edges in the table are not the edges of the graph, if a column is called `index`
-            or `edge_index`, the name under which the graph stores its edges, or if two columns would be
-            stored under the same name, such as `x` and `edge_x`.
+        ValueError: If the edges in the table are not the edges of the graph, or if `time_attr` is missing
+            although a pair of nodes has several events. Also if a column is called `index` or `edge_index`,
+            the name under which the graph stores its edges, or if two columns would be stored under the same
+            name, such as `x` and `edge_x`.
     """
     if "v" not in df or "w" not in df:
         logger.error("Data frame must have columns `v` and `w` for source and target nodes")
@@ -342,6 +345,16 @@ def add_edge_attributes(df: pd.DataFrame, g: Graph, time_attr: str | None = None
                 raise ValueError(f"Edge ({src_i}, {tgt_i}) does not exist at time {time_i} in the graph.")
             edge_idx.append(edge)
     else:
+        if isinstance(g, TemporalGraph):
+            # without timestamps, the rows can be assigned only if every pair of nodes has a single event
+            pairs, _, num_events = unique_rows(_as_tensor(g.data.edge_index), dim=1)
+            if (num_events > 1).any():
+                v, w = g.mapping.to_ids(to_numpy(pairs[:, num_events > 1][:, 0])).tolist()
+                raise ValueError(
+                    f"The graph has several events from {v!r} to {w!r}, so the rows of the DataFrame cannot be assigned "
+                    "without their timestamps. Please give the name of the column with the timestamps as `time_attr`."
+                )
+
         # find indices of edges in edge_index
         edge_idx = []
         for src_i, tgt_i in zip(src, tgt):
