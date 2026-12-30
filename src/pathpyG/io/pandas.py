@@ -214,7 +214,8 @@ def df_to_graph(
         g = g.to_undirected()
 
     # Parse all columns except 'v' and 'w' as edge attributes, in the order in which the graph stores the edges.
-    # The graph cannot sort them itself, because PyG does not take the rows for the edges if the name contains `index`.
+    # The graph cannot sort all of them itself: if there are two edges, it takes the two pairs in a column `label_index`
+    # for the sources and the targets of node pairs, as PyG does.
     row_of_edge = to_numpy(g.data.edge_row)
     del g.data["edge_row"]
     for col, col_prefix in prefixes.items():

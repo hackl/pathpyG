@@ -146,6 +146,24 @@ def test_init_reorders_rows_of_prefixed_attr_with_index_in_its_name():
     assert g["edge_index_triple"][:, 0].tolist() == [1, 2, 12, 20]
 
 
+@pytest.mark.parametrize("name", ["edge_label_index", "edge_index_values", "edge_values"])
+@pytest.mark.parametrize("num_values", [2, 4])
+def test_init_sorts_the_rows_of_an_attribute_whatever_its_name(name, num_values):
+    # with four values for each of the four edges, both dimensions have the size of the edges
+    # the name edge_values, and edge_index_values with two values, protect what was right before
+    values = torch.tensor([20, 1, 12, 2])[:, None] + 100 * torch.arange(num_values)
+    g = Graph(unsorted_data(3, **{name: values}))
+    assert g[name].tolist() == [[value + 100 * i for i in range(num_values)] for value in (1, 2, 12, 20)]
+
+
+def test_to_undirected_keeps_pairs_of_nodes_at_their_edges():
+    # sorting so many edges by their source also changes the order of edges with the same source
+    edges = [(i, j) for i in range(10) for j in range(i + 1, 10)]
+    data = Data(edge_index=torch.tensor(edges).t().contiguous(), num_nodes=10, edge_label_index=torch.tensor(edges))
+    g = Graph(data).to_undirected()
+    assert g["edge_label_index"].tolist() == [sorted(edge) for edge in g.edges]
+
+
 def test_init_with_as_many_nodes_as_edges():
     # the length does not tell node and edge attributes apart, so the name decides
     values = torch.tensor([20, 1, 12, 2])

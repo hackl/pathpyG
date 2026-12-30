@@ -522,13 +522,14 @@ class Graph:
         # not `data.num_edges`, because `data` can hold an attribute of this name with another number
         num_edges = self.data.edge_index.size(1)
         if isinstance(value, (torch.Tensor, np.ndarray)) and value.ndim > 0:
+            # PyG looks at the last dimension if the name contains "index", also if there is one row per edge. The two
+            # rows of an `edge_label_index` are the sources and the targets of node pairs, also if there are two edges.
+            has_node_pairs = name == "edge_label_index" and value.shape[0] == 2
+            if name.startswith("edge_") and not has_node_pairs and value.shape[0] == num_edges:
+                return 0
             dim = self.data.__cat_dim__(name, value)
             if isinstance(dim, int) and value.shape[dim] == num_edges:
                 return dim
-            # PyG looks at the last dimension if the name contains "index". The rows of `edge_label_index` are
-            # the sources and the targets of node pairs, also if the graph has two edges.
-            if name.startswith("edge_") and name != "edge_label_index" and value.shape[0] == num_edges:
-                return 0
         # other kinds of tuples, such as a named tuple or a `torch.Size`, are a single value
         elif type(value) in (list, tuple) or isinstance(value, TensorFrame):
             if len(value) == num_edges:
