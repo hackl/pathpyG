@@ -114,8 +114,7 @@ class D3jsBackend(PlotBackend):
         super().__init__(plot, show_labels)
         self._kind = SUPPORTED_KINDS.get(type(plot), None)
         if self._kind is None:
-            logger.error(f"Plot of type {type(plot)} not supported by D3js backend.")
-            raise ValueError(f"Plot of type {type(plot)} not supported.")
+            raise ValueError(f"Plot of type {type(plot)} not supported by D3js backend.")
 
     def save(self, filename: str) -> None:
         """Save interactive visualization as standalone HTML file.

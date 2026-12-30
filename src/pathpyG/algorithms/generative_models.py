@@ -108,7 +108,6 @@ def erdos_renyi_gnm(
         Graph: A random graph based on the G(n,m) model.
     """
     if m > max_edges(n, directed=directed, self_loops=self_loops, multi_edges=multi_edges):
-        logger.error("Given number of edges is larger than theoretical maximum")
         raise ValueError("Given number of edges is larger than theoretical maximum")
 
     edges = set()
@@ -240,7 +239,6 @@ def erdos_renyi_gnp_likelihood(p: float, graph: Graph) -> float:
         float: The likelihood of parameter p for the G(n,p) model and the given graph.
     """
     if graph.is_directed():
-        logger.error("erdos_renyi_gnp_likelihood does not support directed graphs")
         raise NotImplementedError("erdos_renyi_gnp_likelihood does not support directed graphs")
     return p**graph.m * (1 - p) ** (scipy.special.binom(graph.n, 2) - graph.m)
 
@@ -258,7 +256,6 @@ def erdos_renyi_gnp_log_likelihood(p: float, graph: Graph) -> float:
         float: The log-likelihood of parameter p for the G(n,p) model and the given graph.
     """
     if graph.is_directed():
-        logger.error("erdos_renyi_gnp_log_likelihood does not support directed graphs")
         raise NotImplementedError("erdos_renyi_gnp_log_likelihood does not support directed graphs")
     # a factor 0 in front of the logarithm gives 0, also where the logarithm is -inf
     return scipy.special.xlogy(graph.m, p) + scipy.special.xlog1py(scipy.special.binom(graph.n, 2) - graph.m, -p)
@@ -274,7 +271,6 @@ def erdos_renyi_gnp_mle(graph: Graph) -> float:
         float: The maximum likelihood estimate of parameter p for the G(n,p) model and the given graph.
     """
     if graph.is_directed():
-        logger.error("erdos_renyi_gnp_mle does not support directed graphs")
         raise NotImplementedError("erdos_renyi_gnp_mle does not support directed graphs")
     return graph.m / scipy.special.binom(graph.n, 2)
 
@@ -321,9 +317,6 @@ def watts_strogatz(
 
     if not allow_duplicate_edges:
         if n * (n - 1) < edges.shape[1]:
-            logger.error(
-                "number of edges is greater than the number of possible edges in the graph. Set `allow_duplicate_edges=True` to allow this."
-            )
             raise ValueError(
                 "number of edges is greater than the number of possible edges in the graph. Set `allow_duplicate_edges=True` to allow this."
             )
@@ -561,7 +554,6 @@ def molloy_reed(
     """
     # assume that we are given a graphical degree sequence
     if not is_graphic_erdos_gallai(degree_sequence):
-        logger.error("given degree sequence is not graphic")
         raise ValueError("given degree sequence is not graphic")
 
     # create empty network with n nodes
@@ -622,7 +614,6 @@ def molloy_reed_randomize(graph: Graph) -> Optional[Graph]:
         Graph: A randomized version of the given graph based on the Molloy-Reed model
     """
     if graph.is_directed():
-        logger.error("molloy_reed_randomize is only implemented for undirected graphs")
         raise NotImplementedError("molloy_reed_randomize is only implemented for undirected graphs")
     # degrees are listed in order of node indices
     degrees = degree(graph.data.edge_index[1], num_nodes=graph.n, dtype=torch.int).tolist()

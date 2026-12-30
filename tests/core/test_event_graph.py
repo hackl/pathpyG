@@ -501,7 +501,7 @@ def test_build_edge_index_rejects_too_large_graphs():
     data = Data(edge_index=torch.tensor([[0, 1], [1, 2**62]]), time=torch.tensor([1, 2]), num_nodes=3)
     graph = TemporalGraph.__new__(TemporalGraph)
     graph.data = data
-    with pytest.raises(ValueError, match="too many nodes"):
+    with pytest.raises(ValueError, match=r"too many nodes .* \(2 distinct timestamps\)"):
         EventGraph.build_edge_index(graph, delta=1)
 
 

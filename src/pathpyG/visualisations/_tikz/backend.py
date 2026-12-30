@@ -220,8 +220,7 @@ class TikzBackend(PlotBackend):
         super().__init__(plot, show_labels=show_labels)
         self._kind = SUPPORTED_KINDS.get(type(plot), None)  # type: ignore[arg-type]
         if self._kind is None:
-            logger.error(f"Plot of type {type(plot)} not supported by Tikz backend.")
-            raise ValueError(f"Plot of type {type(plot)} not supported.")
+            raise ValueError(f"Plot of type {type(plot)} not supported by Tikz backend.")
 
     def save(self, filename: str) -> None:
         """Save the network visualization to a file in the specified format.
@@ -344,8 +343,7 @@ class TikzBackend(PlotBackend):
             try:
                 subprocess.check_output(command, stderr=subprocess.STDOUT)
             except subprocess.CalledProcessError as e:
-                logger.error("latexmk compiler failed with output:\n%s", e.output.decode())
-                raise AttributeError from e
+                raise AttributeError(f"latexmk compiler failed with output:\n{e.output.decode(errors='replace')}") from e
 
             # dvisvgm command
             command = [
@@ -357,8 +355,7 @@ class TikzBackend(PlotBackend):
             try:
                 subprocess.check_output(command, stderr=subprocess.STDOUT)
             except subprocess.CalledProcessError as e:
-                logger.error("dvisvgm command failed with output:\n%s", e.output.decode())
-                raise AttributeError from e
+                raise AttributeError(f"dvisvgm command failed with output:\n{e.output.decode(errors='replace')}") from e
 
         # return the name of the folder and temp svg file
         return os.path.join(temp_dir, "default.svg"), temp_dir
@@ -394,8 +391,7 @@ class TikzBackend(PlotBackend):
             try:
                 subprocess.check_output(command, stderr=subprocess.STDOUT)
             except subprocess.CalledProcessError as e:
-                logger.error("latexmk compiler failed with output:\n%s", e.output.decode())
-                raise AttributeError from e
+                raise AttributeError(f"latexmk compiler failed with output:\n{e.output.decode(errors='replace')}") from e
 
         # return the name of the folder and temp pdf file
         return os.path.join(temp_dir, "default.pdf"), temp_dir

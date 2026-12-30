@@ -126,16 +126,12 @@ def temporal_clusters(
         400 4
     """
     if num_clusters < 1 or num_nodes % num_clusters != 0:
-        logger.error("num_clusters %s does not divide num_nodes %s", num_clusters, num_nodes)
         raise ValueError(f"num_clusters ({num_clusters}) must be at least one and divide num_nodes ({num_nodes})")
     if num_edges > num_nodes * num_nodes:
-        logger.error("num_edges %s exceeds the %s possible node pairs", num_edges, num_nodes * num_nodes)
         raise ValueError(f"num_edges ({num_edges}) cannot exceed the {num_nodes * num_nodes} possible node pairs")
     if order < 1:
-        logger.error("order must be at least one, got %s", order)
         raise ValueError(f"order must be at least one, got {order}")
     if not 0.0 <= cluster_strength <= 1.0:
-        logger.error("cluster_strength must lie between zero and one, got %s", cluster_strength)
         raise ValueError(f"cluster_strength must lie between zero and one, got {cluster_strength}")
 
     generator = _generator(seed)
@@ -164,9 +160,9 @@ def temporal_clusters(
         current = walks[:, step - 1]
         degree = out_degree[current]
         if bool((degree == 0).any()):
-            logger.error("sampling reached a node without outgoing edges at step %s", step)
             raise ValueError(
-                "the random graph contains nodes without outgoing edges that a walk can reach. "
+                "the random graph contains nodes without outgoing edges that a walk can reach "
+                f"(at step {step}). "
                 "Increase num_edges or decrease order."
             )
         offset = (torch.rand(num_walks, generator=generator) * degree).to(torch.long).clamp(max=degree - 1)
@@ -263,18 +259,14 @@ def higher_order_block_walks(
         200
     """
     if num_clusters < 1 or num_nodes % num_clusters != 0:
-        logger.error("num_clusters %s does not divide num_nodes %s", num_clusters, num_nodes)
         raise ValueError(f"num_clusters ({num_clusters}) must be at least one and divide num_nodes ({num_nodes})")
     if order < 1:
-        logger.error("order must be at least one, got %s", order)
         raise ValueError(f"order must be at least one, got {order}")
     if walk_length is None:
         walk_length = order
     if walk_length < order:
-        logger.error("walk_length %s is smaller than order %s", walk_length, order)
         raise ValueError(f"walk_length ({walk_length}) must be at least order ({order})")
     if not 0.0 <= intra_cluster_probability <= 1.0:
-        logger.error("intra_cluster_probability must lie between zero and one, got %s", intra_cluster_probability)
         raise ValueError(f"intra_cluster_probability must lie between zero and one, got {intra_cluster_probability}")
 
     generator = _generator(seed)

@@ -268,7 +268,6 @@ def extract_time_respecting_walks(graph: TemporalGraph, delta: float | int = 1, 
         [('a', 'b', 'c'), ('b', 'c', 'd')]
     """
     if length < 1:
-        logger.error("length must be at least 1, got %s", length)
         raise ValueError(f"length must be at least 1, got {length}")
 
     walks, last_event, row_pointer, successors, out_degree, event_destination = _initial_walks(graph, delta)

@@ -80,7 +80,7 @@ class TestD3jsBackendInitialization:
 
         unsupported_plot = PathPyPlot()
 
-        with pytest.raises(ValueError, match="not supported"):
+        with pytest.raises(ValueError, match="not supported by D3js backend"):
             D3jsBackend(unsupported_plot, show_labels=False)
 
     def test_backend_inherits_plot_data_and_config(self):

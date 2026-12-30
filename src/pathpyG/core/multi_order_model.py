@@ -87,10 +87,9 @@ def _index_translation(source: IndexMap, target: IndexMap, num_source_nodes: int
     try:
         return target.to_idxs(identifiers, device=device)
     except Exception as error:  # pragma: no cover - depends on the IndexMap implementation
-        logger.error("first-order node sets cannot be aligned: %s", error)
         raise ValueError(
             "the first-order node sets cannot be aligned: the other object refers to nodes "
-            "that this model does not know about"
+            f"that this model does not know about: {error}"
         ) from error
 
 
@@ -210,7 +209,6 @@ class MultiOrderModel:
             [0, 1, 2] [2.0, 2.0, 2.0]
         """
         if max_order < 0:
-            logger.error("max_order must not be negative, got %s", max_order)
             raise ValueError(f"max_order must not be negative, got {max_order}")
 
         model = MultiOrderModel()
@@ -325,12 +323,10 @@ class MultiOrderModel:
             MultiOrderModel with max. order 2 of time-respecting walks of 2 events
         """
         if max_order < 0:
-            logger.error("max_order must not be negative, got %s", max_order)
             raise ValueError(f"max_order must not be negative, got {max_order}")
         if walk_length is None:
             walk_length = max(max_order, 1)
         if walk_length < max(max_order, 1):
-            logger.error("walk_length %s is smaller than max(max_order, 1) = %s", walk_length, max(max_order, 1))
             raise ValueError(f"walk_length ({walk_length}) must be at least max_order ({max_order}) and at least one")
 
         if event_graph is None:
@@ -448,14 +444,12 @@ class MultiOrderModel:
         """Refuse to return silently wrong statistics when the walk counts leave the float64 range."""
         largest = max(float(num_following.max().item()), float(num_preceding.max().item()))
         if not torch.isfinite(num_following).all() or not torch.isfinite(num_preceding).all():
-            logger.error("time-respecting walk counts overflowed for walk_length=%s", walk_length)
             raise ValueError(
                 f"the number of time-respecting walks of {walk_length} events exceeds the range of "
                 f"float64 for delta={delta}. Reduce walk_length or delta."
             )
         # The layer statistics multiply a predecessor count by a successor count.
         if largest > 1e150:
-            logger.error("time-respecting walk counts are close to overflowing (max %g)", largest)
             raise ValueError(
                 f"the number of time-respecting walks of {walk_length} events ({largest:g}) is so "
                 f"large that the layer statistics would overflow float64 for delta={delta}. "
@@ -496,7 +490,6 @@ class MultiOrderModel:
     def _require_layer(self, order: int) -> HigherOrderGraph:
         """Return the layer of the given order, with an actionable error if it is missing."""
         if order not in self.layers:
-            logger.error("layer of order %s is missing", order)
             raise ValueError(
                 f"the layer of order {order} is required but missing. Build the model with "
                 "`cached=True` and a sufficient `max_order` so that all intermediate orders are kept."
@@ -559,7 +552,6 @@ class MultiOrderModel:
             return layer.data.edge_weight - incoming_weight
         positions = _align_rows(edge_sequences, next_node_sequence)
         if bool((positions < 0).any()):
-            logger.error("layers %s and %s describe different paths", order, order + 1)
             raise ValueError(
                 f"the edges of the layer of order {order} and the nodes of the layer of order "
                 f"{order + 1} do not describe the same paths, so the layers were not built from the "
@@ -649,7 +641,6 @@ class MultiOrderModel:
             -3.5835
         """
         if max_order < 0:
-            logger.error("max_order must not be negative, got %s", max_order)
             raise ValueError(f"max_order must not be negative, got {max_order}")
 
         in_sample = data is None or data is self
@@ -664,7 +655,6 @@ class MultiOrderModel:
 
         layer_zero = self._require_layer(0)
         if float(layer_zero.data.edge_weight.sum().item()) == 0:
-            logger.error("the model carries no observations, so it has no likelihood")
             raise ValueError(
                 "the model carries no observations at all, so no likelihood is defined for it. "
                 "For a temporal graph this means no time-respecting walk of `walk_length` events "
@@ -735,7 +725,6 @@ class MultiOrderModel:
         positions = _align_rows(observed_edges.t(), edge_index.t())
         if bool((positions < 0).any()):
             missing = int((positions < 0).sum().item())
-            logger.error("constraint graph is missing %s observed transitions", missing)
             raise ValueError(
                 f"the constraint graph does not contain {missing} transition(s) that the model's "
                 "first-order layer has, so the fitted probabilities would lie outside the declared "
@@ -795,7 +784,6 @@ class MultiOrderModel:
             [4, 5, 7]
         """
         if normalization_constraints not in NORMALIZATION_CONSTRAINTS:
-            logger.error("unknown normalization_constraints %s", normalization_constraints)
             raise ValueError(
                 f"unknown normalization_constraints {normalization_constraints!r}. "
                 f"Expected one of {NORMALIZATION_CONSTRAINTS}."
@@ -803,7 +791,6 @@ class MultiOrderModel:
         if max_order is None:
             max_order = max(self.layers)
         if max_order > max(self.layers):
-            logger.error("max_order %s exceeds the maximum order of the model", max_order)
             raise ValueError(
                 f"max_order ({max_order}) cannot be larger than the maximum order of the "
                 f"multi-order model ({max(self.layers)})"
@@ -892,13 +879,11 @@ class MultiOrderModel:
             True 0.003906
         """
         if null_max_order >= max_order:
-            logger.error("null order %s is not smaller than alternative order %s", null_max_order, max_order)
             raise ValueError(
                 f"the order of the null hypothesis ({null_max_order}) must be smaller than the "
                 f"order of the alternative hypothesis ({max_order})"
             )
         if max_order > max(self.layers):
-            logger.error("alternative order %s exceeds the maximum order of the model", max_order)
             raise ValueError(
                 f"the order of the alternative hypothesis ({max_order}) cannot be larger than the "
                 f"maximum order of the multi-order model ({max(self.layers)})"
@@ -1003,10 +988,8 @@ class MultiOrderModel:
             True
         """
         if max_order < 0:
-            logger.error("max_order must not be negative, got %s", max_order)
             raise ValueError(f"max_order must not be negative, got {max_order}")
         if dirichlet_prior <= 0:
-            logger.error("dirichlet_prior must be positive, got %s", dirichlet_prior)
             raise ValueError(f"dirichlet_prior must be positive, got {dirichlet_prior}")
 
         out_degree, num_first_order_nodes = self._constraint_out_degrees(constraint_graph)
@@ -1130,7 +1113,6 @@ class MultiOrderModel:
             2 2
         """
         if method not in SELECTION_METHODS:
-            logger.error("unknown method %s", method)
             raise ValueError(f"unknown method {method!r}. Expected one of {SELECTION_METHODS}.")
 
         frequentist_arguments = {
@@ -1144,25 +1126,21 @@ class MultiOrderModel:
         wrong_method = bayesian_arguments if method == "likelihood_ratio" else frequentist_arguments
         misplaced = sorted(name for name, value in wrong_method.items() if value is not None)
         if misplaced:
-            logger.error("arguments %s do not apply to method %s", misplaced, method)
             raise ValueError(f"the argument(s) {', '.join(misplaced)} do not apply to method={method!r}.")
 
         if order_selection is None:
             order_selection = DEFAULT_ORDER_SELECTION[method]
         if order_selection not in ORDER_SELECTION_RULES:
-            logger.error("unknown order_selection %s", order_selection)
             raise ValueError(f"unknown order_selection {order_selection!r}. Expected one of {ORDER_SELECTION_RULES}.")
 
         if max_order is None:
             max_order = max(self.layers)
         if max_order > max(self.layers):
-            logger.error("max_order %s exceeds the maximum order of the model", max_order)
             raise ValueError(
                 f"max_order ({max_order}) cannot be larger than the maximum order of the "
                 f"multi-order model ({max(self.layers)})"
             )
         if max_order < 1:
-            logger.error("max_order must be at least one, got %s", max_order)
             raise ValueError(f"max_order must be at least one, got {max_order}")
 
         if method == "likelihood_ratio":
@@ -1218,10 +1196,8 @@ class MultiOrderModel:
             Data: The De Bruijn graph data.
         """
         if max_order < 1:
-            logger.error("max_order must be at least 1 for the DBGNN, got %s", max_order)
             raise ValueError(f"max_order must be at least 1 for the DBGNN, got {max_order}")
         if max_order not in self.layers:
-            logger.error("higher-order graph of order %s not found", max_order)
             raise ValueError(f"Higher-order graph of order {max_order} not found.")
 
         def message_passing_weight(layer: HigherOrderGraph) -> torch.Tensor:

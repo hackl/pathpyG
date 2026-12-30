@@ -105,7 +105,7 @@ class TestTikzBackendInitialization:
         )
         temporal_plot = TemporalNetworkPlot(tg)
 
-        with pytest.raises(ValueError, match="not supported"):
+        with pytest.raises(ValueError, match="not supported by Tikz backend"):
             TikzBackend(temporal_plot, show_labels=True)
 
 
@@ -545,6 +545,14 @@ class TestTikzBackendRepeatedAndFailedRuns:
         assert os.getcwd() == before
         assert os.listdir(temporary_folders) == []
         assert os.listdir(before) == []
+
+    @pytest.mark.parametrize(("suffix", "program"), [("pdf", "latexmk"), ("svg", "latexmk"), ("svg", "dvisvgm")])
+    def test_failed_program_shows_its_output(self, temporary_folders, programs, suffix, program):
+        """The error holds the output of the program, also if TeX cuts a character of several bytes in two."""
+        output = "! Missing $ inserted für".encode()[:-1] + b"\xc3\n"
+        programs[1][program] = subprocess.CalledProcessError(1, program, output=output)
+        with pytest.raises(AttributeError, match=rf"{program} \w+ failed with output:\n! Missing \$ inserted fü"):
+            static_backend([("a", "b")]).save(f"plot.{suffix}")
 
     @pytest.mark.parametrize("suffix", ["pdf", "svg"])
     def test_failed_source(self, temporary_folders, programs, suffix):

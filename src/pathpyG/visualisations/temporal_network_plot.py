@@ -194,8 +194,7 @@ class TemporalNetworkPlot(NetworkPlot):
                 # use all following time steps
                 window_size[1] = max_time  # type: ignore[index]
         elif not isinstance(window_size, (list, tuple)):
-            logger.error("The provided layout_window_size is not valid!")
-            raise AttributeError
+            raise AttributeError("The provided layout_window_size is not valid!")
 
         pos = network_layout(self.network, layout="random")  # initial layout
         num_steps = max(max_time - window_size[1], 0)
@@ -212,8 +211,7 @@ class TemporalNetworkPlot(NetworkPlot):
                 if isinstance(layout_type, str):
                     pos = network_layout(sub_graph, layout=layout_type, pos=pos)
                 elif not isinstance(layout_type, dict):
-                    logger.error("The provided layout is not valid!")
-                    raise AttributeError
+                    raise AttributeError("The provided layout is not valid!")
 
             # update x,y position of the nodes
             new_layout_df = pd.DataFrame.from_dict(pos, orient="index", columns=["x", "y"])

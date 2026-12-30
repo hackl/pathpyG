@@ -187,7 +187,6 @@ class Graph:
                 have to be sorted and an edge attribute does not have one value per stored edge.
         """
         if "node_sequence" in data and "node_sequence" not in self._internal_node_attrs:
-            logger.error("A Graph is a first-order graph and cannot carry a node_sequence")
             raise ValueError(
                 "a Graph is a first-order graph and cannot carry a `node_sequence`; "
                 "use HigherOrderGraph for graphs whose nodes are paths"
@@ -214,8 +213,7 @@ class Graph:
             data.edge_index.get_sparse_size(dim=0) != data.num_nodes
             or data.edge_index.get_sparse_size(dim=1) != data.num_nodes
         ):
-            logger.error("Sparse size of edge_index does not match number of nodes, n = %s", data.num_nodes)
-            raise ValueError("sparse size of EdgeIndex must match number of nodes!")
+            raise ValueError(f"sparse size of EdgeIndex must match number of nodes, n = {data.num_nodes}")
 
         self.data = data
 
@@ -329,7 +327,6 @@ class Graph:
             d = Data(edge_index=edge_index)
         else:
             if mapping is not None and mapping.num_ids() != num_nodes:
-                logger.error("Number of node IDs in mapping must match num_nodes")
                 raise ValueError("Number of node IDs in mapping must match num_nodes")
             d = Data(edge_index=edge_index, num_nodes=num_nodes)
         return Graph(d, mapping=mapping)

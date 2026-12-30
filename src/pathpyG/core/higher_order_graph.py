@@ -202,7 +202,6 @@ class HigherOrderGraph(Graph):
     def _validate_order(order: int) -> None:
         """Reject orders for which no De Bruijn graph is defined."""
         if order < 0:
-            logger.error("order must be at least 0, got %s", order)
             raise ValueError(f"order must be at least 0, got {order}")
 
     @staticmethod

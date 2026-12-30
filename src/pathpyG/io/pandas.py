@@ -577,7 +577,6 @@ def add_edge_attributes(df: pd.DataFrame, g: Graph, time_attr: str | None = None
             decimal numbers.
     """
     if "v" not in df or "w" not in df:
-        logger.error("Data frame must have columns `v` and `w` for source and target nodes")
         raise ValueError("Data frame must have columns `v` and `w` for source and target nodes")
 
     # check for non-existent nodes
@@ -601,7 +600,6 @@ def add_edge_attributes(df: pd.DataFrame, g: Graph, time_attr: str | None = None
     prefixes = _attribute_prefixes(df, "edge_", id_columns, {"edge_index"})
 
     if time_attr is not None and time_attr not in df:
-        logger.error("Data frame must have column %s for time stamps", time_attr)
         raise ValueError(f"Data frame must have column {time_attr} for time stamps")
 
     if time_attr is not None and not isinstance(g, TemporalGraph):

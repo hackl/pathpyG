@@ -98,6 +98,8 @@ def test_temporal_clusters_validates_its_arguments():
         temporal_clusters(num_nodes=5, num_edges=100, num_clusters=5)
     with pytest.raises(ValueError, match="cluster_strength"):
         temporal_clusters(num_nodes=12, num_edges=60, num_clusters=3, num_walks=10, cluster_strength=2.0)
+    with pytest.warns(UserWarning), pytest.raises(ValueError, match=r"that a walk can reach \(at step 2\)\. Increase"):
+        temporal_clusters(num_nodes=12, num_edges=11, num_clusters=3, num_walks=1000, seed=1)
 
 
 @pytest.mark.parametrize("order", [1, 2, 3])

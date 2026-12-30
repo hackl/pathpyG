@@ -56,7 +56,7 @@ class TestMatplotlibBackendInitialization:
         tg = TemporalGraph.from_edge_list(tedges)
         temp_plot = TemporalNetworkPlot(tg)
         
-        with pytest.raises(ValueError, match="not supported"):
+        with pytest.raises(ValueError, match="not supported by Matplotlib backend"):
             MatplotlibBackend(temp_plot, show_labels=False)
 
     def test_backend_inherits_plot_data_and_config(self):

@@ -189,8 +189,13 @@ class TestTemporalNetworkPlotLayout:
 
     def test_invalid_layout_window_raises(self):
         """Test that invalid window size raises an error."""
-        with pytest.raises(AttributeError):
+        with pytest.raises(AttributeError, match="provided layout_window_size is not valid"):
             TemporalNetworkPlot(self.tg, layout="spring", layout_window_size="invalid")
+
+    def test_invalid_layout_raises(self):
+        """Test that a layout that is neither a name nor a dictionary raises an error."""
+        with pytest.raises(AttributeError, match="provided layout is not valid"):
+            TemporalNetworkPlot(self.tg, layout=5)
 
     def test_layout_coordinates_normalized(self):
         """Test that layout coordinates are normalized to [0, 1]."""

@@ -541,7 +541,7 @@ def test_log_likelihood_warns_on_mismatched_observation_sets(long_temporal_graph
 def test_log_likelihood_rejects_unalignable_node_sets():
     train = build([("a", "b", "c")], [1.0], list("abc"), 2)
     other = build([("x", "y", "z")], [1.0], list("xyz"), 2)
-    with pytest.raises(ValueError, match="cannot be aligned"):
+    with pytest.raises(ValueError, match="cannot be aligned.*does not know about: .*'x'"):
         train.log_likelihood(max_order=1, data=other)
 
 

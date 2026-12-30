@@ -68,8 +68,7 @@ class MatplotlibBackend(PlotBackend):
         super().__init__(plot, show_labels=show_labels)
         self._kind = SUPPORTED_KINDS.get(type(plot), None)  # type: ignore[arg-type]
         if self._kind is None:
-            logger.error(f"Plot of type {type(plot)} not supported by Matplotlib backend.")
-            raise ValueError(f"Plot of type {type(plot)} not supported.")
+            raise ValueError(f"Plot of type {type(plot)} not supported by Matplotlib backend.")
 
     def save(self, filename: str) -> None:
         """Save plot to file with automatic format detection.

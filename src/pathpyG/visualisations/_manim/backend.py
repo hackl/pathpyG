@@ -109,8 +109,7 @@ class ManimBackend(PlotBackend):
         super().__init__(plot, show_labels=show_labels)
         self._kind = SUPPORTED_KINDS.get(type(plot), None)
         if self._kind is None:
-            logger.error(f"Plot of type {type(plot)} not supported by Matplotlib backend.")
-            raise ValueError(f"Plot of type {type(plot)} not supported.")
+            raise ValueError(f"Plot of type {type(plot)} not supported by Manim backend.")
 
         # Optional config settings
         manim_config.pixel_height = int(unit_str_to_float(self.config.get("height"), "px"))  # type: ignore[arg-type]

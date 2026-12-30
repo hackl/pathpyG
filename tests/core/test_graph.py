@@ -783,3 +783,9 @@ def test_has_self_loops(simple_graph):
 
 def test_str(simple_graph):
     assert isinstance(str(simple_graph), str)
+
+
+def test_error_names_the_number_of_nodes_that_the_edge_index_does_not_fit():
+    edge_index = EdgeIndex([[0, 0], [1, 1]], sparse_size=(2, 2))
+    with pytest.raises(ValueError, match="sparse size of EdgeIndex must match number of nodes, n = 3"):
+        Graph(Data(edge_index=edge_index, num_nodes=3))

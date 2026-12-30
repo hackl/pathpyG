@@ -253,8 +253,9 @@ class NetworkPlot(PathPyPlot):
                 else:
                     df[attr_key] = attr_value
             elif len(attr_value) != len(df):
-                logger.error(f"The provided list for {attr_key} has length {len(attr_value)}, but there are {len(df)} nodes/edges!")
-                raise AttributeError
+                raise AttributeError(
+                    f"The provided list for {attr_key} has length {len(attr_value)}, but there are {len(df)} nodes/edges!"
+                )
             else:
                 df[attr_key] = attr_value
         else:
@@ -311,13 +312,11 @@ class NetworkPlot(PathPyPlot):
                     rgb = to_rgb(color)
                     return rgb_to_hex(rgb)
                 except ValueError:
-                    logger.error(f"The provided color {color} is not valid!")
-                    raise AttributeError
+                    raise AttributeError(f"The provided color {color} is not valid!")
         elif not isinstance(color, Sized) and (color is None or pd.isna(color)):
             return pd.NA  # will be filled with self._fill_node_values()
         else:
-            logger.error(f"The provided color {color} is not valid!")
-            raise AttributeError
+            raise AttributeError(f"The provided color {color} is not valid!")
         
     def _load_image(self, image_path: str) -> str:
         """Load local images to base64 or pass through URLs.
@@ -342,8 +341,7 @@ class NetworkPlot(PathPyPlot):
         else:
             # check if file exists
             if not os.path.isfile(image_path):
-                logger.error(f"The provided image path {image_path} does not exist!")
-                raise AttributeError
+                raise AttributeError(f"The provided image path {image_path} does not exist!")
             if not self._is_image_file(image_path):
                 raise AttributeError(
                     f"The file {image_path!r} given as node_image is not an image. Allowed are PNG, JPEG, GIF, WebP, "
@@ -400,8 +398,7 @@ class NetworkPlot(PathPyPlot):
         if isinstance(layout, str):
             layout = network_layout(self.network, layout=layout)
         elif not isinstance(layout, dict):
-            logger.error("The provided layout is not valid!")
-            raise AttributeError
+            raise AttributeError("The provided layout is not valid!")
 
         # update x,y position of the nodes
         layout_df = pd.DataFrame.from_dict(layout, orient="index", columns=["x", "y"])

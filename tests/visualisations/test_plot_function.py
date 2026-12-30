@@ -14,7 +14,7 @@ from pathpyG.visualisations.plot_function import Backends, _get_plot_backend, pl
 def test_get_plot_backend() -> None:
     """Test to get a valid plot backend."""
     # backend which does not exist
-    with pytest.raises(ImportError):
+    with pytest.raises(ImportError, match="The <does not exist> backend could not be imported"):
         _get_plot_backend(default="does not exist", backend=None, filename=None)
 
     # load matplotlib backend
@@ -60,6 +60,13 @@ def test_get_plot_backend() -> None:
     # test .gif file
     gif = _get_plot_backend(filename="test.gif", default=None, backend=None)
     assert gif == ManimBackend
+
+
+def test_unknown_backend(caplog) -> None:
+    """Test that the error names the backend and that the same is not logged a second time."""
+    with pytest.raises(KeyError, match="The backend <does not exist> was not found"):
+        plot(Graph.from_edge_list([["a", "b"]]), backend="does not exist")
+    assert caplog.records == []
 
 
 # Uses a default pytest fixture: see https://docs.pytest.org/en/6.2.x/tmpdir.html

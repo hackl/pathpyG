@@ -38,7 +38,7 @@ class TestManimBackendInitialization:
         g = Graph.from_edge_list([("a", "b"), ("b", "c")])
         static_plot = NetworkPlot(g)
         
-        with pytest.raises(ValueError, match="not supported"):
+        with pytest.raises(ValueError, match="not supported by Manim backend"):
             ManimBackend(static_plot, show_labels=False)
 
     def test_backend_configures_manim_settings(self):

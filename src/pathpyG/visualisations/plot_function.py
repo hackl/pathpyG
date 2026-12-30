@@ -134,8 +134,7 @@ def _get_plot_backend(backend: Optional[str], filename: Optional[str], default: 
     """
     # check if backend is valid backend type based on enum
     if backend is not None and not Backends.is_backend(backend):
-        logger.error(f"The backend <{backend}> was not found.")
-        raise KeyError
+        raise KeyError(f"The backend <{backend}> was not found.")
     # use given backend if valid
     elif isinstance(backend, str) and Backends.is_backend(backend):
         logger.debug(f"Using backend <{backend}>.")
@@ -155,8 +154,7 @@ def _get_plot_backend(backend: Optional[str], filename: Optional[str], default: 
     try:
         module = importlib.import_module(f"pathpyG.visualisations._{_backend}.backend")
     except ImportError as e:
-        logger.error(f"The <{_backend}> backend could not be imported.")
-        raise ImportError from e
+        raise ImportError(f"The <{_backend}> backend could not be imported.") from e
 
     return getattr(module, f"{_backend.capitalize()}Backend")
 

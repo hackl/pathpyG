@@ -99,7 +99,7 @@ class TestNetworkPlot:
 
     def test_node_attribute_list_wrong_length_raises(self):
         """Test that wrong-length lists raise an error."""
-        with pytest.raises(AttributeError):
+        with pytest.raises(AttributeError, match="list for size has length 2, but there are 3 nodes/edges"):
             NetworkPlot(self.g, node_size=[10, 20])  # Only 2 values for 3 nodes
 
     def test_edge_attribute_constant_assignment(self):
@@ -189,6 +189,10 @@ class TestNetworkPlot:
         edges = plot.data["edges"]
         assert (edges["size"] == 20).all()
 
+    def test_invalid_layout_raises(self):
+        with pytest.raises(AttributeError, match="provided layout is not valid"):
+            NetworkPlot(self.g, layout=5)
+
     def test_layout_integration(self):
         plot = NetworkPlot(self.g, layout="spring")
         nodes = plot.data["nodes"]
@@ -216,7 +220,7 @@ class TestNetworkPlot:
         assert list(plot.data["edges"].index) == [("a->b@1", "b->c@2"), ("b->c@2", "c->e@3")]
 
     def test_invalid_image_path_raises(self):
-        with pytest.raises(AttributeError):
+        with pytest.raises(AttributeError, match="image path /nonexistent/path/to/image.png does not exist"):
             NetworkPlot(self.g, node_image="/nonexistent/path/to/image.png")
 
 
@@ -375,7 +379,7 @@ class TestNetworkPlotColorConversion:
     
     def test_convert_color_invalid_name_raises(self):
         """Test that invalid color names raise AttributeError."""
-        with pytest.raises(AttributeError):
+        with pytest.raises(AttributeError, match="color not_a_real_color_name is not valid"):
             self.plot._convert_color("not_a_real_color_name")
     
     def test_convert_color_none_returns_na(self):
@@ -388,11 +392,11 @@ class TestNetworkPlotColorConversion:
     
     def test_convert_color_invalid_type_raises(self):
         """Test that invalid types raise AttributeError."""
-        with pytest.raises(AttributeError):
+        with pytest.raises(AttributeError, match="color 123 is not valid"):
             self.plot._convert_color(123)
         
         # Lists should fail (only tuples are valid for RGB)
-        with pytest.raises(AttributeError):
+        with pytest.raises(AttributeError, match=r"color \[255, 0, 0\] is not valid"):
             self.plot._convert_color([255, 0, 0])
     
     def test_convert_to_rgb_tuple_numeric_series(self):

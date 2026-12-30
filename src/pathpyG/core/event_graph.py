@@ -129,8 +129,10 @@ class EventGraph(Graph):
         source, target = edge_index[0], edge_index[1]
         num_ranks = unique_time.numel() + 1
         if (int(edge_index.max()) + 1) * num_ranks > torch.iinfo(torch.long).max:
-            logger.error("temporal graph with %s distinct timestamps has too many nodes", unique_time.numel())
-            raise ValueError("the temporal graph has too many nodes and timestamps to build its event graph")
+            raise ValueError(
+                "the temporal graph has too many nodes and timestamps to build its event graph "
+                f"({unique_time.numel()} distinct timestamps)"
+            )
         key, by_source_and_time = torch.sort(source * num_ranks + rank, stable=True)
         block_start = torch.searchsorted(key, target * num_ranks + rank + 1)
         block_end = torch.searchsorted(key, target * num_ranks + window_end[rank])
@@ -180,7 +182,6 @@ class EventGraph(Graph):
             if key.startswith("edge_"):
                 event_key = "node_" + key[len("edge_") :]
                 if event_key in EventGraph._RESERVED_ATTRS:
-                    logger.error("Edge attribute %s cannot be lifted to reserved attribute %s", key, event_key)
                     raise ValueError(f"edge attribute '{key}' would be lifted to reserved attribute '{event_key}'")
                 attrs[event_key] = _copy_attr(temporal_graph.data[key])
             else:
