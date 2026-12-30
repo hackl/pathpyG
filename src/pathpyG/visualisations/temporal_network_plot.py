@@ -187,12 +187,9 @@ class TemporalNetworkPlot(NetworkPlot):
             # if uneven window size, add one to the future time steps since the end time step is exclusive
             window_size = [window_size // 2, ceil(window_size / 2)]
         elif isinstance(window_size, list | tuple):
-            if window_size[0] < 0:
-                # use all previous time steps
-                window_size[0] = max_time  # type: ignore[index]
-            if window_size[1] < 0:
-                # use all following time steps
-                window_size[1] = max_time  # type: ignore[index]
+            # A negative size means all time steps in that direction. The sizes go into a new list: the given one
+            # can be the default of the configuration or the list of the caller, and both stay as they are.
+            window_size = [max_time if size < 0 else size for size in window_size]
         elif not isinstance(window_size, (list, tuple)):
             raise AttributeError("The provided layout_window_size is not valid!")
 

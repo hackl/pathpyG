@@ -320,10 +320,14 @@ class TestTemporalGraphSceneEdgeCases:
 
 
 def drawn_labels(names):
-    """Labels of all dots that the scene creates for a path through the nodes, without a video."""
+    """Labels of all dots that the scene creates for a path through the nodes, without a video.
+
+    The layout uses a window of one time step on each side, so that the nodes get new positions, and with them
+    new dots, in later time steps.
+    """
     names = list(names)
     tg = TemporalGraph.from_edge_list([(v, w, t) for t, (v, w) in enumerate(zip(names, names[1:]))])
-    plot = TemporalNetworkPlot(tg)
+    plot = TemporalNetworkPlot(tg, layout_window_size=[1, 1])
     scene = TemporalGraphScene(data=plot.data, config=plot.config, show_labels=True)
     scene.play = MagicMock()
     scene.wait = MagicMock()

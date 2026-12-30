@@ -1,9 +1,12 @@
 """Unit tests for TemporalNetworkPlot class in pathpyG.visualisations."""
 
+from unittest.mock import patch
+
 import pandas as pd
 import pytest
 import torch
 
+from pathpyG import config
 from pathpyG.core.temporal_graph import TemporalGraph
 from pathpyG.visualisations.temporal_network_plot import TemporalNetworkPlot
 
@@ -178,6 +181,44 @@ class TestTemporalNetworkPlotLayout:
         plot = TemporalNetworkPlot(self.tg, layout="spring", layout_window_size=[1, -1])
         nodes = plot.data["nodes"]
         assert "x" in nodes.columns and "y" in nodes.columns
+
+    def test_default_window_is_the_same_for_every_plot(self, monkeypatch):
+        """Test that a plot does not change the window size that later plots start from."""
+        monkeypatch.setitem(config["visualisation"], "layout_window_size", [-1, -1])
+        short = TemporalGraph.from_edge_list([("a", "b", 0)])
+        TemporalNetworkPlot(short, layout="spring")
+        assert config["visualisation"]["layout_window_size"] == [-1, -1]
+        # With the whole time line as window, every node has one position.
+        plot = TemporalNetworkPlot(self.tg, layout="spring")
+        assert len(plot.data["nodes"]) == self.tg.n
+
+    def test_window_of_the_caller_is_not_changed(self):
+        """Test that the list given as window size is the same after the plot."""
+        window = [-1, 1]
+        TemporalNetworkPlot(self.tg, layout="spring", layout_window_size=window)
+        assert window == [-1, 1]
+
+    def test_layout_with_window_as_tuple(self):
+        """Test that a tuple is accepted as window size, also with a negative value."""
+        as_tuple = TemporalNetworkPlot(self.tg, layout="spring", layout_window_size=(-1, 1))
+        as_list = TemporalNetworkPlot(self.tg, layout="spring", layout_window_size=[-1, 1])
+        assert as_tuple.data["nodes"].index.equals(as_list.data["nodes"].index)
+
+    @pytest.mark.parametrize("kind", [list, tuple])
+    @pytest.mark.parametrize(
+        ("window", "expected"),
+        [
+            ((-1, 1), [(0, 2), (0, 3), (0, 4), (0, 5)]),
+            ((1, -1), [(0, 5)]),
+            ((0, 1), [(0, 2), (1, 3), (2, 4), (3, 5)]),
+        ],
+    )
+    def test_time_windows_of_the_layouts(self, kind, window, expected):
+        """Test from which time windows the layouts are computed; a negative size stands for all time steps."""
+        get_window = TemporalGraph.get_window
+        with patch.object(TemporalGraph, "get_window", autospec=True, side_effect=get_window) as calls:
+            TemporalNetworkPlot(self.tg, layout="spring", layout_window_size=kind(window))
+        assert [(call.kwargs["start_time"], call.kwargs["end_time"]) for call in calls.call_args_list] == expected
 
     def test_layout_none_skips_computation(self):
         """Test that layout=None skips layout computation."""
