@@ -216,19 +216,16 @@ def test_betweenness_oracles_agree(spec):
 def test_betweenness(spec):
     expected = oracle.betweenness(spec)
     assert_same(adapter.betweenness_centrality(spec), expected)
-    if spec.directed:  # for undirected graphs see the next test
-        assert_same(adapter.betweenness_centrality(spec, sources=spec.nodes), expected)
+    assert_same(adapter.betweenness_centrality(spec, sources=spec.nodes), expected)
 
 
 @pytest.mark.parametrize("spec", known_cases("betweenness_by_source", graphs()))
 def test_betweenness_of_paths_from_given_sources(spec):
-    # one source at a time and all of them. Whether the values of an undirected graph are halved when
-    # sources are given is not decided: both are accepted, but it must be the same for all sources.
+    # one source at a time and all of them. The values of an undirected graph are halved also when sources
+    # are given, as in the function betweenness_centrality_subset of networkx.
     groups = [[source] for source in spec.nodes] + [list(spec.nodes)]
     values = [adapter.betweenness_centrality(spec, sources=group) for group in groups]
-    halved = [oracle.betweenness_by_enumeration(spec, group) for group in groups]
-    not_halved = [{node: 2 * value for node, value in result.items()} for result in halved]
-    assert_same_as_one_of(values, [halved] if spec.directed else [halved, not_halved])
+    assert_same(values, [oracle.betweenness_by_enumeration(spec, group) for group in groups])
 
 
 @pytest.mark.parametrize("spec", known_cases("betweenness_no_sources", zoo.static()))
