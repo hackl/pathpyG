@@ -9,9 +9,13 @@ from urllib import request
 from urllib.error import HTTPError
 from urllib.parse import urlencode
 
+import numpy as np
 import pandas as pd
+import torch
+from torch_geometric import EdgeIndex
 
 from pathpyG.core.graph import Graph
+from pathpyG.core.index_map import IndexMap
 from pathpyG.core.temporal_graph import TemporalGraph
 from pathpyG.io.pandas import (
     _check_timestamps,
@@ -87,6 +91,25 @@ def read_netzschleuder_record(name: str, base_url: str = "https://networks.skewe
         raise Exception(msg) from exc
 
 
+def _with_all_nodes(g: Graph) -> Graph:
+    """Return a graph in which every node has its position in the netzschleuder record as ID.
+
+    Args:
+        g: A graph or temporal graph whose IDs are the positions of the nodes that have an edge, in this order.
+    """
+    if np.array_equal(g.mapping.node_ids, np.arange(g.n)):  # type: ignore[arg-type]
+        return g
+    edge_index = g.data.edge_index
+    # the positions have the same order as the indices they replace, so the edges stay sorted
+    g.data.edge_index = EdgeIndex(
+        torch.as_tensor(g.mapping.to_ids(edge_index.as_tensor())),
+        sparse_size=(g.n, g.n),
+        sort_order=edge_index.sort_order,
+        is_undirected=edge_index.is_undirected,
+    ).validate()
+    return type(g)(g.data, mapping=IndexMap(np.arange(g.n)))
+
+
 def read_netzschleuder_graph(
     name: str,
     network: Optional[str] = None,
@@ -95,6 +118,8 @@ def read_netzschleuder_graph(
     base_url: str = "https://networks.skewed.de",
 ) -> Union[Graph, TemporalGraph]:
     """Read a graph or temporal graph from the netzschleuder repository.
+
+    The IDs of the nodes are their positions 0, 1, 2, ... in the record, also if a node has no edge.
 
     Args:
         name: Name of the network data set to read from
@@ -180,6 +205,8 @@ def read_netzschleuder_graph(
                         )
                     else:
                         g = df_to_temporal_graph(df=edges, multiedges=multiedges, num_nodes=num_nodes)
+
+                    g = _with_all_nodes(g)
 
                     # nodes.csv contains node indices with node properties (like name)
                     node_attrs = pd.read_csv(

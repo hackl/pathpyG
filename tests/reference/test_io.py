@@ -25,11 +25,6 @@ def _known(reason: str, measures: str | tuple[str, ...], names: str) -> dict[tup
 
 KNOWN_FAILURES: KnownFailures = {
     # ---- fixed in 0.3.2 ----
-    **_known(
-        "0.3.2: nodes that no edge names have no ID, and the attributes of the others shift",
-        "netzschleuder",
-        "gap_first_d gap_middle_d gap_last_d gap_middle_u",
-    ),
     **_known("0.3.2: undirected contacts are read as directed events", "netzschleuder", "contacts_u"),
     **_known(
         "0.3.2: the name of the table goes into the query unquoted and is read as SQL",

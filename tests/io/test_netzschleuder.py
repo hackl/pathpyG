@@ -155,3 +155,46 @@ def test_attributes_with_the_name_of_a_column_that_the_graph_needs_are_named(net
     netzschleuder("# source, target, w\n0, 1, 20\n", "# index\n0\n1\n")
     with pytest.raises(ValueError, match="columns 'target' and 'w' would both be read as the column 'w'"):
         read_netzschleuder_graph("data")
+
+
+NODES = "# index, name\n0, zero\n1, one\n2, two\n3, three\n4, four\n"
+
+
+@pytest.mark.parametrize("is_directed", [True, False])
+@pytest.mark.parametrize("edges", ["1, 3\n3, 4", "0, 2\n2, 4", "0, 1\n1, 2"], ids=["first", "between", "last"])
+def test_node_without_edges_keeps_its_name(netzschleuder, edges, is_directed):
+    netzschleuder(f"# source, target\n{edges}\n", NODES, is_directed=is_directed)
+    g = read_netzschleuder_graph("data")
+    pairs = [tuple(int(node) for node in edge.split(",")) for edge in edges.splitlines()]
+    assert g.nodes == [0, 1, 2, 3, 4]
+    assert g["node_name", 3] == "three"
+    assert g.data.node_name.tolist() == ["zero", "one", "two", "three", "four"]
+    assert sorted(g.edges) == sorted(pairs + ([] if is_directed else [(w, v) for v, w in pairs]))
+    assert g.is_directed() == is_directed
+    assert g.m == 2
+    assert g.successors(pairs[0][0]) == [pairs[0][1]]
+
+
+def test_node_without_events_keeps_its_name(netzschleuder):
+    netzschleuder("# source, target, time, x\n1, 3, 40, 7\n4, 1, 20, 8\n", NODES)
+    g = read_netzschleuder_graph("data", time_attr="time")
+    assert g.nodes == [0, 1, 2, 3, 4]
+    assert g.data.node_name.tolist() == ["zero", "one", "two", "three", "four"]
+    assert g.temporal_edges == [(4, 1, 20), (1, 3, 40)]
+    assert g.data.edge_x.tolist() == [8, 7]
+
+
+def test_parallel_edges_of_a_record_with_isolated_nodes_keep_their_values(netzschleuder):
+    rows = [(1, 3, 10), (1, 3, 20), (1, 2, 30), (3, 1, 40), (1, 3, 50)]
+    netzschleuder("# source, target, x\n" + "".join(f"{v}, {w}, {x}\n" for v, w, x in rows), NODES)
+    g = read_netzschleuder_graph("data", multiedges=True)
+    assert sorted((*edge, x) for edge, x in zip(g.edges, g.data.edge_x.tolist(), strict=True)) == sorted(rows)
+
+
+@pytest.mark.parametrize("time_attr", [None, "time"])
+# in the second case, as many nodes have an edge as the record has nodes
+@pytest.mark.parametrize("edges", ["0, 5, 1\n", "0, 1, 1\n2, 3, 1\n3, 5, 1\n"], ids=["one edge", "three edges"])
+def test_edge_to_a_node_that_the_record_does_not_have_is_refused(netzschleuder, time_attr, edges):
+    netzschleuder(f"# source, target, time\n{edges}", NODES)
+    with pytest.raises(ValueError, match="larger indices"):
+        read_netzschleuder_graph("data", time_attr=time_attr)
