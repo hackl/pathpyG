@@ -200,7 +200,7 @@ def test_to_temporal_graph_round_trip(event_graph, temporal_graph):
         rebuilt.data.edge_index.as_tensor(),
         temporal_graph.data.edge_index.as_tensor(),
     )
-    assert torch.equal(rebuilt.data.time, temporal_graph.data.time)
+    assert torch.equal(rebuilt.data.edge_time, temporal_graph.data.edge_time)
     assert rebuilt.n == temporal_graph.n
     for node in ("a", "b", "c", "d", "e"):
         assert rebuilt.mapping.to_idx(node) == temporal_graph.mapping.to_idx(node)
@@ -399,7 +399,7 @@ def test_construct_from_data_to_temporal_graph(event_data):
         tg.data.edge_index.as_tensor(),
         torch.tensor([[0, 1, 2, 1], [1, 2, 4, 3]]),
     )
-    assert tg.data.time.tolist() == [1, 2, 3, 5]
+    assert tg.data.edge_time.tolist() == [1, 2, 3, 5]
 
 
 def _enumerated_edge_index(temporal_graph: TemporalGraph, times: list[Decimal], delta: Decimal) -> list[list[int]]:
@@ -435,9 +435,9 @@ def test_build_edge_index_matches_enumeration(start, step, deltas, shuffled):
             times.sort()
         convert = int if Decimal(step) == 1 else float
         graph = TemporalGraph(
-            Data(edge_index=torch.randint(num_nodes, (2, num_events)), time=torch.arange(num_events), num_nodes=num_nodes)
+            Data(edge_index=torch.randint(num_nodes, (2, num_events)), edge_time=torch.arange(num_events), num_nodes=num_nodes)
         )
-        graph.data.time = torch.tensor([convert(t) for t in times], dtype=torch.long if convert is int else torch.double)
+        graph.data.edge_time = torch.tensor([convert(t) for t in times], dtype=torch.long if convert is int else torch.double)
 
         for delta in deltas:
             number = int(delta) if Decimal(delta) % 1 == 0 else float(delta)
@@ -484,7 +484,7 @@ def test_build_edge_index_with_large_timestamps_and_decimal_delta():
 def test_build_edge_index_with_unlimited_delta(dtype):
     """An infinite or very large `delta` connects an event with all later events at its target node."""
     time = torch.tensor([1_700_000_000, 1_800_000_000, 1_900_000_000], dtype=dtype)
-    graph = TemporalGraph(Data(edge_index=torch.tensor([[0, 1, 1], [1, 2, 0]]), time=time, num_nodes=3))
+    graph = TemporalGraph(Data(edge_index=torch.tensor([[0, 1, 1], [1, 2, 0]]), edge_time=time, num_nodes=3))
     for delta in (float("inf"), 10**15):
         assert EventGraph.build_edge_index(graph, delta=delta).tolist() == [[0, 0], [1, 2]]
 
@@ -498,7 +498,7 @@ def test_build_edge_index_without_events():
 
 def test_build_edge_index_rejects_too_large_graphs():
     """A graph whose sort key does not fit into an integer is rejected instead of being connected wrongly."""
-    data = Data(edge_index=torch.tensor([[0, 1], [1, 2**62]]), time=torch.tensor([1, 2]), num_nodes=3)
+    data = Data(edge_index=torch.tensor([[0, 1], [1, 2**62]]), edge_time=torch.tensor([1, 2]), num_nodes=3)
     graph = TemporalGraph.__new__(TemporalGraph)
     graph.data = data
     with pytest.raises(ValueError, match=r"too many nodes .* \(2 distinct timestamps\)"):

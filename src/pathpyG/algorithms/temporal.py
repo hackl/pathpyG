@@ -45,7 +45,7 @@ def temporal_shortest_paths(
         temporal_graph = TemporalGraph(
             Data(
                 edge_index=event_graph.data.node_sequence.t(),
-                time=event_graph.data.node_time,
+                edge_time=event_graph.data.node_time,
                 num_nodes=event_graph.n_first_order,
             )
         )

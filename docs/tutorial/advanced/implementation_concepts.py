@@ -368,7 +368,7 @@ def _(mo):
 def _(Data, pp, t):
     event_edge_index = pp.core.event_graph.EventGraph.build_edge_index(t, delta=2)
     event_mapping = pp.IndexMap(t.temporal_edges)
-    event_data = Data(edge_index=event_edge_index, node_sequence=t.data.edge_index.t(), node_time=t.data.time)
+    event_data = Data(edge_index=event_edge_index, node_sequence=t.data.edge_index.t(), node_time=t.data.edge_time)
     event_graph = pp.EventGraph(data=event_data, delta=2, first_order_mapping=t.mapping, n_first_order=t.n, mapping=event_mapping)
     pp.plot(event_graph);
     return
@@ -423,7 +423,7 @@ def _(mo):
 @app.cell
 def _(Data, filter_time_respecting_edges, pp, sort_edge_index, t):
     # Sort by source node indices
-    sorted_edge_index, time = sort_edge_index(t.data.edge_index.as_tensor(), t.data.time)
+    sorted_edge_index, time = sort_edge_index(t.data.edge_index.as_tensor(), t.data.edge_time)
     # Lift the edge index to the second order
     _second_order_edge_index = pp.algorithms.lift_order.lift_order_edge_index(edge_index=sorted_edge_index, num_nodes=t.n)
     # Filter the edges based on the lifted edge index
@@ -458,7 +458,7 @@ def _(mo):
 def _(pp, torch):
     def build_edge_index(g: pp.TemporalGraph, delta: int = 1):  # noqa: D103
         # first-order edge index
-        edge_index, timestamps = g.data.edge_index, g.data.time
+        edge_index, timestamps = g.data.edge_index, g.data.edge_time
 
         delta = torch.tensor(delta, device=edge_index.device)  # type: ignore[assignment]
         indices = torch.arange(0, edge_index.size(1), device=edge_index.device)
@@ -503,13 +503,13 @@ def _(mo):
 def _(cumsum, degree, pp, torch):
     def lift_order_temporal_combined(g: pp.TemporalGraph, delta: int=1):  # noqa: D103
         indices = torch.arange(0, g.data.edge_index.size(1))
-        unique_t = torch.unique(g.data.time)
+        unique_t = torch.unique(g.data.edge_time)
         second_order = []
         for i in range(unique_t.size(0)):
             t = unique_t[i]
-            src_time_mask = g.data.time == t  # lift order: find possible continuations for edges in each time stamp
+            src_time_mask = g.data.edge_time == t  # lift order: find possible continuations for edges in each time stamp
             src_edge_idx = indices[src_time_mask]
-            dst_time_mask = (g.data.time > t) & (g.data.time <= t + delta)
+            dst_time_mask = (g.data.edge_time > t) & (g.data.edge_time <= t + delta)
             dst_node_mask = torch.isin(g.data.edge_index[0], g.data.edge_index[1, src_edge_idx])
             dst_edge_idx = indices[dst_time_mask & dst_node_mask]  # find indices of all source edges that occur at unique timestamp t
             if dst_edge_idx.size(0) > 0 and src_edge_idx.size(0) > 0:
@@ -551,7 +551,7 @@ def _(cumsum, pp, t, torch):
         indices = torch.arange(g.num_events)
 
         # Replace the timestamps by their ranks and find the end of the time window for each of them
-        unique_t, rank = torch.unique(g.data.time, return_inverse=True)
+        unique_t, rank = torch.unique(g.data.edge_time, return_inverse=True)
         window_end = torch.searchsorted(unique_t, unique_t + delta, right=True)
 
         # Sort the edges by source node and time, using a single integer as sort key

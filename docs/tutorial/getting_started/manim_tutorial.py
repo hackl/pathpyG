@@ -194,8 +194,7 @@ def _(mo):
 
 @app.cell
 def _(g):
-    g.data.time -= g.data.time.min()
-    g.data.time = g.data.time // (60 * 60 * 12) # convert to 12 hours intervals
+    g["edge_time"] = (g["edge_time"] - g.start_time) // (60 * 60 * 12)  # convert to 12 hours intervals
     return
 
 

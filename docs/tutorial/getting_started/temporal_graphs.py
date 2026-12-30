@@ -97,14 +97,14 @@ def _(t):
 @app.cell(hide_code=True)
 def _(mo):
     mo.md(r"""
-    We can also directly create a temporal graph from a `pyG` `Data` object that has an `edge_index` and a `time` tensor
+    We can also directly create a temporal graph from a `pyG` `Data` object that has an `edge_index` and an `edge_time` tensor
     """)
     return
 
 
 @app.cell
 def _(Data, pp, torch):
-    td = Data(edge_index=torch.Tensor([[0, 1, 2, 0], [1, 2, 3, 1]]).long(), time=torch.Tensor([0, 1, 2, 3]), num_nodes=4)
+    td = Data(edge_index=torch.Tensor([[0, 1, 2, 0], [1, 2, 3, 1]]).long(), edge_time=torch.Tensor([0, 1, 2, 3]), num_nodes=4)
     print(td)
     t2 = pp.TemporalGraph(td)
     print(t2)
@@ -213,7 +213,7 @@ def _(pp, t):
 @app.cell(hide_code=True)
 def _(mo):
     mo.md(r"""
-    The source nodes, destination nodes and timestamps of time-stamped edges are stored in a `pyG` `Data` object with an `edge_index` and a `time` tensor, which we can access in the following way.
+    The source nodes, destination nodes and timestamps of time-stamped edges are stored in a `pyG` `Data` object with an `edge_index` and an `edge_time` tensor, which we can access in the following way.
     """)
     return
 
@@ -232,7 +232,7 @@ def _(t):
 
 @app.cell
 def _(t):
-    print(t.data.time)
+    print(t.data.edge_time)
     return
 
 

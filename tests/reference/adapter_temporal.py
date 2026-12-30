@@ -67,7 +67,7 @@ def _plain_data(spec: TemporalSpec) -> Data:
     times = [time for _, _, time in spec.events]
     return Data(
         edge_index=torch.tensor(rows, dtype=torch.long).reshape(-1, 2).T.contiguous(),
-        time=torch.tensor(times, dtype=torch.float64 if any(isinstance(time, float) for time in times) else torch.long),
+        edge_time=torch.tensor(times, dtype=torch.float64 if any(isinstance(time, float) for time in times) else torch.long),
         num_nodes=len(spec.nodes),
     )
 
@@ -95,9 +95,9 @@ def temporal_nodes_without_mapping(spec: TemporalSpec) -> list:
 def data_before_and_after_construction(spec: TemporalSpec) -> tuple[dict, dict]:
     """Return the content of a data object before and after a temporal graph is constructed from it."""
     data = _plain_data(spec)
-    before = {"edge_index": plain(data.edge_index), "time": plain(data.time)}
+    before = {"edge_index": plain(data.edge_index), "time": plain(data.edge_time)}
     pp.TemporalGraph(data, mapping=pp.IndexMap(list(spec.nodes)))
-    return before, {"edge_index": plain(data.edge_index), "time": plain(data.time)}
+    return before, {"edge_index": plain(data.edge_index), "time": plain(data.edge_time)}
 
 
 def _number_of_contacts(graph: pp.TemporalGraph) -> int:
@@ -356,7 +356,7 @@ def event_graph_pairs(spec: TemporalSpec, delta: float, seed: int | None = None)
 def event_graph_pair_order(spec: TemporalSpec, delta: float, seed: int | None = None) -> list[tuple]:
     """Return (time of the first event, its index, index of the second event) for each pair, in stored order."""
     graph = _temporal_graph(spec, seed)
-    times = plain(graph.data.time)
+    times = plain(graph.data.edge_time)
     pairs = plain(pp.EventGraph.build_edge_index(graph, delta=delta).T)
     return [(times[first], first, second) for first, second in pairs]
 
@@ -423,9 +423,9 @@ def causal_paths(
 
 
 def walks_after_writing_time(spec: TemporalSpec, times: list, delta: float, length: int) -> tuple[list, list]:
-    """Return the events after `graph["time"] = times`, and the walks extracted from that graph."""
+    """Return the events after `graph["edge_time"] = times`, and the walks extracted from that graph."""
     graph = _temporal_graph(spec)
-    graph["time"] = torch.tensor(times)
+    graph["edge_time"] = torch.tensor(times)
     return graph.temporal_edges, _walks_with_weight(extract_time_respecting_walks(graph, delta=delta, length=length))
 
 

@@ -92,7 +92,7 @@ def _(mo):
 def _(Data, pp, torch):
     td = Data(
         edge_index = torch.Tensor([[0,1,2,0],[1,2,3,1]]).long(),
-        time = torch.Tensor([0,1,2,3])
+        edge_time = torch.Tensor([0,1,2,3])
     )
     print(td)
     t2 = pp.TemporalGraph(td)
@@ -236,7 +236,7 @@ def _(t):
 
 @app.cell
 def _(t):
-    print(t.data.time)
+    print(t.data.edge_time)
     return
 
 

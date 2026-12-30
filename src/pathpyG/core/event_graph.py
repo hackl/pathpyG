@@ -109,7 +109,7 @@ class EventGraph(Graph):
         Raises:
             ValueError: If the number of nodes times the number of timestamps exceeds the range of int64.
         """
-        edge_index, time = temporal_graph.data.edge_index, temporal_graph.data.time
+        edge_index, time = temporal_graph.data.edge_index, temporal_graph.data.edge_time
         if isinstance(edge_index, EdgeIndex):
             edge_index = edge_index.as_tensor()
         num_events, device = edge_index.size(1), edge_index.device
@@ -163,7 +163,7 @@ class EventGraph(Graph):
         among the events, so they are dropped. Graph attributes are kept unchanged.
 
         Attributes that are constructed explicitly while lifting (`edge_index`, `num_nodes`,
-        `node_sequence` and the timestamps in `time`) are excluded.
+        `node_sequence` and the timestamps in `edge_time`) are excluded.
 
         Args:
             temporal_graph: Temporal graph whose attributes shall be lifted.
@@ -174,7 +174,7 @@ class EventGraph(Graph):
         attrs: dict[str, Any] = {}
         # `data.keys()` returns the names in another order in every run
         for key, _ in temporal_graph.data:
-            if key in EventGraph._RESERVED_ATTRS or key == "time":
+            if key in EventGraph._RESERVED_ATTRS or key == "edge_time":
                 continue
             if key.startswith("node_"):
                 # attributes of first-order nodes have no counterpart in the event graph
@@ -203,9 +203,9 @@ class EventGraph(Graph):
         """
         temporal_graph = temporal_graph._in_time_order()
         ho_index = cls.build_edge_index(temporal_graph, delta)
-        m = temporal_graph.data.time.size(0)  # number of events (== number of first-order edges)
+        m = temporal_graph.data.edge_time.size(0)  # number of events (== number of first-order edges)
         node_sequence = temporal_graph.data.edge_index.as_tensor().t().contiguous()  # [m, 2]
-        node_time = temporal_graph.data.time.clone()  # [m]
+        node_time = temporal_graph.data.edge_time.clone()  # [m]
 
         # Build an event mapping with IDs of the form "a->b@t" for each edge node
         node_ids = {i: temporal_graph.mapping.to_id(i) for i in torch.unique(node_sequence).tolist()}
@@ -264,7 +264,7 @@ class EventGraph(Graph):
             self._temporal_graph = TemporalGraph(
                 Data(
                     edge_index=edge_index,
-                    time=self.data.node_time.clone(),
+                    edge_time=self.data.node_time.clone(),
                     num_nodes=self.n_first_order,
                 ),
                 mapping=self.first_order_mapping,

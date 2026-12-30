@@ -23,17 +23,17 @@ from pathpyG.utils import to_numpy
 
 
 def test_init():
-    tdata = Data(edge_index=torch.IntTensor([[1, 3, 2, 4], [2, 4, 3, 5]]), time=torch.Tensor([1000, 1100, 1010, 2000]))
+    tdata = Data(edge_index=torch.IntTensor([[1, 3, 2, 4], [2, 4, 3, 5]]), edge_time=torch.Tensor([1000, 1100, 1010, 2000]))
     tgraph = TemporalGraph(tdata)
     # After ordering the edges by time
     assert (to_numpy(tgraph.data.edge_index) == np.array([[1, 2, 3, 4], [2, 3, 4, 5]])).all()
-    assert equal(tgraph.data.time, torch.tensor([1000, 1010, 1100, 2000]))
+    assert equal(tgraph.data.edge_time, torch.tensor([1000, 1010, 1100, 2000]))
 
     # Case where n == m
-    tdata = Data(edge_index=torch.IntTensor([[0, 1, 2, 3], [1, 2, 3, 2]]), time=torch.Tensor([1000, 1100, 1010, 2000]), edge_weight=torch.Tensor([1, 2, 3, 4]))
+    tdata = Data(edge_index=torch.IntTensor([[0, 1, 2, 3], [1, 2, 3, 2]]), edge_time=torch.Tensor([1000, 1100, 1010, 2000]), edge_weight=torch.Tensor([1, 2, 3, 4]))
     tgraph = TemporalGraph(tdata)
     assert (to_numpy(tgraph.data.edge_index) == np.array([[0, 2, 1, 3], [1, 3, 2, 2]])).all()
-    assert equal(tgraph.data.time, torch.tensor([1000, 1010, 1100, 2000]))
+    assert equal(tgraph.data.edge_time, torch.tensor([1000, 1010, 1100, 2000]))
     assert equal(tgraph.data.edge_weight, torch.tensor([1, 3, 2, 4]))
 
 
@@ -41,7 +41,7 @@ def _check_num_events(graph, expected):
     assert type(graph.num_events) is int
     assert graph.num_events == expected
     assert graph.num_events == len(graph.temporal_edges)
-    assert graph.num_events == len(graph.data.time)
+    assert graph.num_events == len(graph.data.edge_time)
 
 
 def test_num_events_directed():
@@ -88,11 +88,11 @@ def test_from_edge_list():
     assert tgraph.start_time == 1
     assert tgraph.end_time == 9
     assert tgraph.data.edge_index.shape == (2, 4)
-    assert tgraph.data.time.dtype == torch.int64
+    assert tgraph.data.edge_time.dtype == torch.int64
 
     tedges = [("a", "b", 1.0), ("b", "c", 5.0), ("c", "d", 9.0), ("c", "e", 9.0)]
     tgraph = TemporalGraph.from_edge_list(tedges)
-    assert tgraph.data.time.dtype == torch.float64
+    assert tgraph.data.edge_time.dtype == torch.float64
 
 
 @pytest.mark.parametrize(
@@ -126,8 +126,8 @@ def test_from_edge_list():
 def test_from_edge_list_type_of_timestamps(nodes, times, dtype):
     """The first timestamp decides the type, unless integers would change a later timestamp."""
     graph = TemporalGraph.from_edge_list(list(zip(nodes, nodes[1:], times)))
-    assert graph.data.time.dtype == dtype
-    assert graph.data.time.tolist() == sorted(times)
+    assert graph.data.edge_time.dtype == dtype
+    assert graph.data.edge_time.tolist() == sorted(times)
 
 
 def test_from_edge_list_mapping():
@@ -175,7 +175,7 @@ def test_temporal_edges(long_temporal_graph):
     for i, (u, v, t) in enumerate(long_temporal_graph.temporal_edges):
         assert u == long_temporal_graph.mapping.to_id(long_temporal_graph.data.edge_index[0, i])
         assert v == long_temporal_graph.mapping.to_id(long_temporal_graph.data.edge_index[1, i])
-        assert t == long_temporal_graph.data.time[i]
+        assert t == long_temporal_graph.data.edge_time[i]
 
 
 def test_shuffle_time(long_temporal_graph):
@@ -207,9 +207,9 @@ def test_shuffle_time_keeps_attributes_with_their_events():
         assert graph.data["edge_array"].tolist() == found
         assert graph.data["edge_list"] == found
         assert graph.data["node_list"] == list("abcd")
-        assert sorted(graph.data.time.tolist()) == [1, 2, 3, 4]
+        assert sorted(graph.data.edge_time.tolist()) == [1, 2, 3, 4]
         batch = graph.get_batch(0, 4)
-        assert batch.data.time.tolist() == [1, 2, 3, 4]
+        assert batch.data.edge_time.tolist() == [1, 2, 3, 4]
         assert batch.data["edge_list"] == [v + w for v, w, _ in batch.temporal_edges]
         assert graph.data.edge_index.sparse_size() == (4, 4)
 
@@ -230,7 +230,7 @@ def test_shuffle_time_of_undirected_graph_with_repeated_contacts():
     assert pairs_of_repeated_contact == {(1, 1), (1, 2), (1, 3), (2, 3)}
 
     edge_index = EdgeIndex(torch.empty((2, 0), dtype=torch.long), sparse_size=(3, 3), is_undirected=True)
-    graph = TemporalGraph(Data(edge_index=edge_index, time=torch.empty(0, dtype=torch.long), num_nodes=3))
+    graph = TemporalGraph(Data(edge_index=edge_index, edge_time=torch.empty(0, dtype=torch.long), num_nodes=3))
     graph.shuffle_time()
     assert graph.num_events == 0
 
@@ -247,7 +247,7 @@ def test_new_timestamps_in_any_order():
     graph = TemporalGraph.from_edge_list([("a", "b", 1), ("b", "c", 2), ("c", "d", 3), ("d", "b", 4), ("b", "a", 5)])
     graph["edge_x"] = torch.arange(5)
     assert graph["edge_x", "a", "b", 1] == 0  # creates the mapping of the old timestamps
-    graph["time"] = torch.tensor([3, 1, 2, 5, 4])
+    graph["edge_time"] = torch.tensor([3, 1, 2, 5, 4])
     events = [("a", "b", 3), ("b", "c", 1), ("c", "d", 2), ("d", "b", 5), ("b", "a", 4)]
     expected = TemporalGraph.from_edge_list(events)
 
@@ -287,7 +287,7 @@ def test_set_edge_attr_of_one_contact_in_any_order():
     events = [("a", "b", 1), ("b", "a", 1), ("a", "b", 2), ("b", "a", 2)]
     graph = TemporalGraph.from_edge_list(events, is_undirected=True)
     graph["edge_x"] = torch.zeros(4)
-    graph["time"] = torch.tensor([1, 5, 5, 1])
+    graph["edge_time"] = torch.tensor([1, 5, 5, 1])
     graph["edge_x", "a", "b"] = 9.0
     assert graph["edge_x"].tolist() == [0.0, 9.0, 9.0, 0.0]
 
@@ -296,10 +296,10 @@ def test_set_edge_attr_of_one_contact_in_any_order():
 def test_set_attribute_at_a_stored_time(dtype):
     """The time can be an element of the timestamps, or the number that a rounded timestamp was made from."""
     times = [1, 2] if dtype == torch.int64 else [0.1, 0.2]
-    data = Data(edge_index=torch.tensor([[0, 1], [1, 2]]), time=torch.tensor(times, dtype=dtype), num_nodes=3)
+    data = Data(edge_index=torch.tensor([[0, 1], [1, 2]]), edge_time=torch.tensor(times, dtype=dtype), num_nodes=3)
     graph = TemporalGraph(data)
     graph["edge_x"] = torch.zeros(2)
-    graph["edge_x", 0, 1, graph["time"][0]] = 1.0
+    graph["edge_x", 0, 1, graph["edge_time"][0]] = 1.0
     graph["edge_x", 1, 2, times[1]] = 2.0
     assert graph["edge_x"].tolist() == [1.0, 2.0]
     with pytest.raises(KeyError, match="at time 1.5"):
@@ -311,11 +311,11 @@ def test_number_of_timestamps_must_match(times):
     """A graph needs one timestamp per event, when it is constructed and when new ones are assigned."""
     edge_index = torch.tensor([[0, 1, 2], [1, 2, 0]])
     with pytest.raises(ValueError, match="one timestamp per event"):
-        TemporalGraph(Data(edge_index=edge_index, time=torch.tensor(times), num_nodes=3))
-    graph = TemporalGraph(Data(edge_index=edge_index, time=torch.tensor([1, 2, 3]), num_nodes=3))
+        TemporalGraph(Data(edge_index=edge_index, edge_time=torch.tensor(times), num_nodes=3))
+    graph = TemporalGraph(Data(edge_index=edge_index, edge_time=torch.tensor([1, 2, 3]), num_nodes=3))
     with pytest.raises(ValueError, match="one timestamp per event"):
-        graph["time"] = torch.tensor(times)
-    assert graph["time"].tolist() == [1, 2, 3]
+        graph["edge_time"] = torch.tensor(times)
+    assert graph["edge_time"].tolist() == [1, 2, 3]
 
 
 def test_set_the_nodes_of_an_event_is_refused():
@@ -343,7 +343,7 @@ def test_set_attribute_of_an_event():
             graph["edge_x", "a", "b", 4] = 1.0
 
         # the time stamps that count are the current ones
-        graph["time"] = torch.tensor([4, 5, 5, 6, 7, 8])
+        graph["edge_time"] = torch.tensor([4, 5, 5, 6, 7, 8])
         graph["edge_x", "a", "b", 4] = 9.0
         assert graph["edge_x", "a", "b", 4] == 9.0
         with pytest.raises(KeyError):
@@ -351,7 +351,7 @@ def test_set_attribute_of_an_event():
         graph.shuffle_time()
         for source, target, time in graph.temporal_edges:
             graph["edge_x", source, target, time] = time
-        assert graph["edge_x"].tolist() == graph["time"].tolist()
+        assert graph["edge_x"].tolist() == graph["edge_time"].tolist()
 
 
 @pytest.mark.parametrize(
@@ -416,7 +416,7 @@ class _NamedList(list):
 @pytest.mark.parametrize("graph_class", [Graph, TemporalGraph])
 def test_to_moves_containers_of_special_types(graph_class):
     """Named tuples and packed sequences move, and a list of another type stays as it is."""
-    graph = graph_class(Data(edge_index=torch.tensor([[0], [1]]), time=torch.tensor([1]), num_nodes=2))
+    graph = graph_class(Data(edge_index=torch.tensor([[0], [1]]), edge_time=torch.tensor([1]), num_nodes=2))
     graph["pair"] = Pair(torch.ones(2), 3)
     graph["ones"] = _PairOfOnes(3)
     graph["sequence"] = pack_sequence([torch.ones(3), torch.ones(2)])
@@ -435,7 +435,7 @@ def test_to_moves_containers_of_special_types(graph_class):
 
 def test_shuffle_time_leaves_graph_attributes_alone():
     """Values that are assigned to the graph stay as they are, and values of the events follow the events."""
-    data = Data(edge_index=torch.tensor([[0, 1, 2], [1, 2, 3]]), time=torch.tensor([1, 2, 3]), num_nodes=4)
+    data = Data(edge_index=torch.tensor([[0, 1, 2], [1, 2, 3]]), edge_time=torch.tensor([1, 2, 3]), num_nodes=4)
     data.cost = torch.tensor([1.0, 2.0, 3.0])
     graph = TemporalGraph(data, mapping=IndexMap(["a", "b", "c", "d"]))
     graph["edge_x"] = torch.tensor([1.0, 2.0, 3.0])
@@ -445,7 +445,7 @@ def test_shuffle_time_leaves_graph_attributes_alone():
     graph.data["edge_kind"] = "contact"
     torch.manual_seed(0)
     graph.shuffle_time()
-    assert graph["time"].tolist() != [1, 2, 3]
+    assert graph["edge_time"].tolist() != [1, 2, 3]
     assert {(v, w): graph["edge_x", v, w].item() for v, w, _ in graph.temporal_edges} == {
         ("a", "b"): 1.0,
         ("b", "c"): 2.0,
@@ -464,7 +464,7 @@ def test_new_timestamps_leave_graph_attributes_alone():
     graph["params"] = torch.tensor([10.0, 20.0, 30.0])
     graph["pair_index"] = torch.tensor([[1, 2, 3], [4, 5, 6]])
     graph["cost"] = torch.tensor([1.0, 2.0, 3.0])
-    graph["time"] = torch.tensor([3, 1, 2])
+    graph["edge_time"] = torch.tensor([3, 1, 2])
     assert graph.get_batch(0, 1).temporal_edges == [("b", "c", 1)]
     # the name of the weight says that its values belong to the events
     layer = MultiOrderModel.from_temporal_graph(graph, delta=1, max_order=1, weight="cost").layers[1]
@@ -476,7 +476,7 @@ def test_new_timestamps_leave_graph_attributes_alone():
 
 def test_array_attribute_of_a_single_event():
     """The array of a graph with one event stays an array."""
-    data = Data(edge_index=torch.tensor([[0], [1]]), time=torch.tensor([1]), num_nodes=2, edge_kind=np.array(["mail"]))
+    data = Data(edge_index=torch.tensor([[0], [1]]), edge_time=torch.tensor([1]), num_nodes=2, edge_kind=np.array(["mail"]))
     graph = TemporalGraph(data)
     graph.shuffle_time()
     for part in (graph, graph.get_batch(0, 1), graph.get_window(1, 2)):
@@ -492,7 +492,7 @@ def test_edge_mappings(long_temporal_graph):
         source, target = graph.data.edge_index.as_tensor()
         assert graph.edge_to_index == {(u.item(), v.item()): i for i, (u, v) in enumerate(zip(source, target))}
         assert graph.tedge_to_index == {
-            (u.item(), v.item(), t.item()): i for i, (u, v, t) in enumerate(zip(source, target, graph.data.time))
+            (u.item(), v.item(), t.item()): i for i, (u, v, t) in enumerate(zip(source, target, graph.data.edge_time))
         }
         graph.shuffle_time()
 
@@ -617,7 +617,7 @@ def test_direction_of_parts_of_an_undirected_graph():
         batch = graph.get_batch(start, end)
         assert (batch.is_undirected(), batch.num_events) == expected
 
-    graph["time"] = torch.tensor([5, 4, 4, 5, 3])
+    graph["edge_time"] = torch.tensor([5, 4, 4, 5, 3])
     # two contacts, which are four events
     for part in (graph.get_window(4, 6), graph.get_batch(1, 5)):
         assert (part.is_undirected(), part.num_events) == (True, 4)
@@ -639,7 +639,7 @@ def test_direction_with_many_contacts_between_two_nodes(num_contacts):
         for part in (window, batch, graph.to_undirected()):
             assert part.is_undirected() and part.num_events == 2 * num_contacts
         assert graph.get_batch(0, 2 * num_contacts - 1).is_directed()
-        graph["time"] = graph["time"].flip(0)
+        graph["edge_time"] = graph["edge_time"].flip(0)
 
 
 def test_window_with_one_direction_of_a_contact():
@@ -658,9 +658,9 @@ def test_changes_past_the_graph_are_noticed(view):
     """Every call looks at the current events, also if PyTorch does not count the change of a tensor."""
     graph = TemporalGraph.from_edge_list([("a", "b", 1), ("b", "c", 2), ("c", "d", 3)])
     assert graph.get_batch(0, 1).temporal_edges == [("a", "b", 1)]
-    view(graph.data.time)[0] = 9
+    view(graph.data.edge_time)[0] = 9
     assert graph.get_batch(0, 1).temporal_edges == [("b", "c", 2)]
-    graph.data.time = torch.tensor([9, 8, 3])
+    graph.data.edge_time = torch.tensor([9, 8, 3])
     assert graph.get_batch(0, 1).temporal_edges == [("c", "d", 3)]
 
     events = [("a", "b", 1), ("b", "a", 1), ("b", "c", 2), ("c", "b", 2)]
@@ -670,7 +670,7 @@ def test_changes_past_the_graph_are_noticed(view):
     assert static.is_undirected() and static.m == 1
     assert graph.to_undirected().data.num_edges == 4
     # the two directions of the first contact get different times
-    view(graph.data.time)[1] = 2
+    view(graph.data.edge_time)[1] = 2
     assert graph.to_undirected().data.num_edges == 8
     assert graph.get_window(1, 2).temporal_edges == [("a", "b", 1)]
     window, static = graph.get_window(1, 2), graph.to_static_graph(time_window=(1, 2))
@@ -696,7 +696,7 @@ def test_sum_keeps_attributes_and_timestamps_together():
     first = TemporalGraph.from_edge_list([("c", "a", 1), ("a", "b", 4)])
     second = TemporalGraph.from_edge_list([("b", "c", 3), ("a", "c", 2)])
     for graph in (first, second):
-        graph["edge_x"] = graph["time"] * 10
+        graph["edge_x"] = graph["edge_time"] * 10
     total = first + second
     assert total.temporal_edges == [("c", "a", 1), ("a", "c", 2), ("b", "c", 3), ("a", "b", 4)]
     assert total["edge_x"].tolist() == [10, 20, 30, 40]
@@ -724,7 +724,7 @@ def test_sum_sorts_new_timestamps():
     """Timestamps that were assigned later do not have to be in the order of time."""
     first = TemporalGraph.from_edge_list([("a", "b", 1), ("b", "c", 2)])
     first["edge_x"] = torch.tensor([1, 2])
-    first["time"] = torch.tensor([9, 5])
+    first["edge_time"] = torch.tensor([9, 5])
     second = TemporalGraph.from_edge_list([("a", "c", 7)])
     second["edge_x"] = torch.tensor([3])
     total = first + second
@@ -811,7 +811,7 @@ def _graph_in_order(order, is_undirected):
     graph["edge_x"] = torch.arange(8.0) // 2
     graph["node_y"] = torch.arange(3.0)
     if order == "new":
-        graph["time"] = torch.tensor([4, 4, 1, 1, 3, 3, 2, 2])
+        graph["edge_time"] = torch.tensor([4, 4, 1, 1, 3, 3, 2, 2])
     elif order == "shuffled":
         torch.manual_seed(1)
         graph.shuffle_time()
@@ -851,7 +851,7 @@ def test_to_in_inference_mode(graph_class, built_inside, used_inside):
     """The edge index stays an `EdgeIndex` with its properties, although PyG returns a plain tensor."""
     with torch.inference_mode(built_inside):
         edge_index = EdgeIndex(torch.tensor([[0, 1], [1, 0]]), sparse_size=(3, 3), is_undirected=True)
-        graph = graph_class(Data(edge_index=edge_index, time=torch.tensor([1, 1]), num_nodes=3))
+        graph = graph_class(Data(edge_index=edge_index, edge_time=torch.tensor([1, 1]), num_nodes=3))
         graph["edge_x"] = torch.zeros(2)
     before = graph.data.edge_index
     with torch.inference_mode(used_inside):
@@ -868,20 +868,20 @@ def test_to_in_inference_mode(graph_class, built_inside, used_inside):
 def test_changes_of_a_copy_are_noticed(duplicate):
     """A copy looks at its own events."""
     graph = TemporalGraph.from_edge_list([("a", "b", 1), ("b", "c", 2), ("c", "d", 3)])
-    graph.data.time[2] = 4
-    graph.data.time[2] = 5
+    graph.data.edge_time[2] = 4
+    graph.data.edge_time[2] = 5
     assert graph.get_batch(0, 1).temporal_edges == [("a", "b", 1)]
     other = duplicate(graph)
-    other.data.time[0] = 9
+    other.data.edge_time[0] = 9
     assert other.get_batch(0, 1).temporal_edges == [("b", "c", 2)]
 
     events = [("a", "b", 1), ("b", "a", 1), ("b", "c", 2), ("c", "b", 2)]
     graph = TemporalGraph.from_edge_list(events, is_undirected=True)
-    graph.data.time[2:] = 3
-    graph.data.time[2:] = 4
+    graph.data.edge_time[2:] = 3
+    graph.data.edge_time[2:] = 4
     assert graph.to_undirected().data.num_edges == 4
     other = duplicate(graph)
-    other.data.time[0] = 0
+    other.data.edge_time[0] = 0
     assert other.to_undirected().data.num_edges == 8
 
 
@@ -938,7 +938,7 @@ def test_results_after_shuffle_time(seed, is_undirected):
     torch.manual_seed(seed)
     graph.shuffle_time()
 
-    order = torch.argsort(graph["time"], stable=True)
+    order = torch.argsort(graph["edge_time"], stable=True)
     in_time_order = [graph.temporal_edges[i] for i in order.tolist()]
     expected = TemporalGraph.from_edge_list(in_time_order, is_undirected=is_undirected)
     expected["edge_x"] = graph["edge_x"][order]
@@ -965,9 +965,9 @@ def test_results_after_shuffle_time(seed, is_undirected):
 def test_shuffle_time_of_an_array():
     """Timestamps that were assigned as a numpy array can be shuffled."""
     graph = TemporalGraph.from_edge_list([("a", "b", 1), ("b", "c", 2), ("c", "d", 3)])
-    graph["time"] = np.array([4, 5, 6])
+    graph["edge_time"] = np.array([4, 5, 6])
     graph.shuffle_time()
-    assert sorted(graph["time"].tolist()) == [4, 5, 6]
+    assert sorted(graph["edge_time"].tolist()) == [4, 5, 6]
 
 
 def test_graph_pickled_by_an_earlier_version():
@@ -981,10 +981,10 @@ def test_graph_pickled_by_an_earlier_version():
 
     graph = load()
     graph.shuffle_time()
-    assert sorted(graph.get_batch(0, 3)["time"].tolist()) == [1, 2, 3]
+    assert sorted(graph.get_batch(0, 3)["edge_time"].tolist()) == [1, 2, 3]
     assert load().to_undirected()["edge_x"].tolist() == [1, 1, 2, 2, 3, 3]
     graph = load()
-    graph["time"] = torch.tensor([3, 1, 2])
+    graph["edge_time"] = torch.tensor([3, 1, 2])
     batch = graph.get_batch(0, 1)
     assert batch.temporal_edges == [("b", "c", 1)] and batch["edge_x"].tolist() == [2]
 
@@ -1037,7 +1037,7 @@ def test_parts_keep_values_of_the_whole_graph(value, time):
     graph = TemporalGraph.from_edge_list([("a", "b", 1), ("b", "c", 2), ("c", "d", 3)])
     graph.data["edge_kind"] = value
     graph["edge_x"] = torch.tensor([5, 6, 7])
-    graph["time"] = torch.tensor(time)
+    graph["edge_time"] = torch.tensor(time)
     x_in_time_order = [5, 6, 7] if time == [1, 2, 3] else [7, 6, 5]
     for num_events in range(4):
         for part in (graph.get_window(1, 1 + num_events), graph.get_batch(0, num_events)):
@@ -1080,7 +1080,7 @@ def test_values_of_other_types(value):
     graph["edge_x"] = torch.arange(3)
     undirected = graph.to_undirected()
     assert "edge_other" not in undirected.data and undirected["edge_x"].tolist() == [0, 0, 1, 1, 2, 2]
-    graph["time"] = torch.tensor([3, 2, 1])
+    graph["edge_time"] = torch.tensor([3, 2, 1])
     assert graph._in_time_order().data["edge_other"] is value
 
     graph = TemporalGraph.from_edge_list([*events, ("c", "d", 3)])
@@ -1095,14 +1095,14 @@ def test_attribute_with_index_in_its_name(is_undirected):
     edge_index = torch.tensor([[0, 1, 1, 2], [1, 0, 2, 1]])
     data = Data(
         edge_index=EdgeIndex(edge_index, sparse_size=(3, 3), is_undirected=is_undirected),
-        time=torch.tensor([2, 2, 1, 1]),
+        edge_time=torch.tensor([2, 2, 1, 1]),
         num_nodes=3,
         edge_pair_index=torch.tensor([[1, 10], [1, 10], [2, 20], [2, 20]]),
     )
     constructed = TemporalGraph(data)
-    assigned = TemporalGraph(Data(edge_index=data.edge_index, time=torch.tensor([1, 1, 2, 2]), num_nodes=3))
+    assigned = TemporalGraph(Data(edge_index=data.edge_index, edge_time=torch.tensor([1, 1, 2, 2]), num_nodes=3))
     assigned["edge_pair_index"] = data.edge_pair_index
-    assigned["time"] = data.time
+    assigned["edge_time"] = data.edge_time
     for graph in (constructed, assigned):
         undirected = graph.to_undirected()
         for part in (graph, graph.get_window(0, 9), graph.get_window(1, 2), graph.get_batch(0, 3), undirected):
@@ -1126,7 +1126,7 @@ def test_to_undirected_drops_graph_attributes(is_undirected):
 
     undirected = graph.to_undirected()
     assert set(undirected.data.keys()) == {
-        "edge_index", "time", "num_nodes", "edge_x", "node_x", "edge_pair_index", "edge_kind"
+        "edge_index", "edge_time", "num_nodes", "edge_x", "node_x", "edge_pair_index", "edge_kind"
     }  # fmt: skip
     assert undirected.data.num_edges == (6 if is_undirected else 12)
     # the columns of `edge_pair_index` follow the events, like the values of `edge_x`
@@ -1146,9 +1146,9 @@ def test_set_attribute_after_changes_past_the_graph(in_place):
 
     def set_time(graph, time):
         if in_place:
-            graph.data.time[:] = torch.tensor(time)
+            graph.data.edge_time[:] = torch.tensor(time)
         else:
-            graph.data.time = torch.tensor(time)
+            graph.data.edge_time = torch.tensor(time)
 
     events = [("a", "b", 1), ("b", "a", 1), ("b", "c", 2), ("c", "b", 2)]
     graph = TemporalGraph.from_edge_list(events, is_undirected=True)
@@ -1184,11 +1184,11 @@ def test_events_at_changed_times(duplicate):
     graph["edge_x", "a", "b", 1] = 3
     assert graph["edge_x", "a", "b", 1] == 3
     graph = duplicate(graph)
-    graph.data.time = torch.tensor([5, 6])
+    graph.data.edge_time = torch.tensor([5, 6])
     assert graph["edge_x", "a", "b", 5] == 3
     graph["edge_x", "a", "b", 5] = 7
     assert graph["edge_x"].tolist() == [7, 0]
-    graph.data.time[0] = 8
+    graph.data.edge_time[0] = 8
     assert graph["edge_x", "a", "b", 8] == 7
     for time in (1, 5):
         with pytest.raises(KeyError):
@@ -1196,7 +1196,7 @@ def test_events_at_changed_times(duplicate):
         with pytest.raises(KeyError):
             graph["edge_x", "a", "b", time] = 1
     # the two events exchange their timestamps
-    graph.data.time = torch.tensor([6, 8])
+    graph.data.edge_time = torch.tensor([6, 8])
     graph["edge_x", "a", "b", 8] = 4
     assert graph["edge_x"].tolist() == [7, 4]
     assert graph["edge_x", "a", "b", 6] == 7
@@ -1211,11 +1211,11 @@ def test_equal_events_at_changed_times():
     graph["edge_x"] = torch.tensor([10, 20])
     assert graph["edge_x", "a", "b", 1] == 20
     # one of the two events moves to another time
-    graph.data.time[1] = 9
+    graph.data.edge_time[1] = 9
     assert graph["edge_x", "a", "b", 1] == 10
     graph["edge_x", "a", "b", 1] = 5
     assert graph["edge_x"].tolist() == [5, 20]
-    assert graph["edge_x", "a", "b", graph.data.time[1]] == 20
+    assert graph["edge_x", "a", "b", graph.data.edge_time[1]] == 20
 
 
 def test_assignment_keeps_the_mapping_of_the_events():
@@ -1254,7 +1254,7 @@ def test_single_events_in_inference_mode():
         assert graph["edge_x", "a", "b", 1] == 10
         with pytest.raises(KeyError):
             graph["edge_x", "a", "b", 5]
-        graph.data.time = torch.tensor([5, 6])
+        graph.data.edge_time = torch.tensor([5, 6])
         assert graph["edge_x", "a", "b", 5] == 10
         with pytest.raises(KeyError):
             graph["edge_x", "a", "b", 1]
@@ -1282,16 +1282,16 @@ def test_from_edge_list_keeps_large_timestamps(nodes, times, dtype):
     """Integers that a floating-point number cannot hold stay exact, also next to a floating-point number."""
     node = (lambda i: f"v{i}") if nodes == "text" else (lambda i: i)
     graph = TemporalGraph.from_edge_list([(node(i), node(i + 1), time) for i, time in enumerate(times)])
-    assert graph.data.time.dtype == dtype
-    assert graph.data.time.tolist() == sorted(times)
+    assert graph.data.edge_time.dtype == dtype
+    assert graph.data.edge_time.tolist() == sorted(times)
 
 
 def test_from_edge_list_with_unsigned_integers():
     """Whole numbers from 2**63 on do not become negative if numpy holds them as unsigned integers."""
     events = [(np.uint64(0), np.uint64(1), 2**63), (np.uint64(1), np.uint64(2), 2**63 + 4096)]
     graph = TemporalGraph.from_edge_list(events)
-    assert graph.data.time.dtype == torch.float64
-    assert graph.data.time.tolist() == [2.0**63, 2.0**63 + 4096]
+    assert graph.data.edge_time.dtype == torch.float64
+    assert graph.data.edge_time.tolist() == [2.0**63, 2.0**63 + 4096]
 
 
 def test_sum_of_static_graphs_keeps_times_of_nodes():
@@ -1316,10 +1316,10 @@ def test_constructor_sorts_values_in_the_dimension_of_the_events(name, sorted_di
         # two rows and two events: the prefix decides, as in `Graph`
         values, sorted_dim = values.t(), 0
     # four nodes, so that the number of values cannot be taken for the number of nodes
-    data = Data(edge_index=torch.tensor([[0, 1, 2], [1, 2, 0]])[:, :num_events], time=time, num_nodes=4)
+    data = Data(edge_index=torch.tensor([[0, 1, 2], [1, 2, 0]])[:, :num_events], edge_time=time, num_nodes=4)
     data[name] = values
     t = TemporalGraph(data)
-    times = t.data.time.tolist()
+    times = t.data.edge_time.tolist()
     assert times == sorted(times)
     expected = torch.tensor([times, [10 * time for time in times]])
     assert t[name].tolist() == (expected if sorted_dim == 1 else expected.t()).tolist()
@@ -1329,7 +1329,7 @@ def _graph_with(times, name, values, num_nodes=6):
     """Return a temporal graph with one event per timestamp, in the given order, and an attribute."""
     num_events = len(times)
     edge_index = torch.stack([torch.arange(num_events), torch.arange(1, num_events + 1)]) % num_nodes
-    return TemporalGraph(Data(edge_index=edge_index, time=torch.tensor(times), num_nodes=num_nodes, **{name: values}))
+    return TemporalGraph(Data(edge_index=edge_index, edge_time=torch.tensor(times), num_nodes=num_nodes, **{name: values}))
 
 
 def _columns(times):
@@ -1355,7 +1355,7 @@ def test_node_pairs_that_are_no_events_stay_as_they_are():
     assert t.get_batch(0, 1)["edge_label_index"].tolist() == pairs.tolist()
     assert t.get_window(3, 4)["edge_label_index"].tolist() == pairs.tolist()
     assert t.to_undirected()["edge_label_index"].tolist() == pairs.tolist()
-    t["time"] = torch.tensor([2, 1])
+    t["edge_time"] = torch.tensor([2, 1])
     assert t._in_time_order()["edge_label_index"].tolist() == pairs.tolist()
 
 
@@ -1368,7 +1368,7 @@ def test_node_pairs_of_two_events_are_sorted_as_columns():
 def test_values_in_columns_follow_new_times(name, num_events):
     times = list(range(1, num_events + 1))
     t = _graph_with(times, name, _columns(times))
-    t["time"] = torch.tensor(times[::-1])
+    t["edge_time"] = torch.tensor(times[::-1])
     assert t._in_time_order()[name].tolist() == _columns(times[::-1]).tolist()
     # the events are the nodes of the event graph
     name_in_event_graph = name.replace("edge_", "node_")
@@ -1379,7 +1379,7 @@ def test_values_in_columns_follow_new_times(name, num_events):
 def test_windows_and_batches_cut_values_in_columns(times):
     t = _graph_with([1, 2, 3, 4, 5], "edge_pair_index", _columns(times))
     # the events are stored in this order, which the graph does not change
-    t["time"] = torch.tensor(times)
+    t["edge_time"] = torch.tensor(times)
     assert t.get_batch(1, 4)["edge_pair_index"].tolist() == _columns([2, 3, 4]).tolist()
     assert t.get_window(2, 5)["edge_pair_index"].tolist() == _columns([2, 3, 4]).tolist()
     assert t.get_window(3, 4)["edge_pair_index"].tolist() == _columns([3]).tolist()
@@ -1391,7 +1391,7 @@ def test_windows_and_batches_cut_values_in_columns(times):
 
 def test_to_undirected_repeats_values_in_columns():
     undirected = _graph_with([3, 1, 2], "edge_pair_index", _columns([3, 1, 2])).to_undirected()
-    assert undirected.data.time.tolist() == [1, 1, 2, 2, 3, 3]
+    assert undirected.data.edge_time.tolist() == [1, 1, 2, 2, 3, 3]
     assert undirected["edge_pair_index"].tolist() == _columns([1, 1, 2, 2, 3, 3]).tolist()
 
 
@@ -1408,7 +1408,7 @@ def test_window_keeps_the_order_of_simultaneous_events_for_values_in_columns():
     # three rows, so that the window of four events cannot take the rows for the events
     values = torch.tensor([[1, 2, 3, 4], [10, 20, 30, 40], [0, 0, 0, 0]])
     t = _graph_with([1, 2, 3, 4], "edge_pair_index", values)
-    t["time"] = torch.tensor([5, 5, 5, 1])
+    t["edge_time"] = torch.tensor([5, 5, 5, 1])
     window = t.get_window(1, 6)
     assert window.data.edge_index[0].tolist() == [3, 0, 1, 2]
     assert window["edge_pair_index"].tolist() == values[:, [3, 0, 1, 2]].tolist()
@@ -1420,9 +1420,9 @@ def test_window_of_two_events_keeps_the_rows_of_three_events_with_their_events(n
     # the constructor would take for the sources and the targets of node pairs.
     t = _graph_with([1, 2, 3], "edge_x", torch.tensor([10, 20, 30]))
     t["edge_label_index"] = t["edge_x"][:, None] + torch.arange(num_columns)
-    t["time"] = torch.tensor([3, 2, 1])
+    t["edge_time"] = torch.tensor([3, 2, 1])
     window = t.get_window(2, 4)
-    assert window.data.time.tolist() == [2, 3]
+    assert window.data.edge_time.tolist() == [2, 3]
     assert window["edge_x"].tolist() == [20, 10]
     assert window["edge_label_index"].tolist() == (window["edge_x"][:, None] + torch.arange(num_columns)).tolist()
 
@@ -1431,7 +1431,7 @@ def test_sparse_values_follow_the_events():
     # the constructor sorts them, so they also follow new timestamps
     t = _graph_with([3, 1, 2], "edge_sparse", torch.tensor([[3, 0], [0, 1], [2, 2]]).to_sparse())
     assert t["edge_sparse"].to_dense().tolist() == [[0, 1], [2, 2], [3, 0]]
-    t["time"] = torch.tensor([3, 2, 1])
+    t["edge_time"] = torch.tensor([3, 2, 1])
     assert t._in_time_order()["edge_sparse"].to_dense().tolist() == [[3, 0], [2, 2], [0, 1]]
 
 
@@ -1439,7 +1439,7 @@ def test_sparse_matrix_of_the_nodes_stays_as_it_is():
     # PyG joins a sparse matrix whose name contains "adj" along both dimensions, so it has no dimension of events
     matrix = torch.eye(4).to_sparse()
     t = _graph_with([3, 1], "edge_adj", matrix, num_nodes=4)
-    assert t.data.time.tolist() == [1, 3]
+    assert t.data.edge_time.tolist() == [1, 3]
     assert t.data["edge_adj"].to_dense().tolist() == torch.eye(4).tolist()
     static = Graph(Data(edge_index=torch.tensor([[1, 0], [0, 1]]), num_nodes=4, adj=matrix))
     assert static.data["adj"].to_dense().tolist() == torch.eye(4).tolist()
@@ -1454,7 +1454,7 @@ def test_constructor_keeps_other_kinds_of_tuples(value):
 def test_attribute_deleted_after_construction():
     t = _graph_with([1, 2, 3], "weight", torch.tensor([1, 2, 3]))
     del t.data["weight"]
-    t["time"] = torch.tensor([3, 2, 1])
+    t["edge_time"] = torch.tensor([3, 2, 1])
     assert t.get_batch(0, 3).temporal_edges == [(2, 3, 1), (1, 2, 2), (0, 1, 3)]
     assert t.to_undirected().num_events == 6
 
@@ -1463,11 +1463,11 @@ class _DataWithOwnRule(Data):
     """Data whose rule for joining objects knows no dimension for the timestamps."""
 
     def __cat_dim__(self, key, value, *args, **kwargs):
-        return None if key == "time" else super().__cat_dim__(key, value, *args, **kwargs)
+        return None if key == "edge_time" else super().__cat_dim__(key, value, *args, **kwargs)
 
 
 def test_timestamps_are_sorted_whatever_the_rule_of_the_data_object():
-    data = _DataWithOwnRule(edge_index=torch.tensor([[0, 1], [1, 2]]), time=torch.tensor([3, 1]), num_nodes=4)
+    data = _DataWithOwnRule(edge_index=torch.tensor([[0, 1], [1, 2]]), edge_time=torch.tensor([3, 1]), num_nodes=4)
     assert TemporalGraph(data).temporal_edges == [(1, 2, 1), (0, 1, 3)]
 
 
@@ -1482,7 +1482,7 @@ def test_constructor_sorts_a_subclass_of_list_and_keeps_the_object():
     assert type(t["edge_note"]) is _NamedList
     assert (t["edge_note"], t["edge_note"].name) == (["a", "b", "c"], "notes")
     # it follows new timestamps like a list
-    t["time"] = torch.tensor([2, 3, 1])
+    t["edge_time"] = torch.tensor([2, 3, 1])
     assert t._in_time_order()["edge_note"] == ["c", "a", "b"]
 
 
@@ -1538,7 +1538,7 @@ def test_static_graph_repeats_a_subclass_of_list_in_to_undirected():
 def test_value_of_the_graph_in_place_of_the_values_of_the_events():
     t = _graph_with([1, 2, 3], "edge_note", torch.tensor([1, 2, 3]))
     t.data["edge_note"] = "a text"
-    t["time"] = torch.tensor([3, 2, 1])
+    t["edge_time"] = torch.tensor([3, 2, 1])
     assert t.get_batch(0, 2)["edge_note"] == "a text"
 
 
@@ -1546,7 +1546,7 @@ def test_nested_tensor_in_place_of_the_values_of_the_events():
     t = _graph_with([1, 2, 3], "edge_note", torch.tensor([1, 2, 3]))
     value = torch.nested.nested_tensor([torch.ones(1), torch.ones(2), torch.ones(3)])
     t.data["edge_note"] = value
-    t["time"] = torch.tensor([3, 2, 1])
+    t["edge_time"] = torch.tensor([3, 2, 1])
     assert t._in_time_order().data["edge_note"] is value
 
 
@@ -1554,7 +1554,7 @@ def test_node_pairs_in_place_of_pairs_of_two_events():
     pairs = torch.tensor([[1, 2, 3], [4, 5, 6]])
     t = _graph_with([1, 2], "edge_label_index", pairs[:, :2])
     t.data["edge_label_index"] = pairs
-    t["time"] = torch.tensor([2, 1])
+    t["edge_time"] = torch.tensor([2, 1])
     assert t.get_batch(0, 2)["edge_label_index"].tolist() == pairs.tolist()
 
 
@@ -1567,7 +1567,7 @@ def test_value_of_another_type_in_place_of_the_values_of_the_events(value):
     """A value that the graph cannot sort is left alone, and the calls that need the order of time still work."""
     t = _graph_with([1, 2, 3], "edge_note", torch.tensor([1, 2, 3]))
     t.data["edge_note"] = value
-    t["time"] = torch.tensor([3, 2, 1])
+    t["edge_time"] = torch.tensor([3, 2, 1])
     assert t._in_time_order().data["edge_note"] is value
     assert MultiOrderModel.from_temporal_graph(t, delta=1, max_order=1).layers[1].n == t.n
     if not isinstance(value, torch.Tensor):
@@ -1580,16 +1580,16 @@ def test_subclass_of_list_in_place_of_the_values_of_the_events(values, expected)
     # with one entry per event it is sorted like a list; with another number of entries it is a value of the graph
     t = _graph_with([1, 2, 3], "edge_note", torch.tensor([1, 2, 3]))
     t.data["edge_note"] = _NamedList(values, "note")
-    t["time"] = torch.tensor([3, 2, 1])
+    t["edge_time"] = torch.tensor([3, 2, 1])
     assert t.get_batch(0, 2)["edge_note"] == expected
 
 
 def test_values_of_nodes_are_not_sorted_with_the_events():
     """A list with one value per node stays as it is, also if the graph has as many events as nodes."""
     edge_index = torch.tensor([[0, 1, 2], [1, 2, 0]])
-    data = Data(edge_index=edge_index, time=torch.tensor([3, 1, 2]), num_nodes=3, node_l=["a", "b", "c"])
+    data = Data(edge_index=edge_index, edge_time=torch.tensor([3, 1, 2]), num_nodes=3, node_l=["a", "b", "c"])
     graph = TemporalGraph(data)
-    assert graph.data.time.tolist() == [1, 2, 3]
+    assert graph.data.edge_time.tolist() == [1, 2, 3]
     assert graph["node_l"] == ["a", "b", "c"]
 
 
@@ -1599,7 +1599,7 @@ def test_tuple_with_a_value_per_event():
     for sequence in (list, tuple):
         graph = TemporalGraph.from_edge_list([("a", "b", 1), ("b", "c", 2), ("c", "d", 3)])
         graph.data["edge_name"] = sequence(["x", "y", "z"])
-        graph["time"] = torch.tensor([3, 1, 2])
+        graph["edge_time"] = torch.tensor([3, 1, 2])
         parts[sequence] = [
             part.data["edge_name"] for part in (graph.get_batch(0, 2), graph.get_window(2, 4), graph.to_undirected())
         ]
@@ -1610,9 +1610,9 @@ def test_tuple_with_a_value_per_event():
 def test_values_given_to_the_constructor_follow_their_events():
     """An attribute without a prefix that the constructor took for values of the events is moved with them."""
     edge_index = torch.tensor([[0, 1, 2], [1, 2, 3]])
-    data = Data(edge_index=edge_index, time=torch.tensor([1, 2, 3]), weight=torch.tensor([10, 20, 30]), num_nodes=4)
+    data = Data(edge_index=edge_index, edge_time=torch.tensor([1, 2, 3]), weight=torch.tensor([10, 20, 30]), num_nodes=4)
     graph = TemporalGraph(data)
-    graph["time"] = torch.tensor([3, 2, 1])
+    graph["edge_time"] = torch.tensor([3, 2, 1])
     assert graph._in_time_order().data["weight"].tolist() == [30, 20, 10]
     assert EventGraph.from_temporal_graph(graph, delta=1).data["weight"].tolist() == [30, 20, 10]
 
@@ -1662,7 +1662,7 @@ def test_time_helpers_of_pyg_are_not_used(monkeypatch):
         monkeypatch.setattr(Data, name, refuse)
     t = TemporalGraph.from_edge_list([("a", "b", 1), ("b", "c", 2), ("c", "d", 3)])
     # a write past the graph leaves the events in another order than that of time
-    t.data.time[0] = 5
+    t.data.edge_time[0] = 5
     assert t.get_batch(0, 2).temporal_edges == [("b", "c", 2), ("c", "d", 3)]
     assert t.get_window(3, 6).temporal_edges == [("c", "d", 3), ("a", "b", 5)]
     assert EventGraph.from_temporal_graph(t, delta=1).edges == [("b->c@2", "c->d@3")]
@@ -1694,3 +1694,87 @@ def test_graph_without_events_can_be_printed(build):
     assert str(build()).splitlines()[0] == "Temporal Graph with 3 nodes, 0 unique edges and 0 events"
     graph = TemporalGraph.from_edge_list([("a", "b", 1), ("b", "a", 4), ("a", "b", 2)])
     assert str(graph).splitlines()[0] == "Temporal Graph with 2 nodes, 2 unique edges and 3 events in [1, 4]"
+
+
+def _data(**attributes):
+    return Data(edge_index=torch.tensor([[0, 1, 2], [1, 2, 0]]), num_nodes=3, **attributes)
+
+
+@pytest.mark.parametrize(
+    "names, message",
+    [
+        (["time"], r"`edge_time`, but the data has them in `time`. Use Data\(edge_index=..., edge_time=data.time\)"),
+        ([], "`edge_time`, which the data does not have"),
+        (["edge_time", "time"], "attributes `edge_time` and `time`.*Remove `time`"),
+    ],
+)
+def test_constructor_needs_the_times_under_their_name(names, message):
+    data = _data(**{name: torch.tensor([3, 1, 2]) for name in names})
+    with pytest.raises(ValueError, match=message):
+        TemporalGraph(data)
+
+
+def test_edge_attrs_lists_the_times():
+    graph = TemporalGraph(_data(edge_time=torch.tensor([3, 1, 2]), edge_x=torch.tensor([30, 10, 20])))
+    for g in (graph, graph.get_window(1, 3), graph.get_batch(0, 2), graph.to_undirected(), graph + graph):
+        assert sorted(g.edge_attrs()) == ["edge_time", "edge_x"]
+        assert g["edge_x"].tolist() == [10 * time for time in g["edge_time"].tolist()]
+        assert [time for _, _, time in g.temporal_edges] == g["edge_time"].tolist() == g.data.edge_time.tolist()
+        assert "time" not in g.data
+    assert graph["edge_time", 0, 1] == 3 and graph["edge_time", 1, 2, 1] == 1
+
+
+TIMES = [
+    (torch.tensor([3, 1, 2], dtype=torch.int32), torch.int32),
+    (torch.tensor([3, 1, 2], dtype=torch.float32), torch.float32),
+    (np.array([3, 1, 2], dtype=np.int32), torch.int32),
+    (np.array([2, 1, 3], dtype=np.float32)[::-1], torch.float32),
+    ([3, 1, 2], torch.int64),
+    ((3, 1, 2), torch.int64),
+    ([3.0, 1.0, 2.0], torch.float64),
+]
+
+
+@pytest.mark.parametrize("values, dtype", TIMES)
+def test_times_can_be_a_tensor_an_array_or_a_list(values, dtype):
+    """The times are stored as a tensor of the same type; the numbers of a list have double precision."""
+    constructed = TemporalGraph(_data(edge_time=values))
+    assert constructed.temporal_edges == [(1, 2, 1), (2, 0, 2), (0, 1, 3)]
+    assigned = TemporalGraph(_data(edge_time=[1, 2, 3]))
+    assigned["edge_time"] = values
+    assert assigned.get_batch(0, 3).temporal_edges == [(1, 2, 1), (2, 0, 2), (0, 1, 3)]
+    for graph in (constructed, assigned):
+        assert isinstance(graph.data.edge_time, torch.Tensor)
+        assert graph.data.edge_time.dtype == dtype and graph.data.edge_time.device == graph.device
+
+
+@pytest.mark.parametrize(
+    "values",
+    [torch.tensor([[1], [2], [3]]), torch.tensor(1), np.array([[1, 2, 3]]), [[1], [2], [3]], 5, ["x", "y", "z"], None],
+    ids=["column", "number", "row", "lists", "int", "text", "None"],
+)
+def test_times_that_are_not_one_dimensional_numbers_are_refused(values):
+    if values is not None:
+        with pytest.raises(ValueError, match="`edge_time` must be .*one-dimensional"):
+            TemporalGraph(_data(edge_time=values))
+    graph = TemporalGraph(_data(edge_time=[1, 2, 3]))
+    with pytest.raises(ValueError, match="`edge_time` must be .*one-dimensional"):
+        graph["edge_time"] = values
+    assert graph["edge_time"].tolist() == [1, 2, 3]
+
+
+@pytest.mark.parametrize("key", ["time", ("time", 0), ("time", 0, 1), ("time", 0, 1, 1)])
+def test_name_time_is_refused(key):
+    """The error names `edge_time`, for reading and for setting, and nothing is stored."""
+    graph = TemporalGraph(_data(edge_time=[1, 2, 3]))
+    with pytest.raises(KeyError, match="no attribute `time`.*`edge_time`"):
+        graph[key]
+    with pytest.raises(KeyError, match="no attribute `time`.*`edge_time`"):
+        graph[key] = torch.tensor([4, 5, 6])
+    assert "time" not in graph.data and graph["edge_time"].tolist() == [1, 2, 3]
+
+
+def test_static_graph_can_have_an_attribute_time():
+    graph = Graph.from_edge_list([("a", "b"), ("b", "c")])
+    graph["time"] = torch.tensor([5, 6])
+    assert graph["time"].tolist() == [5, 6]

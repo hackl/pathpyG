@@ -430,7 +430,7 @@ def assign_new_edge_attribute(spec: GraphSpec, values: Sequence[float]) -> list[
 
 def assign_times_of_wrong_length(spec: TemporalSpec) -> None:
     """Assign one time stamp too few to a temporal graph; should raise a ValueError."""
-    build_temporal_graph(spec)["time"] = torch.tensor([time for *_, time in spec.events[1:]])
+    build_temporal_graph(spec)["edge_time"] = torch.tensor([time for *_, time in spec.events[1:]])
 
 
 def read_graph_attribute(spec: GraphSpec, *key: Any) -> Any:

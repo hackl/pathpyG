@@ -256,7 +256,8 @@ class BaseGraph(ABC):
         """Return a list of edge attributes.
 
         This method returns a list containing the names of all edge-level attributes,
-        ignoring the special `edge_index` attribute.
+        ignoring the special `edge_index` attribute. For a [`TemporalGraph`][pathpyG.TemporalGraph], the list
+        contains `edge_time`, the timestamps of the events.
 
         Returns:
             list: list of edge attributes, in the order in which they were added

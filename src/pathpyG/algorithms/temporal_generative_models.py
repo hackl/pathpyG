@@ -56,7 +56,7 @@ def _temporal_graph_from_walks(
 
     data = Data(
         edge_index=torch.stack([sources, destinations]),
-        time=time,
+        edge_time=time,
         num_nodes=num_nodes,
     )
     graph = TemporalGraph(data, mapping=IndexMap(np.arange(num_nodes)))
