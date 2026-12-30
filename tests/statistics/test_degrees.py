@@ -2,6 +2,7 @@ import numpy as _np
 import pytest
 import torch
 
+from pathpyG.core.graph import Graph
 from pathpyG.statistics.degrees import (
     degree_assortativity,
     degree_central_moment,
@@ -87,6 +88,28 @@ def test_mean_neighbor_degree(simple_graph):
     assert _np.isclose(mnd, 2.2)
     mnd_excl = mean_neighbor_degree(simple_graph, exclude_backlink=True)
     assert _np.isclose(mnd_excl, 1.2)
+
+
+@pytest.mark.parametrize(
+    "edges, expected",
+    [
+        ([("a", "b")], 0.0),
+        ([("a", "b"), ("b", "a"), ("b", "c")], 1 / 3),
+        ([("a", "a"), ("a", "b"), ("b", "c")], 2 / 3),
+        # both edges from a to b have an edge back, and so has the edge from b to a
+        ([("a", "b"), ("a", "b"), ("b", "a"), ("b", "c")], 3 / 4),
+    ],
+)
+def test_mean_neighbor_out_degree_excludes_only_edges_that_lead_back(edges, expected):
+    graph = Graph.from_edge_list(edges)
+    assert _np.isclose(mean_neighbor_degree(graph, mode="out", exclude_backlink=True), expected)
+
+
+def test_mean_neighbor_out_degree_of_undirected_graph_stored_in_both_directions():
+    edges = [("a", "b"), ("a", "c"), ("b", "c"), ("c", "d"), ("d", "e")]
+    graph = Graph.from_edge_list(edges + [(target, source) for source, target in edges])
+    assert graph.is_directed()
+    assert _np.isclose(mean_neighbor_degree(graph, mode="out", exclude_backlink=True), 1.2)
 
 
 def test_degree_central_moment(simple_graph):

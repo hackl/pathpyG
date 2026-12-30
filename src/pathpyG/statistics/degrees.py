@@ -3,7 +3,7 @@
 import numpy as _np
 import torch
 
-from pathpyG.core.graph import Graph
+from pathpyG.core.graph import Graph, _as_tensor
 
 
 def degree_sequence(graph: Graph, mode: str = "total") -> torch.Tensor:
@@ -161,6 +161,15 @@ def mean_neighbor_degree(graph: Graph, mode: str = "total", exclude_backlink: bo
     - 'out': Out-degree $d_{out}(v_i)$ of node $v_i$, i.e. the number of outgoing edges $|\{(v_i, v_j) \in E\}|$ to any other node $v_j$
     - 'total': Total degree $d_{total}(v_i)$ of node $v_i$, i.e. the sum of in-degree and out-degree $d_{in}(v_i) + d_{out}(v_i)$
 
+    With `exclude_backlink=True`, the edge between $v_i$ and its neighbor $v_j$ is left out of the degree of $v_j$:
+
+    - In an undirected graph, 1 is subtracted from the degree of every neighbor.
+    - In a directed graph with mode 'in' or 'total', 1 is subtracted from the degree of every neighbor, for the edge
+      $(v_i, v_j)$ that arrives at it.
+    - In a directed graph with mode 'out', 1 is subtracted from the out-degree of $v_j$ only if an edge $(v_j, v_i)$ leads
+      back to $v_i$. A self-loop leads back to its own node. With parallel edges, 1 is subtracted once for every edge
+      $(v_i, v_j)$, no matter how many edges lead back.
+
     ??? reference
         For further reading, see Chapter 12.2 in *Networks*[^1] by Mark Newman.
 
@@ -169,7 +178,8 @@ def mean_neighbor_degree(graph: Graph, mode: str = "total", exclude_backlink: bo
     Args:
         graph: The graph for which to calculate the mean neighbor degree
         mode:  'in', 'out' or 'total' for directed graphs, ignored for undirected graphs
-        exclude_backlink: Whether to exclude the backlink to the original node when calculating neighbor degrees
+        exclude_backlink: Whether to exclude the backlink to the original node when calculating neighbor degrees,
+            see above for what this means in each mode
 
     Returns:
         float: The mean neighbor degree of the graph
@@ -177,9 +187,16 @@ def mean_neighbor_degree(graph: Graph, mode: str = "total", exclude_backlink: bo
     # the product of two degrees may not fit into the 32 bits of the degree sequence
     in_degree = degree_sequence(graph, mode="in").long()
     degree_seq = degree_sequence(graph, mode=mode).long()
+    backlinks = 0
     if exclude_backlink:
-        degree_seq = degree_seq - 1
-    return torch.sum(in_degree * degree_seq).item() / (2 * graph.m if graph.is_undirected() else graph.m)
+        if mode == "out" and graph.is_directed():
+            source, target = _as_tensor(graph.data.edge_index).long()
+            # one number per ordered pair of nodes, to look up the reverse of every edge
+            backlinks = int(torch.isin(target * graph.n + source, source * graph.n + target).sum())
+        else:
+            degree_seq = degree_seq - 1
+    total = torch.sum(in_degree * degree_seq).item() - backlinks
+    return total / (2 * graph.m if graph.is_undirected() else graph.m)
 
 
 def degree_central_moment(graph: Graph, k: int = 1, mode: str = "total") -> float:
