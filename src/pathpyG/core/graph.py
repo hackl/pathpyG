@@ -5,6 +5,7 @@ from __future__ import annotations
 import logging
 import sys
 import warnings
+from copy import copy
 from typing import (
     Any,
     Dict,
@@ -74,6 +75,17 @@ def _take(values: Any, index: torch.Tensor, dim: int = 0) -> Any:
         index: positions of the values to return, in this order
         dim: dimension of a tensor or an array that `index` refers to
     """
+    if isinstance(values, list) and type(values) is not list:
+        entries = [values[i] for i in index.tolist()]
+        try:
+            taken = type(values)(entries)
+        except Exception:
+            taken = None
+        if taken is None or len(taken) != len(entries):
+            # the constructor of the subclass takes other arguments, which a copy of the object holds
+            taken = copy(values)
+            taken[:] = entries
+        return taken
     if isinstance(values, (list, tuple)):
         return type(values)(values[i] for i in index.tolist())
     if isinstance(values, np.ndarray):

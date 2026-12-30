@@ -13,7 +13,7 @@ from torch_geometric.data import Data
 from torch_geometric.utils import cumsum
 
 from pathpyG import Graph
-from pathpyG.core.graph import _as_tensor, infer_mapping
+from pathpyG.core.graph import _as_tensor, _take, infer_mapping
 from pathpyG.core.index_map import IndexMap
 from pathpyG.utils import to_numpy, unique_rows
 
@@ -29,16 +29,14 @@ def _has_entry_per_event(values: Any, num_events: int) -> bool:
     return hasattr(values, "__len__") and len(values) == num_events
 
 
-def _has_value_per_event(values: Any, num_events: int) -> bool:
-    """Return whether `values` is a dense tensor, an array, a list or a tuple with one entry per event.
+def _can_follow_events(values: Any) -> bool:
+    """Return whether `values` is a dense tensor, an array, a list or a tuple.
 
     These are the values that can be sorted, cut and repeated like the events.
     """
     if isinstance(values, torch.Tensor):
-        is_supported = values.layout == torch.strided and not values.is_nested
-    else:
-        is_supported = isinstance(values, np.ndarray) or type(values) in (list, tuple)
-    return is_supported and _has_entry_per_event(values, num_events)
+        return values.layout == torch.strided and not values.is_nested
+    return isinstance(values, np.ndarray) or type(values) in (list, tuple)
 
 
 def _whole_number(text: str) -> int:
@@ -139,20 +137,25 @@ class TemporalGraph(Graph):
         if len(time) != num_events:
             raise ValueError(f"there must be one timestamp per event, got {len(time)} for {num_events} events")
 
+    def _event_dim(self, name: str) -> int | None:
+        """Return the dimension in which an attribute has one value per event, or None if it has none.
+
+        The rule is that of `_edge_dim`: an attribute has one row per event, or one column per event if its name
+        contains "index". It applies to the values that can be sorted, cut and repeated like the events.
+        """
+        return self._edge_dim(name) if _can_follow_events(self.data[name]) else None
+
     def _event_attrs(self) -> list[str]:
         """Return the attributes that hold one value per stored event.
 
         These are attributes with the prefix `edge_`, and others that the constructor found to belong to the
         events. Any other attribute without the prefix belongs to the graph.
         """
-        num_events = self.data.edge_index.size(1)
         # a graph that was pickled by an earlier version does not have these names
         constructed_event_attrs = self.__dict__.get("_constructed_event_attrs", [])
         attrs = []
         for edge_attr in {*self.edge_attrs(), *constructed_event_attrs} - {"edge_index", "time"}:
-            if edge_attr not in self.data:
-                continue
-            if _has_value_per_event(self.data[edge_attr], num_events):
+            if edge_attr in self.data and self._event_dim(edge_attr) is not None:
                 attrs.append(edge_attr)
         return attrs
 
@@ -173,11 +176,32 @@ class TemporalGraph(Graph):
                     is_undirected=is_undirected,
                 )
             else:
-                self.data[edge_attr] = _select(self.data[edge_attr], sorted_idx)
+                values = self.data[edge_attr]
+                # the timestamps have one row per event, also if a subclass of `Data` has another rule for them
+                dim = 0 if edge_attr == "time" else self._edge_dim(edge_attr)
+                is_other_type = not _can_follow_events(values) and not isinstance(values, tuple)
+                if dim is None and is_other_type and _has_entry_per_event(values, len(sorted_idx)):
+                    # a value of another type, such as a pandas index or a subclass of list
+                    dim = 0
+                if dim is not None:
+                    self.data[edge_attr] = _take(values, sorted_idx, dim)
         # The mappings refer to the positions of the events before sorting.
         self.__dict__.pop("edge_to_index", None)
         self.__dict__.pop("tedge_to_index", None)
         self.__dict__.pop("_tedge_to_indices", None)
+
+    def _can_sort(self, name: str) -> bool:
+        """Return whether the present value of an attribute that the constructor sorted can be sorted with the events.
+
+        The value that the constructor sorted can have been replaced by one of another kind.
+        """
+        if name not in self.data:
+            return False
+        values = self.data[name]
+        if isinstance(values, torch.Tensor):
+            if values.is_nested or values.layout not in (torch.strided, torch.sparse_coo):
+                return False
+        return isinstance(values, list) or self._edge_dim(name) is not None
 
     def _in_time_order(self, weight: str | None = None) -> "TemporalGraph":
         """Return this graph if its events are stored in time order, and otherwise a sorted copy.
@@ -194,6 +218,8 @@ class TemporalGraph(Graph):
         graph = copy(self)
         graph.data = copy(self.data)
         event_attrs = self._event_attrs()
+        # the constructor also sorts values of other kinds, such as sparse tensors
+        event_attrs += [attr for attr in self.__dict__.get("_constructed_event_attrs", []) if self._can_sort(attr)]
         if weight is not None and weight in self.data and weight not in event_attrs:
             event_attrs.append(weight)
         graph._sort_events(event_attrs)
@@ -461,9 +487,10 @@ class TemporalGraph(Graph):
     def _with_attributes(self, data: Data, index: Union[slice, torch.Tensor]) -> "TemporalGraph":
         """Return a temporal graph of the selected events in `data` with the attributes of this graph.
 
-        Attributes with the prefix `edge_` are cut to the selected events if they hold one value per event.
-        Others, for example a text for the whole graph, are kept as they are. A value of another type with as
-        many entries as events, for example a pandas object, is indexed as it is.
+        Attributes with the prefix `edge_` are cut to the selected events if they hold one value per event, in
+        their rows or, if the name contains "index", in their columns. Others, for example a text for the whole
+        graph, are kept as they are. A value of another type with as many entries as events, for example a pandas
+        object, is indexed as it is.
 
         Args:
             data: The edge index and the timestamps of the selected events.
@@ -472,16 +499,24 @@ class TemporalGraph(Graph):
         num_events = self.data.edge_index.size(1)
         for node_attr in self.node_attrs():
             data[node_attr] = self.data[node_attr]
-        others = {}
+        # The constructor sorts the selected events by time. The values of the events are put into that order
+        # here, because the constructor sees only the selected events and could take another dimension of a
+        # value for the one of the events.
+        positions = torch.arange(num_events, device=data.time.device)[index]
+        positions = positions[torch.argsort(data.time, stable=True)]
+        edge_attrs = {}
         for edge_attr in self.edge_attrs():
             values = self.data[edge_attr]
-            if _has_value_per_event(values, num_events):
-                data[edge_attr] = _select(values, index)
+            dim = self._event_dim(edge_attr)
+            if dim is None:
+                is_whole = _can_follow_events(values) or not _has_entry_per_event(values, num_events)
+                edge_attrs[edge_attr] = values if is_whole else values[index]
+            elif dim == 0 or values.ndim == 1:
+                edge_attrs[edge_attr] = _select(values, positions)
             else:
-                others[edge_attr] = values[index] if _has_entry_per_event(values, num_events) else values
+                edge_attrs[edge_attr] = _take(values, positions, dim)
         graph = TemporalGraph(data=data, mapping=self.mapping)
-        # The constructor would take these for values of the events if their number is the one of the selected events.
-        for edge_attr, values in others.items():
+        for edge_attr, values in edge_attrs.items():
             graph.data[edge_attr] = values
         return graph
 
@@ -571,10 +606,12 @@ class TemporalGraph(Graph):
             origin = origin_of_contact[contact]
         for edge_attr in self.edge_attrs():
             values = self.data[edge_attr]
-            if edge_attr in event_attrs:
-                undirected.data[edge_attr] = _select(values, origin)
-            elif not _has_entry_per_event(values, num_events):
-                # a single value for the whole graph is kept as it is
+            dim = self._event_dim(edge_attr)
+            if dim is not None:
+                is_in_rows = dim == 0 or values.ndim == 1
+                undirected.data[edge_attr] = _select(values, origin) if is_in_rows else _take(values, origin, dim)
+            elif _can_follow_events(values) or not _has_entry_per_event(values, num_events):
+                # a value for the whole graph is kept as it is
                 undirected.data[edge_attr] = values
         return undirected
 
