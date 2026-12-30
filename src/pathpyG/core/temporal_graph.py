@@ -12,7 +12,7 @@ from torch_geometric import EdgeIndex
 from torch_geometric.data import Data
 
 from pathpyG import Graph
-from pathpyG.core.graph import infer_mapping
+from pathpyG.core.graph import _as_tensor, infer_mapping
 from pathpyG.core.index_map import IndexMap
 from pathpyG.utils import to_numpy, unique_rows
 
@@ -63,12 +63,12 @@ class TemporalGraph(Graph):
         # reorder temporal data
         # Note that we do not use `torch_geometric.self.data.Data.sort_by_time` because it cannot sort numpy arrays`
         sorted_idx = torch.argsort(self.data.time, stable=True)
-        # slicing an EdgeIndex discards its metadata, so restore it after reordering
-        is_undirected = self.data.edge_index.is_undirected
+        # slicing an EdgeIndex discards its metadata and fails in `torch.inference_mode`, so slice the tensor inside it
+        is_undirected = self.is_undirected()
         for edge_attr in set(self.data.edge_attrs()).union(set(["time"])):
             if edge_attr == "edge_index":
                 self.data.edge_index = EdgeIndex(
-                    data=self.data.edge_index[:, sorted_idx].as_tensor(),
+                    data=_as_tensor(self.data.edge_index)[:, sorted_idx].contiguous(),
                     sparse_size=(self.data.num_nodes, self.data.num_nodes),
                     is_undirected=is_undirected,
                 )

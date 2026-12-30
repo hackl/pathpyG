@@ -45,6 +45,11 @@ def infer_mapping(edge_array: np.ndarray) -> IndexMap:
     return IndexMap(node_ids)
 
 
+def _as_tensor(edge_index: torch.Tensor) -> torch.Tensor:
+    """Return a plain tensor view of an edge index that may be a `torch_geometric.EdgeIndex`."""
+    return edge_index.as_tensor() if isinstance(edge_index, EdgeIndex) else edge_index
+
+
 class Graph:
     """A graph object storing nodes, edges, and attributes.
 
@@ -683,12 +688,12 @@ class Graph:
             return int(num_edges_wo_self_loops / 2 + num_self_loops)
 
     def is_directed(self) -> bool:
-        """Return whether graph is directed.
+        """Return whether graph is directed. A graph whose edge index is a plain tensor is directed.
 
         Returns:
             bool: True if graph is directed, False otherwise
         """
-        return not self.data.edge_index.is_undirected
+        return not self.is_undirected()
 
     def is_undirected(self) -> bool:
         """Return whether graph is undirected.
@@ -696,7 +701,7 @@ class Graph:
         Returns:
             bool: True if graph is undirected, False otherwise
         """
-        return self.data.edge_index.is_undirected
+        return isinstance(self.data.edge_index, EdgeIndex) and self.data.edge_index.is_undirected
 
     def has_self_loops(self) -> bool:
         """Return whether graph contains self-loops.

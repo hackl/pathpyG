@@ -18,7 +18,7 @@ from pathpyG.algorithms.lift_order import (
 )
 from pathpyG.algorithms.temporal import walk_counts
 from pathpyG.core.event_graph import EventGraph
-from pathpyG.core.graph import Graph
+from pathpyG.core.graph import Graph, _as_tensor
 from pathpyG.core.higher_order_graph import HigherOrderGraph
 from pathpyG.core.index_map import IndexMap
 from pathpyG.core.path_data import PathData
@@ -38,11 +38,6 @@ DEFAULT_ORDER_SELECTION = {
     "likelihood_ratio": "largest_significant",
     "bayesian": "dominates_all_lower_orders",
 }
-
-
-def _as_tensor(edge_index: torch.Tensor) -> torch.Tensor:
-    """Return a plain tensor view of an edge index that may be a `torch_geometric.EdgeIndex`."""
-    return edge_index.as_tensor() if hasattr(edge_index, "as_tensor") else edge_index
 
 
 def _sorted_by_source(edge_index: torch.Tensor) -> torch.Tensor:
