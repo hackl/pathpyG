@@ -86,7 +86,8 @@ def betweenness_centrality(graph: Graph, sources: list[str] | None = None) -> di
 
     The betweenness of a node is the sum over all pairs of other nodes of the share of shortest paths between
     them that pass the node. It is not normalized. Pairs are ordered in a directed graph and unordered in an
-    undirected graph, as in `networkx.betweenness_centrality` with `normalized=False`.
+    undirected graph, as in `networkx.betweenness_centrality` with `normalized=False`. Parallel edges
+    count as one edge.
 
     If `sources` is given, only shortest paths that start at these nodes are considered. On an undirected graph,
     every path from a source then counts as half, as in `networkx.betweenness_centrality_subset`. The results for
@@ -125,7 +126,8 @@ def betweenness_centrality(graph: Graph, sources: list[str] | None = None) -> di
         while Q:
             v = Q.pop(0)
             S.append(v)
-            for w in graph.successors(v):
+            # parallel edges lead to the same successor and are one path
+            for w in dict.fromkeys(graph.successors(v)):
                 if d[w] < 0:
                     Q.append(w)
                     d[w] = d[v] + 1
