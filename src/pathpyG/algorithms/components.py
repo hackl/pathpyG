@@ -2,13 +2,20 @@
 
 from collections import Counter
 from typing import (
+    Any,
     Tuple,
 )
 
 import numpy as _np
+import torch
 from scipy.sparse.csgraph import connected_components as _cc
+from torch_geometric import EdgeIndex
+from torch_geometric.data import Data
+from torch_geometric.typing import TensorFrame
+from torch_geometric.utils import subgraph
 
-from pathpyG.core.graph import Graph
+from pathpyG.core.graph import Graph, _take
+from pathpyG.core.index_map import IndexMap
 
 
 def connected_components(graph: Graph, connection="weak") -> Tuple[int, _np.ndarray]:
@@ -28,8 +35,20 @@ def connected_components(graph: Graph, connection="weak") -> Tuple[int, _np.ndar
     return n, labels
 
 
+def _has_value_per_node(value: Any, n: int) -> bool:
+    """Check if a node attribute holds one value for each of the n nodes, and not a value for the whole graph."""
+    if isinstance(value, (torch.Tensor, _np.ndarray)):
+        return value.shape[:1] == (n,)
+    # other kinds of tuples, such as a named tuple, are a single value
+    return (type(value) in (list, tuple) or isinstance(value, TensorFrame)) and len(value) == n
+
+
 def largest_connected_component(graph: Graph, connection="weak") -> Graph:
     """Extract the largest connected component from a graph.
+
+    The component has all edges between its nodes, and its nodes and edges keep their attributes, i.e. those whose
+    names start with `node_` or `edge_` and that have one value per node or per edge. The largest component can be
+    a single node without edges.
 
     Args:
         graph (Graph): The input graph.
@@ -45,9 +64,31 @@ def largest_connected_component(graph: Graph, connection="weak") -> Graph:
     # find largest component C
     ctr = Counter(labels.tolist())
     x, _ = ctr.most_common(1)[0]
+    nodes = _np.flatnonzero(labels == x)
+    ids = graph.mapping.to_ids(nodes)
+    if not graph.mapping.has_tuple_ids:
+        # order the nodes by their IDs, as `Graph.from_edge_list` does, and numeric strings by their value
+        is_numeric = _np.issubdtype(ids.dtype, _np.str_) and _np.char.isdecimal(ids).all()
+        order = _np.argsort(ids.astype(int) if is_numeric else ids, kind="stable")
+        nodes, ids = nodes[order], ids[order]
+
     # create graph only consisting of nodes in C
-    C = []
-    for v, w in graph.edges:
-        if labels[graph.mapping.to_idx(v)] == x and labels[graph.mapping.to_idx(w)] == x:
-            C.append((v, w))
-    return Graph.from_edge_list(C, is_undirected=graph.is_undirected())
+    node_idx = torch.as_tensor(nodes, dtype=torch.long, device=graph.device)
+    edge_index, _, edge_mask = subgraph(
+        node_idx, graph.data.edge_index.as_tensor().long(), relabel_nodes=True, num_nodes=graph.n, return_edge_mask=True
+    )
+    edge_idx = edge_mask.nonzero().ravel()
+    n = len(nodes)
+    data = Data(
+        edge_index=EdgeIndex(edge_index, sparse_size=(n, n), is_undirected=graph.is_undirected()), num_nodes=n
+    )
+    for node_attr in graph.node_attrs():
+        if _has_value_per_node(graph.data[node_attr], graph.n):
+            data[node_attr] = _take(graph.data[node_attr], node_idx)
+    for edge_attr in graph.edge_attrs():
+        dim = graph._edge_dim(edge_attr)
+        # `edge_label_index` holds node indices of the original graph, also if it has one pair per edge
+        if dim is not None and edge_attr != "edge_label_index":
+            data[edge_attr] = _take(graph.data[edge_attr], edge_idx, dim)
+    # a list of tuples tells the mapping that the IDs are tuples
+    return Graph(data, mapping=IndexMap(list(map(tuple, ids.tolist())) if graph.mapping.has_tuple_ids else ids))

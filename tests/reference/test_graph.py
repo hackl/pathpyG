@@ -20,8 +20,6 @@ EMPTY_MEASURES = (
     *("components", "distances", "path_predecessors"),
 )
 
-EDGELESS = ("one_node_d", "one_node_u", "two_isolated_d", "two_isolated_u")
-ALL_WITH_EDGES = [spec.name for spec in zoo.static(min_edges=1)]
 ACYCLIC = (
     *("edge_d", "path3_d", "star_d", "diamond_d", "complete4_d", "isolated_last_d", "isolated_first_d"),
     *("two_components_d", "parallel_d", "int_ids_d", "two_sources_d"),
@@ -46,11 +44,6 @@ def failing(measure: str, names: Iterable[str], reason: str) -> KnownFailures:
 
 
 KNOWN_FAILURES: KnownFailures = {
-    # ---- fixed in 0.3.2
-    **failing("largest_weak", EDGELESS, "0.3.2: a component of one isolated node becomes an empty graph"),
-    **failing("largest_strong", EDGELESS, "0.3.2: a component of one isolated node becomes an empty graph"),
-    **failing("largest_strong", ACYCLIC, "0.3.2: an acyclic directed graph gives an empty graph"),
-    **failing("largest_values", ALL_WITH_EDGES, "0.3.2: node and edge attributes are dropped"),
     # ---- wait for 0.3.3
     **{(measure, name): EMPTY for measure in EMPTY_MEASURES for name in ("empty_d", "empty_u")},
     **failing(
