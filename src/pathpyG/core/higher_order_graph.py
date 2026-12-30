@@ -185,11 +185,11 @@ class HigherOrderGraph(Graph):
         """Return the order of the graph, i.e. the number of first-order nodes in each node's path."""
         return self.data.node_sequence.size(1)
 
-    def to(self, device: torch.device) -> HigherOrderGraph:
+    def to(self, device: torch.device | str) -> HigherOrderGraph:
         """Move all tensors to the given device.
 
         Args:
-            device: torch device to which all tensors shall be moved
+            device: torch device to which all tensors shall be moved, or its name, for example `"cpu"`
 
         Returns:
             HigherOrderGraph: self

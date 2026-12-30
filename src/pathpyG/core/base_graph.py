@@ -27,7 +27,7 @@ else:
     from typing_extensions import Self
 
 
-def _to_device(value: Any, device: torch.device) -> Any:
+def _to_device(value: Any, device: torch.device | str) -> Any:
     """Move a tensor, or the tensors in a list, a tuple or a dictionary, and return everything else as it is.
 
     The constructor of another type of list or tuple is not known, so such a value is returned as it is as well.
@@ -161,11 +161,11 @@ class BaseGraph(ABC):
         """Return the device on which the graph is stored."""
         return self.data.edge_index.device
 
-    def to(self, device: torch.device) -> Self:
+    def to(self, device: torch.device | str) -> Self:
         """Move all tensors to the given device.
 
         Args:
-            device: torch device to which all tensors shall be moved
+            device: torch device to which all tensors shall be moved, or its name, for example `"cpu"`
 
         Returns:
             The graph itself
@@ -175,7 +175,7 @@ class BaseGraph(ABC):
             setattr(self, name, getattr(self, name).to(device))
         return self
 
-    def _move_data(self, device: torch.device) -> None:
+    def _move_data(self, device: torch.device | str) -> None:
         """Move every tensor in `data` to the given device, whatever the name of its attribute."""
         edge_index = self.data.edge_index
         for attr in self.data.keys():
