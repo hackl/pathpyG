@@ -3,6 +3,7 @@
 import os
 import re
 import shutil
+import subprocess
 import tempfile
 
 import pytest
@@ -36,6 +37,21 @@ def vertex_names(tikz_code):
 def edge_ends(tikz_code):
     """Names of the two TikZ nodes of every edge."""
     return re.findall(r"^\s*\\Edge\[.*\]\(([^()]*)\)\(([^()]*)\);$", tikz_code, re.MULTILINE)
+
+
+def labels(tikz_code):
+    """TeX code of all labels, without the dollar signs and the braces around them."""
+    return re.findall(r"label=\{\$(.*?)\$\},(?=fontsize=)", tikz_code)
+
+
+def has_tex():
+    """Whether a picture can be compiled on this machine."""
+    if not all(shutil.which(program) for program in ("latexmk", "pdflatex", "kpsewhich")):
+        return False
+    return subprocess.run(["kpsewhich", "tikz-network.sty"], capture_output=True).returncode == 0
+
+
+needs_tex = pytest.mark.skipif(not has_tex(), reason="needs a TeX installation with tikz-network")
 
 
 def test_supports_unfolded_network_plot():
@@ -374,3 +390,80 @@ class TestTikzBackendNodeNames:
         assert len(names) == len(set(names)) == code.count("\\Vertex[")
         assert all(re.fullmatch(r"(label_|time_)?(c-[0-9]+|node--[0-9]+)", name) for name in names)
         assert {end for edge in edge_ends(code) for end in edge} <= set(names)
+
+
+LITERAL_LABELS = {
+    "a": "a",
+    "Node7": "Node7",
+    "2024-01-01": "2024-01-01",
+    "1.5": "1.5",
+    "x_1": r"x\_1",
+    "x^2": r"x\mbox{\normalfont\textasciicircum}2",
+    "New York": r"New\ York",
+    "a\nb\tc": r"a\ b\ c",
+    "50%": r"50\%",
+    "#1": r"\#1",
+    "a&b": r"a\&b",
+    "$x$": r"\$x\$",
+    "{x}": r"\{x\}",
+    "~": r"{\sim}",
+    r"\alpha": r"{\backslash}alpha",
+    r"\immediate\write18{touch MARK}": r"{\backslash}immediate{\backslash}write18\{touch\ MARK\}",
+    "^^5c": r"\mbox{\normalfont\textasciicircum}\mbox{\normalfont\textasciicircum}5c",
+    "a,b": "a{,}b",
+    "a]b": "a{]}b",
+    "a=b": "a{=}b",
+    "a:b": "a{:}b",
+    "it's": r"it\mbox{\normalfont\textquoteright}s",
+    "`": r"\mbox{\normalfont\textquoteleft}",
+    '"': r"\mbox{\normalfont\char34}",
+    "Z\u00fcrich": "Z\\mbox{\\normalfont\\textit{\u00fc}}rich",
+    "": "",
+}
+
+
+class TestTikzBackendLabels:
+    """Every label is shown literally."""
+
+    @pytest.mark.parametrize("name", LITERAL_LABELS)
+    def test_static_labels_are_escaped(self, name):
+        """The label of a node is printed as its name, whatever TeX makes of the characters."""
+        code = static_backend([(name, "other")]).to_tikz()
+        assert set(labels(code)) == {LITERAL_LABELS[name], "other"}
+
+    @pytest.mark.parametrize("name", LITERAL_LABELS)
+    def test_unfolded_labels_are_escaped(self, name):
+        """The labels of a time-unfolded plot are written in a second place."""
+        code = unfolded_backend([(name, "other", 0), ("other", name, 1)]).to_tikz()
+        assert sorted(labels(code)) == sorted([LITERAL_LABELS[name], "other", "0", "1"])
+
+    def test_every_ascii_character_is_escaped_or_harmless(self):
+        """No printable character with a meaning in TeX is left without an escape."""
+        for character in map(chr, range(32, 127)):
+            (label,) = set(labels(static_backend([(character, "other")]).to_tikz())) - {"other"}
+            rest = re.sub(r"\\(backslash|sim|mbox\{\\normalfont\\(text[a-z]+|char34)\}|[{}$%#&_ ])", "", label)
+            assert not set(rest) & set("\\$%#&_^~'`\"")
+
+    def test_labels_of_plain_names_do_not_change(self):
+        """Letters and digits give the same TeX as before, except for a pair of braces."""
+        code = static_backend([("a", "b1")]).to_tikz()
+        assert "\\Vertex[label={$a$},fontsize=\\fontsize{9}{10}\\selectfont," in code
+        assert "\\Vertex[label={$b1$},fontsize=\\fontsize{9}{10}\\selectfont," in code
+
+    @pytest.mark.parametrize(
+        ("separator", "symbol"),
+        [("->", r"\to "), (" -> ", r"\to "), ("=>", r"\Rightarrow "), ("!=", r"\neq "), ("|", "|"), ("_", r"\_")],
+    )
+    def test_higher_order_labels(self, separator, symbol):
+        """The parts of a higher-order node are escaped, the separator becomes its symbol."""
+        name = separator.join(["a%", "x=y", r"\b"])
+        code = static_backend([(name, "other")], separator=separator).to_tikz()
+        assert set(labels(code)) == {symbol.join([r"a\%", "x{=}y", r"{\backslash}b"]), "other"}
+
+    @needs_tex
+    def test_labels_compile(self, tmp_path):
+        """TeX prints all these labels and runs none of them."""
+        names = list(LITERAL_LABELS)
+        target = tmp_path / "labels.pdf"
+        static_backend(list(zip(names[:-1], names[1:]))).save(str(target))
+        assert target.read_bytes().startswith(b"%PDF")

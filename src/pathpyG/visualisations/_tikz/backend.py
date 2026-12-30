@@ -66,6 +66,44 @@ SUPPORTED_KINDS = {
 _PLAIN_NAME = re.compile(r"[A-Za-z0-9]+(?:->[A-Za-z0-9]+)*")
 _PLAIN_TIME = re.compile(r"[0-9]+")
 
+# characters that TeX prints as they are in math mode
+_LITERAL_CHARACTERS = frozenset("abcdefghijklmnopqrstuvwxyzABCDEFGHIJKLMNOPQRSTUVWXYZ0123456789+-*/()<>|!?.@")
+# what prints the others; the braces keep the spacing of an operator away, and
+# \normalfont keeps the bold sans serif font of the template out of a box
+_ESCAPED_CHARACTERS = {
+    "\\": r"{\backslash}",
+    "{": r"\{",
+    "}": r"\}",
+    "$": r"\$",
+    "%": r"\%",
+    "#": r"\#",
+    "&": r"\&",
+    "_": r"\_",
+    "^": r"\mbox{\normalfont\textasciicircum}",
+    "~": r"{\sim}",
+    "'": r"\mbox{\normalfont\textquoteright}",
+    "`": r"\mbox{\normalfont\textquoteleft}",
+    '"': r"\mbox{\normalfont\char34}",
+}
+
+
+def _escape_label(text: str) -> str:
+    """Return TeX code for math mode that prints the text literally."""
+
+    def escape(character: str) -> str:
+        if character in _LITERAL_CHARACTERS:
+            return character
+        if character in _ESCAPED_CHARACTERS:
+            return _ESCAPED_CHARACTERS[character]
+        if character.isspace():
+            return r"\ "
+        if character.isascii():
+            return "{" + character + "}"
+        # letters outside of ASCII are not available in math mode
+        return r"\mbox{\normalfont\textit{" + character + "}}"
+
+    return "".join(map(escape, text))
+
 
 class TikzBackend(PlotBackend):
     """TikZ/LaTeX Backend for Publication-Quality Network Graphics.
@@ -377,9 +415,7 @@ class TikzBackend(PlotBackend):
             node_strings: pd.Series = "\\Vertex["
             # show labels if specified
             if self.show_labels and self._kind == "static":
-                node_strings += (
-                    "label=$" + self.data["nodes"].index.astype(str).map(self._replace_with_LaTeX_math_symbol) + "$,"
-                )
+                node_strings += "label={$" + self.data["nodes"].index.astype(str).map(self._label_to_tex) + "$},"
                 node_strings += (
                     r"fontsize=\fontsize{" + str(int(0.6 * self.data["nodes"]["size"].mean())) + r"}{10}\selectfont,"
                 )
@@ -415,7 +451,7 @@ class TikzBackend(PlotBackend):
                 label_df = self.data["nodes"].assign(name=node_names)
                 label_df = label_df[label_df["start"] == min_time]
                 label_strings: pd.Series = "\\Vertex["
-                label_strings += "label=$" + label_df.index.map(lambda x: str(x[0])) + "$,"
+                label_strings += "label={$" + label_df.index.map(lambda x: _escape_label(str(x[0]))) + "$},"
                 label_strings += "fontsize=\\fontsize{" + str(int(label_df["size"].mean())) + "}{10}\\selectfont,"
                 label_strings += "opacity=0.0,style={draw=none},"
                 label_strings += (
@@ -442,7 +478,7 @@ class TikzBackend(PlotBackend):
                 time_df.loc[:, ["x", "y"]] = (time_df[["x", "y"]] + time_df[["x", "y"]].shift(-1)) / 2
                 time_df = time_df.iloc[:-1]
                 time_strings: pd.Series = "\\Vertex["
-                time_strings += "label=$" + time_df["start"].astype(str) + "$,"
+                time_strings += "label={$" + time_df["start"].astype(str).map(_escape_label) + "$},"
                 time_strings += "fontsize=\\fontsize{" + str(int(time_df["size"].mean())) + "}{10}\\selectfont,"
                 time_strings += "opacity=0.0,style={draw=none},"
                 time_strings += (
@@ -519,6 +555,14 @@ class TikzBackend(PlotBackend):
             pd.Series([name_of[source] for source, _ in edges], index=edge_index, dtype=object),
             pd.Series([name_of[target] for _, target in edges], index=edge_index, dtype=object),
         )
+
+    def _label_to_tex(self, node_label: str) -> str:
+        """Return TeX code that prints the label literally, with a symbol for the separator."""
+        separator = self.config["separator"]
+        symbol = self._replace_with_LaTeX_math_symbol(separator)
+        if symbol == separator:
+            return _escape_label(node_label)
+        return symbol.join(_escape_label(part) for part in node_label.split(separator))
 
     def _replace_with_LaTeX_math_symbol(self, node_label: str) -> str:
         """Replace certain symbols with LaTeX math symbols."""
