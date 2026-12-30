@@ -2,7 +2,10 @@
 
 
 class RollingTimeWindow:
-    """An iterable rolling time window that can be used to perform time slice analysis of temporal graphs."""
+    """An iterable rolling time window that can be used to perform time slice analysis of temporal graphs.
+
+    The object can be iterated once. Create a new object for another pass over the windows.
+    """
 
     def __init__(self, temporal_graph, window_size, step_size=1, return_window=False, weighted=True):
         """Initialize RollingTimeWindow.

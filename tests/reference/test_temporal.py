@@ -176,8 +176,7 @@ def _known(reason: str, measures: str, names: str = "", all_but: str | None = No
 
 
 KNOWN_FAILURES: KnownFailures = {
-    # ---- 0.3.2: static graphs and rolling windows
-    **_known("0.3.2: RollingTimeWindow is empty on a second iteration", "rolling windows twice", all_but=""),
+    **_known("0.3.3 block 1: RollingTimeWindow is empty on a second iteration", "rolling windows twice", all_but=""),
     # ---- 0.3.2: shortest paths and centralities
     **_known(
         "0.3.2: temporal betweenness leaves out nodes at which no event starts",
