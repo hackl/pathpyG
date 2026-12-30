@@ -1,8 +1,13 @@
 from __future__ import annotations
 
+from collections import Counter, OrderedDict, defaultdict, namedtuple
+
 import numpy as np
+import pytest
 import torch
 from torch import equal
+from torch.nn.utils.rnn import PackedSequence, pack_sequence
+from torch_geometric import EdgeIndex
 from torch_geometric.data import Data
 
 from pathpyG.core.graph import Graph
@@ -109,6 +114,85 @@ def test_set_edge_attr_of_undirected_graph():
     graph["edge_x", "b", "a"] = 1.0
     graph["edge_x", "c", "c"] = 2.0
     assert graph["edge_x"].tolist() == [1.0, 1.0, 0.0, 0.0, 2.0]
+
+
+@pytest.mark.parametrize(
+    "graph",
+    [
+        Graph.from_edge_list([("a", "b"), ("b", "a")], is_undirected=True),
+        TemporalGraph.from_edge_list([("a", "b", 1), ("b", "a", 1)], is_undirected=True),
+    ],
+    ids=["static", "temporal"],
+)
+def test_to_moves_every_tensor(graph):
+    """Tensors move whatever their name, everything else stays the same."""
+    graph["label"] = torch.tensor([1.0])
+    graph["edge_x"] = torch.zeros(2)
+    graph["pair"] = (3, torch.tensor([1.0]))
+    graph["name"] = "example"
+    meta = torch.device("meta")  # a device of PyTorch that every machine has
+    assert graph.to(meta) is graph
+    assert {value.device for value in graph.data.to_dict().values() if isinstance(value, torch.Tensor)} == {meta}
+    assert graph["pair"][0] == 3 and graph["pair"][1].device == meta
+    assert isinstance(graph["pair"], tuple)
+    assert graph["name"] == "example"
+    assert isinstance(graph.data.edge_index, EdgeIndex)
+    assert graph.data.edge_index.sparse_size() == (2, 2)
+    assert graph.is_undirected()
+
+
+def test_to_keeps_other_values():
+    """Values without a tensor stay the same objects, and containers with a tensor keep their type."""
+    graph = Graph.from_edge_list([("a", "b"), ("b", "c")])
+    values = [[("a", "b"), ("c",)], b"ab", defaultdict(int, a=1), OrderedDict(a=1), range(3), Counter("aab")]
+    for i, value in enumerate(values):
+        graph[f"value_{i}"] = value
+    graph["nested"] = [(1, torch.ones(2))]
+    graph["default"] = defaultdict(list, a=torch.ones(2))
+    graph.to(torch.device("meta"))
+    for i, value in enumerate(values):
+        assert graph[f"value_{i}"] is value
+    assert isinstance(graph["nested"][0], tuple) and graph["nested"][0][1].device.type == "meta"
+    assert graph["default"]["a"].device.type == "meta"
+    assert graph["default"]["b"] == []
+
+
+Pair = namedtuple("Pair", "values number")
+
+
+class _PairOfOnes(Pair):
+    """A named tuple with a constructor of its own."""
+
+    def __new__(cls, number):
+        return super().__new__(cls, torch.ones(number), number)
+
+
+class _NamedList(list):
+    """A list with a constructor of its own."""
+
+    def __init__(self, values, name):
+        super().__init__(values)
+        self.name = name
+
+
+@pytest.mark.parametrize("graph_class", [Graph, TemporalGraph])
+def test_to_moves_containers_of_special_types(graph_class):
+    """Named tuples and packed sequences move, and a list of another type stays as it is."""
+    graph = graph_class(Data(edge_index=torch.tensor([[0], [1]]), time=torch.tensor([1]), num_nodes=2))
+    graph["pair"] = Pair(torch.ones(2), 3)
+    graph["ones"] = _PairOfOnes(3)
+    graph["sequence"] = pack_sequence([torch.ones(3), torch.ones(2)])
+    named_list = _NamedList([torch.ones(2)], "example")
+    graph["named_list"] = named_list
+    graph.to(torch.device("meta"))
+    assert type(graph["pair"]) is Pair
+    assert graph["pair"].values.device.type == "meta" and graph["pair"].number == 3
+    assert type(graph["ones"]) is _PairOfOnes
+    assert graph["ones"].values.device.type == "meta" and graph["ones"].number == 3
+    assert isinstance(graph["sequence"], PackedSequence)
+    assert graph["sequence"].data.device.type == "meta"
+    assert graph["sequence"].batch_sizes.tolist() == [2, 2, 1]
+    assert graph["named_list"] is named_list
 
 
 def test_edge_mappings(long_temporal_graph):

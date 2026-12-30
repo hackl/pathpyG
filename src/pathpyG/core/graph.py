@@ -50,6 +50,32 @@ def _as_tensor(edge_index: torch.Tensor) -> torch.Tensor:
     return edge_index.as_tensor() if isinstance(edge_index, EdgeIndex) else edge_index
 
 
+def _to_device(value: Any, device: torch.device) -> Any:
+    """Move a tensor, or the tensors in a list, a tuple or a dictionary, and return everything else as it is.
+
+    The constructor of another type of list or tuple is not known, so such a value is returned as it is as well.
+    """
+    if isinstance(value, (torch.Tensor, torch.nn.utils.rnn.PackedSequence)):
+        return value.to(device)
+    if isinstance(value, dict):
+        moved_values = {key: _to_device(entry, device) for key, entry in value.items()}
+        if all(moved_values[key] is entry for key, entry in value.items()):
+            return value
+        # a copy keeps the type of the dictionary
+        moved_dict = copy(value)
+        for key, entry in moved_values.items():
+            moved_dict[key] = entry
+        return moved_dict
+    is_named_tuple = isinstance(value, tuple) and hasattr(value, "_fields")
+    if type(value) in (list, tuple) or is_named_tuple:
+        moved = [_to_device(entry, device) for entry in value]
+        if all(new is old for new, old in zip(moved, value)):
+            return value
+        # the constructor of a named tuple can be replaced, but `_make` always takes all fields
+        return value._make(moved) if is_named_tuple else type(value)(moved)
+    return value
+
+
 class Graph:
     """A graph object storing nodes, edges, and attributes.
 
@@ -325,13 +351,7 @@ class Graph:
         Returns:
             Graph: self
         """
-        self.data.edge_index = self.data.edge_index.to(device)
-        for attr in self.node_attrs():
-            if isinstance(self.data[attr], torch.Tensor):
-                self.data[attr] = self.data[attr].to(device)
-        for attr in self.edge_attrs():
-            if isinstance(self.data[attr], torch.Tensor):
-                self.data[attr] = self.data[attr].to(device)
+        self._move_data(device)
 
         self.row = self.row.to(device)
         self.row_ptr = self.row_ptr.to(device)
@@ -339,6 +359,11 @@ class Graph:
         self.col_ptr = self.col_ptr.to(device)
 
         return self
+
+    def _move_data(self, device: torch.device) -> None:
+        """Move every tensor in `data` to the given device, whatever the name of its attribute."""
+        for attr in self.data.keys():
+            self.data[attr] = _to_device(self.data[attr], device)
 
     def node_attrs(self) -> List[str]:
         """Return a list of node attributes.

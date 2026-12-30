@@ -339,7 +339,6 @@ KNOWN_FAILURES: KnownFailures = {
         "shuffled contacts",
         "t_chain_u t_toy_u t_self_loop_u",
     ),
-    **_known("0.3.2: to(device) leaves graph-level tensors behind", "move graph attribute", "t_chain"),
     # ---- entries that cannot be built, so that every measure fails; must stay last
     # left out: measures that fail for a reason of a later release even if the entry can be built
     **_known(

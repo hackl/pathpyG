@@ -190,16 +190,9 @@ class TemporalGraph(Graph):
             device: The target device to move the graph data to.
 
         Returns:
-            TemporalGraph: A new TemporalGraph instance with data on the specified device.
+            TemporalGraph: self
         """
-        self.data.edge_index = self.data.edge_index.to(device)
-        self.data.time = self.data.time.to(device)
-        for attr in self.node_attrs():
-            if isinstance(self.data[attr], torch.Tensor):
-                self.data[attr] = self.data[attr].to(device)
-        for attr in self.edge_attrs():
-            if isinstance(self.data[attr], torch.Tensor):
-                self.data[attr] = self.data[attr].to(device)
+        self._move_data(device)
         return self
 
     @property
