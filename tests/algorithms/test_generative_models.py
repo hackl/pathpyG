@@ -100,7 +100,7 @@ def test_empty_graphs():
     assert g.n == 0
 
     g = erdos_renyi_gnm(n=100, m=0)
-    assert g.n == 0
+    assert g.n == 100
 
     g = molloy_reed([])
     assert g.n == 0

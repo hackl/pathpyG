@@ -243,7 +243,7 @@ class Graph:
 
         Edges can be given as string or integer tuples. If strings are used and no mapping is given,
         a mapping of node IDs to indices will be automatically created based on a lexicographic ordering of
-        node IDs.
+        node IDs. Nodes that are contained in the mapping but not in any edge will be isolated nodes.
 
         Args:
             edge_list: Iterable of edges represented as tuples
@@ -258,12 +258,17 @@ class Graph:
             >>> print(list(g.edges))
             [('a', 'b'), ('a', 'c'), ('b', 'c')]
         """
-        # handle empty graph
+        # without edges, all nodes come from the mapping
         if len(edge_list) == 0:  # type: ignore[arg-type]
-            return Graph(
-                Data(edge_index=torch.tensor([[], []], dtype=torch.int32, device=device), num_nodes=0),
-                mapping=IndexMap(),
+            if mapping is None:
+                mapping = IndexMap()
+            num_nodes = mapping.num_ids()
+            edge_index = EdgeIndex(
+                torch.empty((2, 0), dtype=torch.int32, device=device),
+                sparse_size=(num_nodes, num_nodes),
+                is_undirected=is_undirected,
             )
+            return Graph(Data(edge_index=edge_index, num_nodes=num_nodes), mapping=mapping)
 
         if mapping is None:
             mapping = infer_mapping(np.array(edge_list))

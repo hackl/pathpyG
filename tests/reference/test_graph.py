@@ -51,14 +51,10 @@ KNOWN_FAILURES: KnownFailures = {
     **failing("largest_strong", EDGELESS, "0.3.2: a component of one isolated node becomes an empty graph"),
     **failing("largest_strong", ACYCLIC, "0.3.2: an acyclic directed graph gives an empty graph"),
     **failing("largest_values", ALL_WITH_EDGES, "0.3.2: node and edge attributes are dropped"),
-    **failing("from_edge_list", EDGELESS, "0.3.2: without edges, the given nodes and is_undirected are lost"),
-    ("from_edge_list_no_ids", "empty_u"): "0.3.2: without edges, is_undirected is lost",
     ("invalid_mode", "path3_d"): "0.3.2: an unknown mode is taken for the out-degree",
     ("unprefixed_values", "toy_d"): "0.3.2: edge values without the prefix edge_ end up on the wrong edges",
     # ---- wait for 0.3.3
     **{(measure, name): EMPTY for measure in EMPTY_MEASURES for name in ("empty_d", "empty_u")},
-    ("from_edge_list", "empty_u"): f"{EMPTY}; it hides that is_undirected is lost (0.3.2)",
-    ("merged_directedness", "empty_u"): f"{EMPTY}; it hides that is_undirected is lost (0.3.2)",
     **failing(
         "from_edge_index", ("empty_d", "empty_u"), f"{EMPTY}; it hides the RuntimeError for num_nodes=0 (block 1)"
     ),
