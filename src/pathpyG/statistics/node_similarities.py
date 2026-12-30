@@ -251,8 +251,14 @@ def _largest_eigenvalue(A: _sp.sparse.csr_matrix) -> float:
     The eigenvalues of the matrix are those of its strongly connected components. All eigenvalues of a
     component are computed with a dense method, because the iterative methods for sparse matrices start
     from a random vector and fail on some small graphs.
+    A component with a symmetric matrix, as in an undirected graph, is solved with the faster method for
+    symmetric matrices.
     """
-    radii = [_np.abs(_np.linalg.eigvals(A[nodes][:, nodes].toarray())).max() for nodes in _cyclic_components(A)]
+    radii = []
+    for nodes in _cyclic_components(A):
+        block = A[nodes][:, nodes].toarray()
+        eigenvalues = _np.linalg.eigvalsh if _np.array_equal(block, block.T) else _np.linalg.eigvals
+        radii.append(_np.abs(eigenvalues(block)).max())
     return float(max(radii, default=0.0))
 
 

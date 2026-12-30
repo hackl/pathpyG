@@ -6,6 +6,7 @@ import pytest
 from pathpyG.core.graph import Graph
 from pathpyG.statistics.node_similarities import (
     LeichtHolmeNewman_index,
+    _largest_eigenvalue,
     adamic_adar_index,
     common_neighbors,
     cosine_similarity,
@@ -77,3 +78,34 @@ def test_katz_index_refuses_all_pairs_of_a_graph():
     assert _np.isclose(katz_index(graph, "x", "y", beta=0.49), 0.49 / (1 - 0.49**2))
     with pytest.raises(ValueError, match="= 0.5, got 0.7"):
         katz_index(graph, "x", "y", beta=0.7)
+
+
+def _cycle(n):
+    return [(i, (i + 1) % n) for i in range(n)]
+
+
+def _complete(n):
+    return [(i, j) for i in range(n) for j in range(i)]
+
+
+@pytest.mark.parametrize(
+    ("undirected_edges", "directed_edges", "expected"),
+    [
+        pytest.param(_cycle(7), [], 2, id="undirected ring"),
+        pytest.param(_complete(6), [], 5, id="complete graph"),
+        pytest.param([(0, i) for i in range(1, 8)], [], _np.sqrt(7), id="star"),
+        pytest.param([(i, i + 1) for i in range(8)], [], 2 * _np.cos(_np.pi / 10), id="path"),
+        pytest.param([], _cycle(5), 1, id="directed cycle"),
+        # the matrix [[0, 2], [1, 0]] has a symmetric pattern, but is not symmetric
+        pytest.param([], [(0, 1), (0, 1), (1, 0)], _np.sqrt(2), id="parallel edges in one direction"),
+        pytest.param([(10, 11), (11, 12)], _cycle(4), _np.sqrt(2), id="larger value in the undirected component"),
+        # every node of the directed component has edges to the next two nodes
+        pytest.param(
+            [(10, 11)], _cycle(5) + [(i, (i + 2) % 5) for i in range(5)], 2, id="larger value in the directed component"
+        ),
+    ],
+)
+def test_largest_eigenvalue(undirected_edges, directed_edges, expected):
+    edges = undirected_edges + [(w, v) for v, w in undirected_edges] + directed_edges
+    A = Graph.from_edge_list(edges).sparse_adj_matrix().tocsr().astype(_np.float64)
+    assert _np.isclose(_largest_eigenvalue(A), expected, rtol=1e-10, atol=0)
