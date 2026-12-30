@@ -35,18 +35,6 @@ KNOWN_FAILURES: KnownFailures = {
         "0.3.3 block 2: IndexMap([]) raises an IndexError, so a graph without nodes cannot be built from its IDs",
     ),
     **_known(
-        "cosine",
-        "edge_d path3_d star_d diamond_d complete4_d isolated_last_d isolated_first_d two_components_d parallel_d "
-        "int_ids_d two_sources_d",
-        "0.3.2: 0 if a node has no incoming edge, although the rows compared hold the outgoing edges",
-    ),
-    **_known(
-        "cosine_no_neighbours",
-        "edge_d path3_d star_d diamond_d complete4_d isolated_last_d isolated_first_d two_components_d self_loop_d "
-        "parallel_d int_ids_d bidirectional_d two_sources_d cycle_tail_d",
-        "0.3.2: nan (0 / 0) if a node has incoming edges but no outgoing edge, 0 if it has neither",
-    ),
-    **_known(
         "adamic_adar_low_degree",
         "edge_u path3_d path3_u triangle_d star_u diamond_d complete4_d isolated_last_d isolated_last_u "
         "isolated_first_d isolated_first_u two_components_d two_components_u self_loop_d self_loop_u parallel_d "

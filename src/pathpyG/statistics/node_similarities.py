@@ -155,6 +155,7 @@ def cosine_similarity(graph: Graph, v: str | int, w: str | int) -> float:
     $$
 
     where $\mathbf{A}_v$ and $\mathbf{A}_w$ are row vectors of the adjacency matrix corresponding to nodes $v$ and $w$, respectively, $\|\cdot\|_2$ denotes the Euclidean norm, and $\cdot$ denotes the dot product.
+    If $v$ or $w$ has no outgoing edge, its row contains only zeros and the similarity is 0 by convention.
 
     ??? reference
         For more details, see Equation (7.35) in *Networks*[^1] by Mark Newman.
@@ -169,7 +170,8 @@ def cosine_similarity(graph: Graph, v: str | int, w: str | int) -> float:
     Returns:
         The cosine similarity between nodes `v` and `w`.
     """
-    if graph.degrees()[v] == 0 or graph.degrees()[w] == 0:  # type: ignore[index]
+    out_degrees = graph.out_degrees
+    if out_degrees[v] == 0 or out_degrees[w] == 0:  # type: ignore[index]
         return 0
     else:
         A = graph.sparse_adj_matrix().todense()
