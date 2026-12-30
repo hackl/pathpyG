@@ -29,6 +29,7 @@ import logging
 import os
 from copy import deepcopy
 from typing import TYPE_CHECKING, Any, Sized
+from xml.etree import ElementTree
 
 import matplotlib.pyplot as plt
 import pandas as pd
@@ -322,16 +323,19 @@ class NetworkPlot(PathPyPlot):
         """Load local images to base64 or pass through URLs.
 
         Converts local image files to base64 data URLs for embedding
-        while preserving existing URLs and data URLs unchanged.
+        while preserving existing URLs and data URLs unchanged. The content of a
+        local file must be an image: PNG, JPEG, GIF, WebP, BMP, AVIF or SVG.
 
         Args:
-            image_path: Local file path, URL, or data URL
+            image_path: Local file path, URL, or data URL. A path that is stored in the
+                graph (node attribute `node_image`) is read from the local disk and embedded
+                in the page, so plot data files from others with care.
 
         Returns:
             Base64 data URL for local files, original string for URLs
 
         Raises:
-            AttributeError: If local file path doesn't exist
+            AttributeError: If local file path doesn't exist or the file is not an image
         """
         if image_path.startswith("http://") or image_path.startswith("https://") or image_path.startswith("data:"):
             return image_path  # already a URL or base64 string
@@ -340,7 +344,43 @@ class NetworkPlot(PathPyPlot):
             if not os.path.isfile(image_path):
                 logger.error(f"The provided image path {image_path} does not exist!")
                 raise AttributeError
+            if not self._is_image_file(image_path):
+                raise AttributeError(
+                    f"The file {image_path!r} given as node_image is not an image. Allowed are PNG, JPEG, GIF, WebP, "
+                    "BMP, AVIF and SVG files, web addresses (http://, https://) and data: addresses."
+                )
             return image_to_base64(image_path)
+
+    @staticmethod
+    def _is_image_file(path: str) -> bool:
+        """Check by its first bytes whether a file is an image that a browser can show.
+
+        Args:
+            path: Path of an existing file
+
+        Returns:
+            True for PNG, JPEG, GIF, WebP, BMP, AVIF and SVG, whatever the file is called
+        """
+        with open(path, "rb") as file:
+            head = file.read(256)
+            if head.startswith((b"\x89PNG\r\n\x1a\n", b"\xff\xd8\xff", b"GIF87a", b"GIF89a")):
+                return True
+            if head[:4] == b"RIFF" and head[8:12] == b"WEBP":
+                return True
+            # "BM" alone may start a text, so check the size of the second header as well
+            if head[:2] == b"BM" and int.from_bytes(head[14:18], "little") in (12, 16, 40, 52, 56, 64, 108, 124):
+                return True
+            if head[4:8] == b"ftyp":
+                # main brand, version, compatible brands; each has four bytes
+                box = head[8 : int.from_bytes(head[:4], "big")]
+                return any(box[i : i + 4] in (b"avif", b"avis") for i in range(0, len(box), 4) if i != 4)
+            # SVG is XML text: declaration, comments and document type may come before the first element
+            file.seek(0)
+            try:
+                _, root = next(iter(ElementTree.iterparse(file, events=("start",))))
+            except (ElementTree.ParseError, ValueError, LookupError):
+                return False
+            return root.tag in ("svg", "{http://www.w3.org/2000/svg}svg")
 
     def _compute_layout(self) -> None:
         """Compute and normalize node positions using layout algorithms.

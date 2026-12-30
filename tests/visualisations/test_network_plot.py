@@ -1,5 +1,7 @@
 """Unit tests for NetworkPlot class in pathpyG.visualisations."""
 
+import base64
+
 import numpy as np
 import pandas as pd
 import pytest
@@ -11,6 +13,7 @@ from pathpyG.core.multi_order_model import MultiOrderModel
 from pathpyG.core.path_data import PathData
 from pathpyG.core.temporal_graph import TemporalGraph
 from pathpyG.visualisations.network_plot import NetworkPlot
+from pathpyG.visualisations.temporal_network_plot import TemporalNetworkPlot
 
 
 class TestNetworkPlot:
@@ -215,6 +218,107 @@ class TestNetworkPlot:
     def test_invalid_image_path_raises(self):
         with pytest.raises(AttributeError):
             NetworkPlot(self.g, node_image="/nonexistent/path/to/image.png")
+
+
+SVG = '<svg xmlns="http://www.w3.org/2000/svg" width="1" height="1"/>'
+SVG_ADOBE = """<?xml version="1.0" encoding="utf-8"?>
+<!-- Generator: Adobe Illustrator, SVG Export Plug-In . SVG Version: 6.00 Build 0) -->
+<!DOCTYPE svg PUBLIC "-//W3C//DTD SVG 1.1//EN" "http://www.w3.org/Graphics/SVG/1.1/DTD/svg11.dtd" [
+    <!ENTITY ns_svg "http://www.w3.org/2000/svg">
+]>
+<svg version="1.1" xmlns="&ns_svg;" width="1" height="1"></svg>
+"""
+IMAGES = {
+    "png": b"\x89PNG\r\n\x1a\n\x00\x00\x00\rIHDR",
+    "jpeg": b"\xff\xd8\xff\xe0\x00\x10JFIF\x00",
+    "gif87": b"GIF87a\x01\x00\x01\x00",
+    "gif89": b"GIF89a\x01\x00\x01\x00",
+    "webp": b"RIFF\x24\x00\x00\x00WEBPVP8 ",
+    # the size of the second header names the version of the format
+    **{
+        f"bmp-{size}": b"BM\x3a\x00\x00\x00\x00\x00\x00\x00\x36\x00\x00\x00" + size.to_bytes(4, "little")
+        for size in (12, 16, 40, 52, 56, 64, 108, 124)
+    },
+    "avif": b"\x00\x00\x00\x18ftypavif\x00\x00\x00\x00avifmif1",
+    "avif-compatible": b"\x00\x00\x00\x18ftypmif1\x00\x00\x00\x00mif1avif",
+    "avif-sequence": b"\x00\x00\x00\x18ftypavis\x00\x00\x00\x00avismsf1",
+    "svg": SVG.encode(),
+    "svg-no-namespace": b"<svg/>",
+    "svg-bom": b"\xef\xbb\xbf" + SVG.encode(),
+    "svg-utf16": ('<?xml version="1.0" encoding="utf-16"?>' + SVG).encode("utf-16"),
+    "svg-adobe": SVG_ADOBE.encode(),
+    "svg-long-comment": b"\n<!--" + b" licence" * 20000 + b"-->\n" + SVG.encode(),
+    "svg-prefix": b'<s:svg xmlns:s="http://www.w3.org/2000/svg"/>',
+}
+NO_IMAGES = {
+    "key": b"PRIVATE KEY",
+    "empty": b"",
+    "text-like-png": b"\x89PNG secret",
+    "text-like-bmp": b"BM is the user, secret is the password",
+    "html": b"<!DOCTYPE html><html><body>" + SVG.encode() + b"</body></html>",
+    "xml": b'<?xml version="1.0"?><settings><svg>secret</svg></settings>',
+    "text-with-svg": b"secret " + SVG.encode(),
+    "comment-only": b"<!-- <svg> -->",
+    "pdf": b"%PDF-1.7\n",
+    "zip": b"PK\x03\x04",
+    "mp4": b"\x00\x00\x00\x18ftypisom\x00\x00\x02\x00isommp42",
+    "ftyp-version-avif": b"\x00\x00\x00\x14ftypisomavifisom",
+    "ftyp-avif-after-brands": b"\x00\x00\x00\x14ftypisom\x00\x00\x02\x00isomavif",
+    "wav": b"RIFF\x24\x00\x00\x00WAVEfmt ",
+    "xml-notsvg": b"<notsvg>secret</notsvg>",
+    "unsupported-encoding": b'<?xml version="1.0" encoding="Shift_JIS"?>' + SVG.encode(),
+    "unknown-encoding": b'<?xml version="1.0" encoding="nonsense"?><svg/>',
+}
+
+
+class TestNetworkPlotImages:
+    """Only an image is read from the local disk and embedded."""
+
+    def setup_method(self):
+        self.g = Graph.from_edge_list([("a", "b"), ("b", "c")])
+
+    @pytest.mark.parametrize("name", IMAGES)
+    @pytest.mark.parametrize("suffix", [".png", ".webp", ""])
+    def test_image_file_is_embedded(self, tmp_path, name, suffix):
+        """Honest images of all kinds work as before; the name of the file plays no role."""
+        path = tmp_path / f"image{suffix}"
+        path.write_bytes(IMAGES[name])
+        plot = NetworkPlot(self.g, node_image=str(path))
+        expected = "data:image/png;base64," + base64.b64encode(IMAGES[name]).decode()
+        assert list(plot.data["nodes"]["image"]) == [expected] * 3
+
+    @pytest.mark.parametrize("name", NO_IMAGES)
+    @pytest.mark.parametrize("suffix", [".txt", ".png", ".svg"])
+    def test_other_file_raises(self, tmp_path, name, suffix):
+        path = tmp_path / f"secret{suffix}"
+        path.write_bytes(NO_IMAGES[name])
+        with pytest.raises(AttributeError, match=r"secret\.\w+' given as node_image is not an image"):
+            NetworkPlot(self.g, node_image=str(path))
+
+    def test_path_stored_in_the_graph(self, tmp_path):
+        """A path from a data file is treated like the argument, also in a temporal plot."""
+        (tmp_path / "secret.txt").write_text("PRIVATE KEY")
+        (tmp_path / "logo.svg").write_text(SVG)
+        logo, secret = str(tmp_path / "logo.svg"), str(tmp_path / "secret.txt")
+        tg = TemporalGraph.from_edge_list([("a", "b", 1), ("b", "c", 2)])
+        for graph, plot_class in [(self.g, NetworkPlot), (tg, TemporalNetworkPlot)]:
+            graph.data["node_image"] = np.array([logo, "https://example.org/x.png", logo], dtype=object)
+            images = list(plot_class(graph).data["nodes"]["image"])
+            assert [image[:26] for image in images] == [
+                "data:image/svg+xml;base64,",
+                "https://example.org/x.png",
+                "data:image/svg+xml;base64,",
+            ]
+            graph.data["node_image"] = np.array([logo, "https://example.org/x.png", secret], dtype=object)
+            with pytest.raises(AttributeError, match="is not an image"):
+                plot_class(graph)
+
+    @pytest.mark.parametrize(
+        "address", ["http://example.org/x", "https://example.org/x.txt", "data:text/plain,abc", "data:image/png;base64,"]
+    )
+    def test_addresses_are_not_checked(self, address):
+        plot = NetworkPlot(self.g, node_image=address)
+        assert list(plot.data["nodes"]["image"]) == [address] * 3
 
 
 class TestNetworkPlotColorConversion:

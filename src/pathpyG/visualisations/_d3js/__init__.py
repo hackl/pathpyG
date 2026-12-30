@@ -52,6 +52,9 @@ pp.plot(
 ## Network Visualization with custom Images
 
 With D3.js, you can easily use custom images for nodes by providing URLs or local paths.
+A local file must be a PNG, JPEG, GIF, WebP, BMP, AVIF or SVG image. A path that is stored in the
+graph (node attribute `node_image`) is read from the local disk and embedded in the page, so plot
+data files from others with care.
 
 ```python
 import torch
