@@ -1,12 +1,19 @@
 """Unit tests for TemporalGraphScene in pathpyG.visualisations._manim."""
 
+import shutil
 from unittest.mock import MagicMock, patch
 
 import numpy as np
+import pytest
+from manim import LabeledDot, Text, tempconfig
 
 from pathpyG.core.temporal_graph import TemporalGraph
-from pathpyG.visualisations._manim.temporal_graph_scene import TemporalGraphScene
+from pathpyG.visualisations._manim.temporal_graph_scene import TemporalGraphScene, _literal_label
 from pathpyG.visualisations.temporal_network_plot import TemporalNetworkPlot
+
+needs_latex = pytest.mark.skipif(
+    not (shutil.which("latex") and shutil.which("dvisvgm")), reason="manim needs LaTeX and dvisvgm for labels"
+)
 
 
 class TestTemporalGraphSceneInitialization:
@@ -310,3 +317,91 @@ class TestTemporalGraphSceneEdgeCases:
         
         # Verify config was set
         assert scene.config["delta"] == 500
+
+
+def drawn_labels(names):
+    """Labels of all dots that the scene creates for a path through the nodes, without a video."""
+    names = list(names)
+    tg = TemporalGraph.from_edge_list([(v, w, t) for t, (v, w) in enumerate(zip(names, names[1:]))])
+    plot = TemporalNetworkPlot(tg)
+    scene = TemporalGraphScene(data=plot.data, config=plot.config, show_labels=True)
+    scene.play = MagicMock()
+    scene.wait = MagicMock()
+    module = "pathpyG.visualisations._manim.temporal_graph_scene"
+    with patch(f"{module}.LabeledDot", side_effect=LabeledDot) as labeled_dot:
+        scene.construct()
+    assert labeled_dot.call_count == len(scene.data["nodes"])
+    return [call.kwargs["label"] for call in labeled_dot.call_args_list]
+
+
+class TestTemporalGraphSceneLabels:
+    """Test that the ID of a node is shown and never read as LaTeX."""
+
+    @pytest.fixture(autouse=True)
+    def media_folder(self, tmp_path):
+        """Let manim write its files into a temporary folder."""
+        with tempconfig({"media_dir": str(tmp_path)}):
+            yield tmp_path
+
+    @pytest.mark.parametrize("node", ["a", "Berlin", "42", 7, "a-b", "-1", "1.5", "dot", ""])
+    def test_labels_of_plain_names_do_not_change(self, node):
+        """Test that manim gets the same formula as for the ID itself."""
+        assert _literal_label(node) == str(node)
+
+    @pytest.mark.parametrize(
+        ("node", "label"),
+        [
+            ("node_1", r"node\_1"),
+            ("50%", r"50\%"),
+            ("a&b", r"a\&b"),
+            ("#1", r"\#1"),
+            ("$x$", r"\$x\$"),
+            ("{a}", r"\{a\}"),
+            (r"\alpha", r"{\backslash}alpha"),
+            ("New York", r"New\ York"),
+            (" a ", "a"),
+            ("  ", ""),
+        ],
+    )
+    def test_labels_are_escaped(self, node, label):
+        """Test that characters with a meaning in LaTeX are escaped."""
+        assert _literal_label(node) == label
+
+    def test_labels_are_not_split(self):
+        """Test that no label has a group of double braces, where manim splits a formula."""
+        characters = [chr(number) for number in range(32, 127)]
+        for first in characters:
+            assert "}}" not in _literal_label("".join(first + second for second in characters))
+
+    @pytest.mark.parametrize("node", ["Zürich", "Ελλάδα", "Москва", "中国", "שלום", "مرحبا", "é_{}$"])
+    def test_labels_outside_ascii_are_drawn_without_latex(self, node):
+        """Test that a character that LaTeX may not know is drawn, also in text from right to left."""
+        with patch("manim.mobject.text.tex_mobject.tex_to_svg_file", side_effect=AssertionError("no LaTeX")):
+            label = LabeledDot(label=_literal_label(node), radius=1).submobjects[0]
+        assert isinstance(label, Text)
+        assert len(label.family_members_with_points()) > 0
+
+    @needs_latex
+    def test_all_dots_have_literal_labels(self):
+        """Test the dots at the start and those of the later positions, and that LaTeX accepts all labels."""
+        letters = "".join(chr(number) for number in range(33, 127))
+        names = ["a", "node_1", "50% & #1", "New York ", "$x^2$", r"\frac{", "}{", "{{a}}", '"~`', "  ", letters, "Ωmega"]
+        labels = drawn_labels(names)
+        assert len(labels) > len(names)
+        assert set(map(str, labels)) == {str(_literal_label(name)) for name in names}
+
+    @needs_latex
+    def test_every_character_is_drawn(self):
+        """Test that a label has one shape for every visible character."""
+        for name in ["node_1", "50%", "a & b", "#$", r"\{}", "^~`'\"", "New York"]:
+            label = LabeledDot(label=_literal_label(name), radius=1).submobjects[0]
+            assert len(label.family_members_with_points()) == len(name.replace(" ", "")), name
+
+    @needs_latex
+    def test_name_does_not_run_as_latex(self, media_folder, monkeypatch):
+        """Test with a harmless command that would create an empty file."""
+        monkeypatch.chdir(media_folder)
+        name = r"\newwrite\w\immediate\openout\w=MARK\string_o\immediate\closeout\w x"
+        drawn_labels([name, "b", "c"])
+        assert list(media_folder.rglob("*.svg")) != []
+        assert list(media_folder.rglob("MARK*")) == []

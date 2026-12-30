@@ -6,16 +6,32 @@ and time indicator display.
 """
 import logging
 from copy import deepcopy
+from typing import Any
 
 import numpy as np
 from manim import BLACK, RIGHT, UP, Arrow, Create, Dot, GrowArrow, LabeledDot, Scene, Text, Transform, Uncreate
 
+from pathpyG.visualisations._tikz.backend import _escape_label
 from pathpyG.visualisations.layout import Layout
 
 # set manim log level to warning
 logging.getLogger("manim").setLevel(logging.WARNING)
 # set root logger
 logger = logging.getLogger("root")
+
+
+def _literal_label(node: Any) -> str | Text:
+    """Return a label for `LabeledDot` that shows the ID of a node literally.
+
+    manim typesets a string as a LaTeX formula, so an ID of ASCII characters is escaped. Other characters
+    are mostly unknown to its LaTeX template and are drawn without LaTeX.
+    """
+    # spaces at the ends are not visible, and manim cannot typeset a formula of spaces only
+    text = str(node).strip()
+    if text.isascii():
+        return _escape_label(text)
+    # the size fits to the formulas, and without the left-to-right mark, manim draws Arabic and Hebrew off the canvas
+    return Text("\u200e" + text, font_size=36, color=BLACK)
 
 
 class TemporalGraphScene(Scene):
@@ -31,7 +47,7 @@ class TemporalGraphScene(Scene):
         Args:
             data: Network data with nodes/edges DataFrames in a dictionary
             config: Animation configuration (timing, colors, etc.)
-            show_labels: Whether to display node labels
+            show_labels: Whether to display the node IDs, which are shown literally and not read as LaTeX
         """
         super().__init__()
         self.data = deepcopy(data)
@@ -70,7 +86,7 @@ class TemporalGraphScene(Scene):
             layout = {node: (np.concatenate([pos, [0]]) - 0.5) * 5 for node, pos in layout.items()}
         vertex_config = start_node_df[["radius", "fill_color", "fill_opacity"]].to_dict(orient="index")
         if self.show_labels:
-            nodes = {node: LabeledDot(label=str(node), point=layout[node], **vertex_config[node]) for node in vertex_config}
+            nodes = {node: LabeledDot(label=_literal_label(node), point=layout[node], **vertex_config[node]) for node in vertex_config}
         else:
             nodes = {node: Dot(point=layout[node], **vertex_config[node]) for node in vertex_config}
         self.play(*[Create(node) for node in nodes.values()])
@@ -117,7 +133,7 @@ class TemporalGraphScene(Scene):
                     layout.update({node: np.concatenate([pos.values, [0]]) for node, pos in new_nodes[["x", "y"]].iterrows()})
                 if self.show_labels:
                     new_nodes = {
-                        node: LabeledDot(label=str(node), point=layout[node], **new_vertex_config[node])
+                        node: LabeledDot(label=_literal_label(node), point=layout[node], **new_vertex_config[node])
                         for node in new_vertex_config
                     }
                 else:
