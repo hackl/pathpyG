@@ -24,7 +24,6 @@ from .checks import KnownFailures, assert_no_stale_entries, assert_same, cases
 NO_NODES = "0.3.3 block 2: a graph without nodes cannot be constructed, IndexMap([]) raises IndexError"
 NO_NODES_NO_EDGE = "0.3.3 block 3: division by zero possible edges, once IndexMap([]) no longer raises IndexError"
 EDGELESS = "0.3.2: a graph without edges, or in Molloy-Reed a node without edges, loses its nodes"
-MULTI_EDGES = "0.3.2: multi_edges=True collapses parallel edges, so that edges are missing"
 GRAPHIC = "0.3.2: is_graphic_erdos_gallai accepts [2] and negative degrees; Molloy-Reed then never ends or ignores them"
 NODE_ORDER = "0.3.2: Molloy-Reed sorts the nodes instead of keeping the given order"
 NODE_IDS = "0.3.2: node_ids of the wrong length are discarded without an error"
@@ -57,8 +56,6 @@ KNOWN_FAILURES: KnownFailures = {
         (EDGELESS, "molloy_reed_relax", "degree_zero only_zeros"),
         (EDGELESS, "molloy_reed_randomize", "one_node_u two_isolated_u isolated_last_u isolated_first_u"),
         (EDGELESS, "k_regular", "k_0"),
-        (MULTI_EDGES, "gnm", "multi_d multi_u multi_loops_d multi_loops_u"),
-        (MULTI_EDGES, "gnm_randomize_multi", "toy_d toy_u"),
         (GRAPHIC, "is_graphic", "one_node negative"),
         (GRAPHIC, "is_graphic_exhaustive", "n_1"),
         (GRAPHIC, "degree_sequence", "one_node negative_draws"),

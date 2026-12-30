@@ -109,6 +109,7 @@ def erdos_renyi_gnm(
         raise ValueError("Given number of edges is larger than theoretical maximum")
 
     edges = set()
+    parallel_edges: list = []  # further copies of the edges in the set
     edges_added: int = 0
 
     mapping = _node_mapping(n, mapping)
@@ -118,14 +119,20 @@ def erdos_renyi_gnm(
         # Choose two random nodes (with replacement if self-loops are included)
         v, w = _np.random.choice(n, size=2, replace=self_loops)
 
-        # avoid multi-edges
-        if multi_edges or (mapping.to_id(v), mapping.to_id(w)) not in edges:
-            edges.add((mapping.to_id(v), mapping.to_id(w)))
-            if not directed and v != w:
-                edges.add((mapping.to_id(w), mapping.to_id(v)))
-            edges_added += 1
+        edge = (mapping.to_id(v), mapping.to_id(w))
+        is_parallel = edge in edges
+        if is_parallel and not multi_edges:
+            continue
 
-    return Graph.from_edge_list(list(edges), is_undirected=not directed, mapping=mapping)  # type: ignore[arg-type]
+        # an undirected edge is stored in both directions, a self-loop once
+        stored = [edge] if directed or v == w else [edge, edge[::-1]]
+        if is_parallel:
+            parallel_edges.extend(stored)
+        else:
+            edges.update(stored)
+        edges_added += 1
+
+    return Graph.from_edge_list(list(edges) + parallel_edges, is_undirected=not directed, mapping=mapping)  # type: ignore[arg-type]
 
 
 def erdos_renyi_gnm_randomize(graph: Graph, self_loops: bool = False, multi_edges: bool = False) -> Graph:
