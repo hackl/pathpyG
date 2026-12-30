@@ -2,6 +2,7 @@ from __future__ import annotations
 
 import copy
 import pickle
+import warnings
 from collections import Counter, OrderedDict, defaultdict, deque, namedtuple
 
 import numpy as np
@@ -20,6 +21,7 @@ from pathpyG.core.index_map import IndexMap
 from pathpyG.core.multi_order_model import MultiOrderModel
 from pathpyG.core.temporal_graph import TemporalGraph
 from pathpyG.utils import to_numpy
+from pathpyG.visualisations.network_plot import NetworkPlot
 
 
 def test_init():
@@ -242,12 +244,21 @@ def _layers(model):
     }
 
 
-def test_new_timestamps_in_any_order():
+def _set_times(graph, times, through_data):
+    """Assign new timestamps, which sorts the events, or write them into the data object, which does not."""
+    if through_data:
+        graph.data.edge_time = torch.tensor(times)
+    else:
+        graph["edge_time"] = torch.tensor(times)
+
+
+@pytest.mark.parametrize("through_data", [False, True])
+def test_new_timestamps_in_any_order(through_data):
     """New timestamps belong to the stored events, and every result follows the order of time."""
     graph = TemporalGraph.from_edge_list([("a", "b", 1), ("b", "c", 2), ("c", "d", 3), ("d", "b", 4), ("b", "a", 5)])
     graph["edge_x"] = torch.arange(5)
     assert graph["edge_x", "a", "b", 1] == 0  # creates the mapping of the old timestamps
-    graph["edge_time"] = torch.tensor([3, 1, 2, 5, 4])
+    _set_times(graph, [3, 1, 2, 5, 4], through_data)
     events = [("a", "b", 3), ("b", "c", 1), ("c", "d", 2), ("d", "b", 5), ("b", "a", 4)]
     expected = TemporalGraph.from_edge_list(events)
 
@@ -267,8 +278,9 @@ def test_new_timestamps_in_any_order():
     assert _layers(MultiOrderModel.from_event_graph(event_graph, max_order=3)) == layers
 
     # none of the functions above changes the graph
-    assert graph.temporal_edges == events
-    assert graph["edge_x"].tolist() == [0, 1, 2, 3, 4]
+    order = [0, 1, 2, 3, 4] if through_data else [1, 2, 0, 4, 3]
+    assert graph.temporal_edges == [events[i] for i in order]
+    assert graph["edge_x"].tolist() == order
 
 
 def test_set_edge_attr_of_undirected_graph():
@@ -458,13 +470,13 @@ def test_shuffle_time_leaves_graph_attributes_alone():
     assert graph["edge_kind"] == "contact"
 
 
-def test_new_timestamps_leave_graph_attributes_alone():
-    """Values that are assigned to the graph keep their order when the events are put into the order of time."""
+def test_new_timestamps_in_data_leave_graph_attributes_alone():
+    """Values that are assigned to the graph keep their order when a copy of the events is sorted by time."""
     graph = TemporalGraph.from_edge_list([("a", "b", 1), ("b", "c", 2), ("c", "d", 3)])
     graph["params"] = torch.tensor([10.0, 20.0, 30.0])
     graph["pair_index"] = torch.tensor([[1, 2, 3], [4, 5, 6]])
     graph["cost"] = torch.tensor([1.0, 2.0, 3.0])
-    graph["edge_time"] = torch.tensor([3, 1, 2])
+    graph.data.edge_time = torch.tensor([3, 1, 2])
     assert graph.get_batch(0, 1).temporal_edges == [("b", "c", 1)]
     # the name of the weight says that its values belong to the events
     layer = MultiOrderModel.from_temporal_graph(graph, delta=1, max_order=1, weight="cost").layers[1]
@@ -720,11 +732,12 @@ def test_sum_is_a_temporal_graph():
         first.__add__(second, "max")
 
 
-def test_sum_sorts_new_timestamps():
-    """Timestamps that were assigned later do not have to be in the order of time."""
+@pytest.mark.parametrize("through_data", [False, True])
+def test_sum_sorts_new_timestamps(through_data):
+    """Timestamps that were set later do not have to be in the order of time."""
     first = TemporalGraph.from_edge_list([("a", "b", 1), ("b", "c", 2)])
     first["edge_x"] = torch.tensor([1, 2])
-    first["edge_time"] = torch.tensor([9, 5])
+    _set_times(first, [9, 5], through_data)
     second = TemporalGraph.from_edge_list([("a", "c", 7)])
     second["edge_x"] = torch.tensor([3])
     total = first + second
@@ -804,7 +817,10 @@ CALLS_ON_EDGE_INDEX = {
 
 
 def _graph_in_order(order, is_undirected):
-    """Return a graph whose events are stored in time order, or have shuffled or new timestamps."""
+    """Return a graph whose events are stored in time order, or have shuffled or new timestamps.
+
+    Timestamps that are written into the data object leave the events in an order that is not that of time.
+    """
     contacts = [("a", "b", 1), ("b", "c", 2), ("a", "c", 3), ("a", "b", 4)]
     events = [event for v, w, t in contacts for event in ((v, w, t), (w, v, t))]
     graph = TemporalGraph.from_edge_list(events, is_undirected=is_undirected)
@@ -812,6 +828,8 @@ def _graph_in_order(order, is_undirected):
     graph["node_y"] = torch.arange(3.0)
     if order == "new":
         graph["edge_time"] = torch.tensor([4, 4, 1, 1, 3, 3, 2, 2])
+    elif order == "written":
+        graph.data.edge_time = torch.tensor([4, 4, 1, 1, 3, 3, 2, 2])
     elif order == "shuffled":
         torch.manual_seed(1)
         graph.shuffle_time()
@@ -819,7 +837,7 @@ def _graph_in_order(order, is_undirected):
 
 
 @pytest.mark.parametrize("built_inside, used_inside", [(False, True), (True, False), (True, True)])
-@pytest.mark.parametrize("order", ["sorted", "shuffled", "new"])
+@pytest.mark.parametrize("order", ["sorted", "shuffled", "new", "written"])
 @pytest.mark.parametrize("is_undirected", [False, True])
 @pytest.mark.parametrize("name", [*CALLS, *CALLS_ON_EDGE_INDEX])
 def test_inference_mode(name, is_undirected, order, built_inside, used_inside):
@@ -834,7 +852,7 @@ def test_inference_mode(name, is_undirected, order, built_inside, used_inside):
         assert call(graph) == expected
 
 
-@pytest.mark.parametrize("order", ["sorted", "shuffled", "new"])
+@pytest.mark.parametrize("order", ["sorted", "shuffled", "new", "written"])
 @pytest.mark.parametrize("name", CALLS)
 def test_edge_index_that_is_a_plain_tensor(name, order):
     """A plain tensor that is assigned as edge index gives the results of a directed graph."""
@@ -1080,7 +1098,7 @@ def test_values_of_other_types(value):
     graph["edge_x"] = torch.arange(3)
     undirected = graph.to_undirected()
     assert "edge_other" not in undirected.data and undirected["edge_x"].tolist() == [0, 0, 1, 1, 2, 2]
-    graph["edge_time"] = torch.tensor([3, 2, 1])
+    graph.data.edge_time = torch.tensor([3, 2, 1])
     assert graph._in_time_order().data["edge_other"] is value
 
     graph = TemporalGraph.from_edge_list([*events, ("c", "d", 3)])
@@ -1378,7 +1396,7 @@ def test_values_in_columns_follow_new_times(name, num_events):
 @pytest.mark.parametrize("times", [[1, 2, 3, 4, 5], [5, 3, 1, 2, 4]])
 def test_windows_and_batches_cut_values_in_columns(times):
     t = _graph_with([1, 2, 3, 4, 5], "edge_pair_index", _columns(times))
-    # the events are stored in this order, which the graph does not change
+    # the new timestamps and the columns belong to the events in the same order
     t["edge_time"] = torch.tensor(times)
     assert t.get_batch(1, 4)["edge_pair_index"].tolist() == _columns([2, 3, 4]).tolist()
     assert t.get_window(2, 5)["edge_pair_index"].tolist() == _columns([2, 3, 4]).tolist()
@@ -1546,7 +1564,7 @@ def test_nested_tensor_in_place_of_the_values_of_the_events():
     t = _graph_with([1, 2, 3], "edge_note", torch.tensor([1, 2, 3]))
     value = torch.nested.nested_tensor([torch.ones(1), torch.ones(2), torch.ones(3)])
     t.data["edge_note"] = value
-    t["edge_time"] = torch.tensor([3, 2, 1])
+    t.data.edge_time = torch.tensor([3, 2, 1])
     assert t._in_time_order().data["edge_note"] is value
 
 
@@ -1564,10 +1582,10 @@ def test_node_pairs_in_place_of_pairs_of_two_events():
     ids=["series", "range", "deque", "sparse rows"],
 )
 def test_value_of_another_type_in_place_of_the_values_of_the_events(value):
-    """A value that the graph cannot sort is left alone, and the calls that need the order of time still work."""
+    """After a write into the data object, a value that the graph cannot sort is left alone and no call fails."""
     t = _graph_with([1, 2, 3], "edge_note", torch.tensor([1, 2, 3]))
     t.data["edge_note"] = value
-    t["edge_time"] = torch.tensor([3, 2, 1])
+    t.data.edge_time = torch.tensor([3, 2, 1])
     assert t._in_time_order().data["edge_note"] is value
     assert MultiOrderModel.from_temporal_graph(t, delta=1, max_order=1).layers[1].n == t.n
     if not isinstance(value, torch.Tensor):
@@ -1909,7 +1927,7 @@ def test_new_times_of_an_undirected_graph_whose_events_are_not_paired(events, ch
             times[0] = 9
         expected = [(v, w, t) for (v, w, _), t in zip(events, times.tolist())]
         graph["edge_time"] = times
-        assert graph.temporal_edges == expected
+        assert graph.temporal_edges == sorted(expected, key=lambda event: event[2])
     assert graph.is_undirected()
 
 
@@ -1931,8 +1949,8 @@ def test_events_are_paired_by_new_times():
     # a graph that was pickled by an earlier version does not know it until its times are set
     del graph._has_paired_events
     change_in_place(graph)
-    assert graph.temporal_edges == [("a", "b", 9), ("b", "a", 2), ("b", "c", 1), ("c", "b", 1)]
-    graph["edge_time"] = [2, 2, 1, 1]
+    assert graph.temporal_edges == [("c", "b", 1), ("a", "b", 2), ("b", "a", 2), ("b", "c", 9)]
+    graph["edge_time"] = [1, 2, 2, 1]
     with pytest.raises(ValueError, match="would have no reverse event at the same time"):
         change_in_place(graph)
 
@@ -1949,7 +1967,7 @@ def test_contact_whose_stored_time_is_unknown_gets_any_times():
         graph["edge_time"] = times
     graph = TemporalGraph.from_edge_list(events, is_undirected=True)
     graph["edge_time"] = [1.0, 1.0, 3.0, 2.0]
-    assert graph.temporal_edges == [("a", "b", 1.0), ("b", "a", 1.0), ("b", "c", 3.0), ("c", "b", 2.0)]
+    assert graph.temporal_edges == [("a", "b", 1.0), ("b", "a", 1.0), ("c", "b", 2.0), ("b", "c", 3.0)]
 
 
 def test_unknown_time_of_the_only_event_without_a_reverse_event():
@@ -1964,6 +1982,359 @@ def test_unknown_time_of_the_only_event_without_a_reverse_event():
     times[1] = 2.0
     graph["edge_time"] = times
     assert graph.temporal_edges[:2] == [("a", "b", 1.0), ("b", "a", 2.0)]
+
+
+def _ring_with_attributes(is_undirected, **attributes):
+    """Return a graph with four contacts, more nodes than events, and edge attributes that name the contact."""
+    contacts = [(0, 1, 1), (1, 2, 2), (2, 3, 2), (3, 0, 4)]
+    events = [event for v, w, t in contacts for event in ([(v, w, t), (w, v, t)] if is_undirected else [(v, w, t)])]
+    number = torch.tensor([i for i in range(4) for _ in range(1 + is_undirected)])
+    edge_index = EdgeIndex(torch.tensor(events).t()[:2].contiguous(), sparse_size=(9, 9), is_undirected=is_undirected)
+    data = Data(edge_index=edge_index, edge_time=torch.tensor(events)[:, 2], num_nodes=9, weight=number.double())
+    graph = TemporalGraph(data)
+    graph["edge_tensor"] = number.clone()
+    graph["edge_rows"] = torch.stack([number, 10 * number], dim=1)
+    graph.data["edge_pair_index"] = torch.stack([number, 10 * number, 5 * number])
+    graph["e_id"] = number.clone()
+    graph.data["edge_array"] = np.array(list("abcd"))[number.numpy()]
+    graph.data["edge_list"] = [f"contact {i}" for i in number.tolist()]
+    graph.data["edge_tuple"] = tuple(number.tolist())
+    graph.data["edge_series"] = pd.Series(number.numpy(), name="number")
+    graph.data["edge_labels"] = pd.Series(number.numpy(), index=[f"row {i}" for i in number.tolist()])
+    graph.data["edge_pandas"] = pd.Index(number.numpy())
+    graph.data["edge_table"] = pd.DataFrame({"number": number.numpy()})
+    graph.data["edge_named_list"] = _NamedList(number.tolist(), "numbers")
+    graph.data["edge_sparse"] = torch.eye(4)[number].to_sparse()
+    return graph
+
+
+@pytest.mark.parametrize("is_undirected", [False, True])
+def test_new_times_sort_the_events_with_their_values(is_undirected):
+    """The assignment sorts events and values at once, and simultaneous events keep their order."""
+    graph = _ring_with_attributes(is_undirected)
+    graph["node_x"] = torch.arange(9)
+    graph["params"] = torch.arange(5)
+    graph.data["edge_kind"] = "contact"
+    untouched = {name: graph[name] for name in ("node_x", "params", "edge_kind")}
+    stored = {name: graph[name] for name in ("edge_tensor", "edge_array", "edge_list")}
+    before = copy.deepcopy(stored)
+    data, repeat = graph.data, 1 + is_undirected
+    assert graph["edge_tensor", 0, 1] == 0 and len(graph.tedge_to_index) == 4 * repeat  # creates the mappings
+
+    times = [7, 5, 9, 5]
+    graph["edge_time"] = torch.tensor(times).repeat_interleave(repeat)
+    order = [i for i in (1, 3, 0, 2) for _ in range(repeat)]
+    pairs = [(0, 1), (1, 2), (2, 3), (3, 0)]
+    expected = [(*(pairs[i] if j % repeat == 0 else pairs[i][::-1]), times[i]) for j, i in enumerate(order)]
+    assert graph.data is data and graph.is_undirected() == is_undirected
+    assert graph.temporal_edges == expected and graph["edge_time"].tolist() == sorted(times * repeat)
+    for name in ("edge_tensor", "weight", "e_id", "edge_tuple", "edge_series", "edge_labels", "edge_pandas"):
+        assert list(graph[name]) == order, name
+    assert graph["edge_table"]["number"].tolist() == order
+    assert (graph["edge_named_list"], graph["edge_named_list"].name) == (order, "numbers")
+    assert graph["edge_rows"].tolist() == [[i, 10 * i] for i in order]
+    assert graph["edge_pair_index"].tolist() == [order, [10 * i for i in order], [5 * i for i in order]]
+    assert graph["edge_array"].tolist() == ["abcd"[i] for i in order]
+    assert graph["edge_list"] == [f"contact {i}" for i in order]
+    assert graph["edge_labels"].index.tolist() == [f"row {i}" for i in order]
+    assert graph["edge_sparse"].to_dense().tolist() == torch.eye(4)[order].tolist()
+    assert all(graph[name] is value for name, value in untouched.items())
+    # the values of the caller are not changed
+    assert all(np.array_equal(stored[name], before[name]) for name in stored)
+    # single events are found at their new positions, also in a series whose labels are the positions
+    for v, w, t in expected:
+        contact = pairs.index((v, w) if (v, w) in pairs else (w, v))
+        for name in ("edge_tensor", "edge_series"):
+            assert graph[name, v, w] == graph[name, v, w, t] == contact
+
+
+@pytest.mark.parametrize("times", [[2, 3, 3, 8], [8, 3, 3, 2]], ids=["sorted", "unsorted"])
+@pytest.mark.parametrize("sequence", [torch.tensor, np.array])
+def test_graph_keeps_a_copy_of_new_times(times, sequence):
+    """The graph never shares the values of the caller, whether it has to sort the events or not."""
+    graph = _ring_with_attributes(False)
+    assert graph["edge_tensor", 0, 1, 1] == 0  # creates the mapping of the previous timestamps
+    values = sequence(times)
+    graph["edge_time"] = values
+    values[0] = 100
+    assert graph["edge_time"].tolist() == [2, 3, 3, 8]
+    values = graph.data.edge_time
+    graph["edge_time"] = values
+    values[0] = 100
+    assert graph["edge_time"].tolist() == [2, 3, 3, 8]
+    assert set(graph.tedge_to_index) == set(graph.temporal_edges)
+    with pytest.raises(KeyError):
+        graph["edge_tensor", 0, 1, 1]
+
+
+def test_direct_write_of_times_is_not_sorted():
+    graph = _ring_with_attributes(True)
+    graph.data.edge_time = torch.arange(8).flip(0)
+    assert graph["edge_time"].tolist() == list(range(8))[::-1]
+    assert graph["edge_tensor"].tolist() == [0, 0, 1, 1, 2, 2, 3, 3]
+
+
+@pytest.mark.parametrize("times", [[4, 5, 6], [6, 5, 4]], ids=["sorted", "unsorted"])
+@pytest.mark.parametrize(
+    "value",
+    [range(3), deque([1, 2, 3]), torch.eye(3).to_sparse_csr(), torch.nested.nested_tensor([torch.ones(1)] * 3)],
+    ids=["range", "deque", "sparse rows", "nested tensor"],
+)
+def test_values_that_cannot_be_sorted_refuse_new_times(value, times):
+    graph = _graph_with([1, 2, 3], "edge_x", torch.tensor([1, 2, 3]))
+    graph.data["edge_note"] = value
+    before = graph.data.to_dict()
+    with pytest.raises(ValueError, match="'edge_note' has one value per event, but .* cannot be put into the order"):
+        graph["edge_time"] = times
+    assert set(graph.data.keys()) == set(before) and all(graph.data[name] is before[name] for name in before)
+    # with another number of entries, or as the value of a single event, there is nothing to sort
+    for other in (_graph_with([1, 2], "edge_x", [1, 2]), _graph_with([1], "edge_x", [1])):
+        other.data["edge_note"] = value if other.num_events == 2 else deque([1])
+        other["edge_time"] = times[: other.num_events]
+        assert other.start_time == min(times[: other.num_events])
+
+
+UNCLEAR = {
+    "cost": torch.tensor([1.0, 2.0, 3.0]),
+    "names": ["x", "y", "z"],
+    "codes": np.array([[1, 2], [3, 4], [5, 6]]),
+    "pair_index": torch.tensor([[1, 2, 3], [4, 5, 6]]),
+    "row_index": torch.tensor([[1, 2], [3, 4], [5, 6]]),
+    "array_index": np.array([[1, 2], [3, 4], [5, 6]]),
+    "index_pairs": torch.tensor([[1, 2], [3, 4], [5, 6]]),
+    "face": torch.tensor([[1, 2], [3, 4], [5, 6]]),
+}
+
+# What the messages advise for these names. PyG joins the columns of a tensor whose name contains "index".
+ADVISED = {name: f"edge_{name}" for name in UNCLEAR} | {
+    "pair_index": "edge_pair_values",
+    "row_index": "edge_row_values",
+    "array_index": "edge_array_values",
+    "index_pairs": "edge_pairs_values",
+}
+
+
+@pytest.mark.parametrize("times", [[4, 5, 6], [6, 5, 4]], ids=["sorted", "unsorted"])
+@pytest.mark.parametrize("name", UNCLEAR)
+def test_attribute_that_may_belong_to_the_events_refuses_new_times(name, times):
+    """The length fits the events, but the library cannot know. The error says what to write."""
+    graph = _graph_with([1, 2, 3], "edge_x", torch.tensor([1, 2, 3]))
+    graph[name] = UNCLEAR[name]
+    before = graph.data.to_dict()
+    with pytest.raises(ValueError, match=f"'{name}' has as many entries .* such as '{ADVISED[name]}'.*del t.data"):
+        graph["edge_time"] = times
+    assert set(graph.data.keys()) == set(before) and all(graph.data[key] is before[key] for key in before)
+    # any name with the prefix will do, and columns stay columns if the name contains "index"
+    graph.data[f"edge_{name}"] = graph.data[name]
+    del graph.data[name]
+    graph["edge_time"] = times
+    assert graph["edge_time"].tolist() == [4, 5, 6]
+    order = [0, 1, 2] if times == [4, 5, 6] else [2, 1, 0]
+    values = np.array(UNCLEAR[name])
+    expected = values[:, order] if name == "pair_index" else values[order]
+    assert np.array_equal(np.array(graph[f"edge_{name}"]), expected)
+
+
+@pytest.mark.parametrize("name", UNCLEAR)
+def test_advice_for_an_attribute_that_may_belong_to_the_events(name):
+    """The graph accepts what the error recommends, and the values then move with their events, also in a sum."""
+    graph = _graph_with([1, 2, 3], "edge_x", torch.tensor([1, 2, 3]))
+    graph[name] = UNCLEAR[name]
+    advice = f"a tensor, a numpy array or a list with one entry or row per event .* '{ADVISED[name]}'. Then, .* remove '{name}'"
+    with pytest.raises(ValueError, match=advice):
+        graph["edge_time"] = [6, 5, 4]
+    # one column per event has to become one row per event
+    rows = graph[name].T if name == "pair_index" else graph[name]
+    graph[ADVISED[name]] = rows
+    del graph.data[name]
+    graph["edge_time"] = [6, 5, 4]
+    assert graph["edge_x"].tolist() == [3, 2, 1]
+    assert np.array_equal(np.array(graph[ADVISED[name]]), np.array(rows)[::-1])
+    if not isinstance(rows, np.ndarray):  # PyG joins no arrays
+        total = graph + graph
+        assert total["edge_x"].tolist() == [3, 3, 2, 2, 1, 1]
+        assert np.array_equal(np.array(total[ADVISED[name]]), np.array(rows)[::-1].repeat(2, axis=0))
+
+
+@pytest.mark.parametrize(
+    "name, advised",
+    [
+        ("label_index", "edge_label_values"),
+        ("index", "edge_values"),
+        ("label", "edge_label_values"),
+        ("count", "edge_count_values"),
+        ("weight", "edge_weight_values"),
+        ("time", "edge_time_values"),
+        ("size", "edge_size_values"),
+        ("color", "edge_color_values"),
+        ("opacity", "edge_opacity_values"),
+        ("image", "edge_image_values"),
+        ("sequence", "edge_sequence_values"),
+        ("delta", "edge_delta_values"),
+        ("first_order_node", "edge_first_order_node_values"),
+        ("num_walks", "edge_num_walks_values"),
+        ("time_index", "edge_time_values"),
+        ("cost_indexes", "edge_cost_values"),
+        ("cost", "edge_cost"),
+    ],
+)
+def test_advice_names_no_attribute_with_a_special_meaning(name, advised):
+    """Two rows of an `edge_label_index` are sources and targets, for example, so its columns would move."""
+    graph = _graph_with([1, 2], "edge_x", torch.tensor([1, 2]))
+    rows = torch.tensor([[1, 2, 3], [4, 5, 6]])
+    graph.data[name] = rows  # the graph itself refuses the name `time`
+    with pytest.raises(ValueError, match=f"prefix 'edge_', such as '{advised}'. Then"):
+        graph["edge_time"] = [6, 5]
+    graph[advised] = rows
+    del graph.data[name]
+    graph["edge_time"] = [6, 5]
+    assert graph["edge_x"].tolist() == [2, 1] and graph[advised].tolist() == [[4, 5, 6], [1, 2, 3]]
+    # the event graph refuses names that would become one of its own node attributes
+    event_graph = EventGraph.from_temporal_graph(graph)
+    assert event_graph[advised.replace("edge_", "node_", 1)].tolist() == [[4, 5, 6], [1, 2, 3]]
+    assert (graph + graph)[advised].tolist() == [[4, 5, 6], [4, 5, 6], [1, 2, 3], [1, 2, 3]]
+
+
+def test_advice_names_no_attribute_that_a_plot_draws():
+    """The values would change the plot, for example as the widths of the edges."""
+    graph = _graph_with([1, 2, 3], "edge_x", torch.arange(3))
+    expected = NetworkPlot(graph, layout=None)
+    for name in [*expected.attributes, "weight"]:
+        graph.data[name] = torch.tensor([100, 5000, 20])
+        with pytest.raises(ValueError, match=f"'{name}' has as many entries") as error:
+            graph["edge_time"] = [6, 5, 4]
+        advised = str(error.value).partition("such as '")[2].partition("'")[0]
+        graph[advised] = graph.data[name]
+        del graph.data[name]
+    assert {f"edge_{name}_values" for name in ("color", "size", "opacity", "image", "weight")} <= {*graph.edge_attrs()}
+    pd.testing.assert_frame_equal(NetworkPlot(graph, layout=None).data["edges"], expected.data["edges"])
+    graph["edge_size"] = graph["edge_size_values"]
+    assert NetworkPlot(graph, layout=None).data["edges"]["size"].tolist() == [100, 5000, 20]
+
+
+@pytest.mark.parametrize("name", [*UNCLEAR, "index", "label", "label_index", "weight", "time", "size"])
+def test_warnings_advise_the_same_name_as_the_error(name):
+    """The values move with the events if they are stored as the warning says, before new times or a sum."""
+    values = UNCLEAR.get(name, torch.tensor([1.0, 2.0, 3.0]))
+    refused = _graph_with([1, 2, 3], "edge_x", torch.tensor([1, 2, 3]))
+    refused.data[name] = values
+    with pytest.raises(ValueError) as error:
+        refused["edge_time"] = [6, 5, 4]
+    advised = str(error.value).partition("such as '")[2].partition("'")[0]
+    assert advised.startswith("edge_") and "index" not in advised
+
+    def graphs():
+        """Return two graphs with three nodes and three events, which hold the values."""
+        graphs = [_graph_with(times, "edge_x", torch.tensor([1, 2, 3]), num_nodes=3) for times in ([4, 5, 6], [1, 2, 3])]
+        for graph, letters in zip(graphs, ("abc", "def")):
+            graph.mapping = IndexMap(list(letters))
+            graph.data[name] = values
+        return graphs
+
+    first, second = graphs()
+    with pytest.warns(UserWarning, match=f"'{name}' was taken for a node attribute and not sorted") as caught:
+        first["edge_time"] = [9, 8, 7]
+    first, second = graphs()
+    has_columns = name == "pair_index"
+    # PyG joins no arrays, it joins columns if the name contains "index", and it takes a list for values of the edges
+    warns_in_sum = isinstance(values, torch.Tensor) and (values.dim() == 1 or has_columns) and name != "time"
+    if warns_in_sum:
+        with pytest.warns(UserWarning, match=f"'{name}' was taken for a node attribute and not sorted") as caught_in_sum:
+            first + second
+        caught = [*caught, *caught_in_sum]
+    assert len(caught) == 1 + warns_in_sum
+    for warning in caught:
+        assert "with one entry or row per event under a name with the prefix 'edge_'" in str(warning.message)
+        assert f't["{advised}"] = values' in str(warning.message)
+
+    rows = values.T if has_columns else values
+    for graph in (first, second):
+        graph[advised] = rows
+        del graph.data[name]
+    with warnings.catch_warnings():
+        warnings.simplefilter("error", UserWarning)
+        if isinstance(rows, (torch.Tensor, list)):
+            assert np.array_equal(np.array((first + second)[advised]), np.concatenate([rows, rows]))
+        first["edge_time"] = [9, 8, 7]
+    assert np.array_equal(np.array(first[advised]), np.array(rows)[::-1])
+
+
+@pytest.mark.parametrize("container", [torch.tensor, np.array, list])
+def test_advice_for_values_that_cannot_be_sorted(container):
+    graph = _graph_with([1, 2, 3], "edge_note", deque([1, 2, 3]))
+    with pytest.raises(ValueError, match="Store it as a dense tensor, a numpy array or a list, or remove it"):
+        graph["edge_time"] = [6, 5, 4]
+    graph["edge_note"] = container(list(graph["edge_note"]))
+    graph["edge_time"] = [6, 5, 4]
+    assert list(graph["edge_note"]) == [3, 2, 1]
+
+
+def test_rows_in_an_attribute_that_the_constructor_gets():
+    """The constructor sees no values of the events in the rows if the name contains "index"."""
+    edge_index = torch.tensor([[0, 1, 2], [1, 2, 3]])
+    columns, rows = torch.tensor([[1, 2, 3], [4, 5, 6]]), torch.tensor([[1, 2], [3, 4], [5, 6]])
+    graph = TemporalGraph(Data(edge_index=edge_index, edge_time=torch.arange(3), num_nodes=5, pair_index=rows))
+    with pytest.raises(ValueError, match="'pair_index' has as many entries"):
+        graph["edge_time"] = [6, 5, 4]
+    assert graph["edge_time"].tolist() == [0, 1, 2]
+    # columns that it took for values of the events move, but not if rows replace them
+    graph = TemporalGraph(Data(edge_index=edge_index, edge_time=torch.arange(3), num_nodes=5, pair_index=columns))
+    graph["edge_time"] = [6, 5, 4]
+    assert graph["pair_index"].tolist() == [[3, 2, 1], [6, 5, 4]]
+    graph["pair_index"] = rows
+    with pytest.raises(ValueError, match="'pair_index' has as many entries"):
+        graph["edge_time"] = [6, 5, 4]
+    assert graph["pair_index"] is rows
+
+
+@pytest.mark.parametrize("name", UNCLEAR)
+def test_attribute_of_a_graph_with_as_many_nodes_as_events_stays(name):
+    """The length does not tell nodes and events apart, so the attribute stays where it is, with a warning."""
+    graph = _graph_with([1, 2, 3], "edge_x", torch.tensor([1, 2, 3]), num_nodes=3)
+    graph[name] = UNCLEAR[name]
+    graph["x"] = torch.tensor([7, 8, 9])  # PyG uses this name for the nodes
+    with warnings.catch_warnings():
+        # nothing is moved, so there is nothing to warn about
+        warnings.simplefilter("error")
+        graph["edge_time"] = [4, 5, 6]
+    with pytest.warns(UserWarning, match=f"'{name}' was taken for a node attribute") as caught:
+        graph["edge_time"] = [6, 5, 4]
+    assert len(caught) == 1 and caught[0].filename == __file__
+    assert graph["edge_x"].tolist() == [3, 2, 1] and graph["x"].tolist() == [7, 8, 9]
+    assert graph[name] is UNCLEAR[name]
+
+
+def test_node_attribute_whose_name_contains_index_gives_no_warning():
+    """The prefix `node_` says that the rows belong to the nodes, also if there are as many nodes as events."""
+    rows = torch.tensor([[1, 2], [3, 4], [5, 6]])
+    graph = _graph_with([1, 2, 3], "edge_x", torch.tensor([1, 2, 3]), num_nodes=3)
+    graph["node_index"] = rows
+    with warnings.catch_warnings():
+        warnings.simplefilter("error")
+        graph["edge_time"] = [6, 5, 4]
+    assert graph["edge_x"].tolist() == [3, 2, 1] and graph["node_index"] is rows
+
+
+@pytest.mark.parametrize("value", ["abc", {"a": 1, "b": 2, "c": 3}, Pair(5, 7), 3, torch.arange(5)])
+def test_values_of_the_whole_graph_allow_new_times(value):
+    """A text, a dictionary or a named tuple is one value, whatever its length."""
+    graph = _graph_with([1, 2] if isinstance(value, tuple) else [1, 2, 3], "span", value)
+    graph["edge_time"] = [6, 5, 4][: graph.num_events]
+    assert graph["span"] is value
+
+
+def test_new_times_of_one_event_and_of_no_event():
+    graph = _graph_with([1], "edge_x", torch.tensor([10]))
+    graph["cost"] = torch.tensor([5.0])
+    graph["edge_time"] = [7]
+    assert graph.temporal_edges == [(0, 1, 7)] and graph["cost"].tolist() == [5.0]
+    for is_undirected in (False, True):
+        edge_index = EdgeIndex(torch.empty((2, 0), dtype=torch.long), sparse_size=(3, 3), is_undirected=is_undirected)
+        graph = TemporalGraph(Data(edge_index=edge_index, edge_time=torch.empty(0), num_nodes=3))
+        graph["names"] = []
+        graph["edge_time"] = torch.empty(0, dtype=torch.long)
+        assert graph.temporal_edges == [] and graph["edge_time"].dtype == torch.long
+        assert graph.is_undirected() == is_undirected
 
 
 def test_static_graph_can_have_an_attribute_time():

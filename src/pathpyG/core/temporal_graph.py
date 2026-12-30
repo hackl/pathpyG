@@ -7,11 +7,13 @@ from functools import cached_property
 from typing import Any, Iterable, Optional, Tuple, Union
 
 import numpy as np
+import pandas as pd
 import torch
 import torch_geometric
 import torch_geometric.utils
 from torch_geometric import EdgeIndex
 from torch_geometric.data import Data
+from torch_geometric.typing import TensorFrame
 from torch_geometric.utils import cumsum
 
 from pathpyG.core.base_graph import BaseGraph, _as_tensor, _stacklevel_of_caller, _take
@@ -23,6 +25,29 @@ from pathpyG.core.graph import (
 )
 from pathpyG.core.index_map import IndexMap
 from pathpyG.utils import to_numpy, unique_rows
+
+# Edge attributes that the library reads in a special way, although no call names them: the edges and times, pairs of
+# nodes that are no edges, their labels, the number of merged edges, the weights of the events, and what a plot draws.
+# The last line has the names that event graphs and higher-order models use for their own values. An event graph refuses
+# `edge_sequence`, because this would become its `node_sequence`, which holds the nodes of the events.
+_SPECIAL_EDGE_ATTRS = frozenset(
+    {"edge_index", "edge_time", "edge_label_index", "edge_label", "edge_count", "edge_weight"}
+    | {"edge_color", "edge_size", "edge_opacity", "edge_image"}
+    | {"edge_sequence", "edge_delta", "edge_first_order_node", "edge_num_walks"}
+)
+
+
+def _advised_name(name: str) -> str:
+    """Return the name with the prefix `edge_` that a message recommends for values of the events in `name`.
+
+    This is a name that nothing reads without being asked. It does not contain "index", because PyG joins the columns
+    of such a tensor, and the messages ask for one row per event.
+    """
+    words = [word for word in name.split("_") if "index" not in word]
+    advised = "_".join(["edge", *words])
+    if advised != f"edge_{name}" or advised in _SPECIAL_EDGE_ATTRS:
+        advised = f"{advised}_values"
+    return advised
 
 
 def _has_entry_per_event(values: Any, num_events: int) -> bool:
@@ -44,6 +69,13 @@ def _can_follow_events(values: Any) -> bool:
     if isinstance(values, torch.Tensor):
         return values.layout == torch.strided and not values.is_nested
     return isinstance(values, np.ndarray) or type(values) in (list, tuple)
+
+
+def _can_be_reordered(values: Any) -> bool:
+    """Return whether `_take` can put the values, which have one entry per event, into another order."""
+    if isinstance(values, torch.Tensor):
+        return not values.is_nested and values.layout in (torch.strided, torch.sparse_coo)
+    return isinstance(values, (np.ndarray, list, tuple, TensorFrame, pd.Index, pd.Series, pd.DataFrame))
 
 
 def _whole_number(text: str) -> int:
@@ -233,17 +265,24 @@ class TemporalGraph(BaseGraph):
                 attrs.append(edge_attr)
         return attrs
 
-    def _sort_events(self, edge_attrs: list[str]) -> None:
-        """Bring the stored events and the given attributes into the order of `_storage_order`."""
-        sorted_idx = _storage_order(self.data)
+    def _sort_events(self, edge_attrs: list[str], time: torch.Tensor | None = None) -> None:
+        """Bring the stored events and the given attributes into the order of `_storage_order`.
+
+        Args:
+            edge_attrs: Names of the attributes that move with the events.
+            time: New timestamps in the order of the stored events. If None, the events keep theirs.
+        """
+        time = self.data.edge_time if time is None else time
+        sorted_idx = _storage_order(Data(edge_index=self.data.edge_index, edge_time=time))
+        sorted_values: dict[str, Any] = {"edge_time": time[sorted_idx]}
         # slicing an EdgeIndex discards its metadata and fails in `torch.inference_mode`, so slice the tensor inside it
         is_undirected = self.is_undirected()
-        for edge_attr in {*edge_attrs, "edge_index", "edge_time"}:
+        for edge_attr in {*edge_attrs, "edge_index"} - {"edge_time"}:
             if edge_attr.startswith("node_"):
                 # PyG takes a list for an edge attribute if there are as many events as nodes
                 continue
             if edge_attr == "edge_index":
-                self.data.edge_index = EdgeIndex(
+                sorted_values["edge_index"] = EdgeIndex(
                     data=_as_tensor(self.data.edge_index)[:, sorted_idx].contiguous(),
                     sparse_size=(self.data.num_nodes, self.data.num_nodes),
                     is_undirected=is_undirected,
@@ -256,31 +295,143 @@ class TemporalGraph(BaseGraph):
                     # a value of another type, such as a pandas index or a subclass of list
                     dim = 0
                 if dim is not None:
-                    self.data[edge_attr] = _take(values, sorted_idx, dim)
-        # The mappings refer to the positions of the events before sorting.
-        self.__dict__.pop("edge_to_index", None)
-        self.__dict__.pop("tedge_to_index", None)
-        self.__dict__.pop("_tedge_to_indices", None)
+                    sorted_values[edge_attr] = _take(values, sorted_idx, dim)
+        # nothing is written before all values are sorted, so that an error leaves the graph as it was
+        for name, values in sorted_values.items():
+            self.data[name] = values
+        self._forget_positions()
+
+    def _forget_positions(self) -> None:
+        """Drop the mappings, which refer to the previous positions and times of the events."""
+        for mapping in ("edge_to_index", "tedge_to_index", "_tedge_to_indices"):
+            self.__dict__.pop(mapping, None)
+
+    def _set_times(self, time: torch.Tensor) -> None:
+        """Give the stored events new timestamps and bring them into storage order, with the values of the events.
+
+        All checks come first, so that an error leaves the graph as it was. They do not depend on whether the new
+        times are in order already.
+
+        Args:
+            time: One timestamp per stored event. The graph keeps a copy.
+        """
+        is_sorted = _is_in_time_order(time)
+        moving_attrs = self._moving_attrs(is_sorted)
+        if is_sorted:
+            self.data.edge_time = time.clone()
+            self._forget_positions()
+        else:
+            self._sort_events(moving_attrs, time)
+        self._has_paired_events = self._are_events_paired()
+
+    def _has_value_per_event(self, name: str) -> bool:
+        """Return whether an attribute of any type has one entry per stored event."""
+        values = self.data[name]
+        is_nested = isinstance(values, torch.Tensor) and values.is_nested
+        if isinstance(values, (torch.Tensor, np.ndarray, TensorFrame)) and not is_nested:
+            return self._edge_dim(name) is not None
+        # other kinds of tuples, such as a named tuple or a `torch.Size`, are a single value
+        is_single_value = isinstance(values, tuple) and type(values) is not tuple
+        return not is_single_value and _has_entry_per_event(values, self.num_events)
+
+    def _has_only_rows_per_event(self, name: str) -> bool:
+        """Return whether an attribute without a prefix has one row per event where `_edge_dim` expects columns.
+
+        If the name contains "index" or is "face", PyG looks only at the last dimension, so it does not see these rows.
+        """
+        values = self.data[name]
+        is_index = ("index" in name or name == "face") and not name.startswith(("node_", "edge_"))
+        is_array = isinstance(values, (torch.Tensor, np.ndarray)) and not getattr(values, "is_nested", False)
+        return (
+            is_index and is_array and _has_entry_per_event(values, self.num_events) and self._edge_dim(name) is None
+        )
+
+    def _moving_attrs(self, is_sorted: bool) -> list[str]:
+        """Return the attributes that move with the events when new timestamps change the order.
+
+        These are the attributes with one value per event that have the prefix `edge_`, those without it that the
+        constructor or a sum took for values of the events, and `e_id`, which the loaders of PyG add.
+
+        Args:
+            is_sorted: Whether the events stay where they are, because the new timestamps are in order.
+
+        Raises:
+            ValueError: If the values of the events cannot be reordered, or if it is not clear what an attribute
+                belongs to.
+        """
+        if self.num_events < 2:
+            return []
+        moving, unclear = [], []
+        # a graph that was pickled by an earlier version does not have these names
+        known = {"e_id", *self.__dict__.get("_constructed_event_attrs", [])}
+        # PyG returns the names in an arbitrary order
+        for name in sorted(self.data.keys()):
+            if self._has_only_rows_per_event(name):
+                # also if the constructor knows the name, because it then found the events in the columns
+                unclear.append(name)
+                continue
+            if name in ("edge_index", "edge_time") or name.startswith("node_") or not self._has_value_per_event(name):
+                continue
+            if not name.startswith("edge_") and name not in known:
+                unclear.append(name)
+            elif _can_be_reordered(self.data[name]):
+                moving.append(name)
+            else:
+                raise ValueError(
+                    f"the attribute '{name}' has one value per event, but a value of type "
+                    f"{type(self.data[name]).__name__} cannot be put into the order of the new timestamps. Store it as "
+                    "a dense tensor, a numpy array or a list, or remove it from the graph first."
+                )
+        return moving + self._moving_attrs_of_unclear(unclear, is_sorted)
+
+    def _moving_attrs_of_unclear(self, names: list[str], is_sorted: bool) -> list[str]:
+        """Return which attributes without the prefix `edge_` move with the events, although only their length fits.
+
+        This is the only place that decides about such attributes. At present none of them moves: they are refused.
+        If the graph has as many nodes as events, their length says nothing, and they stay where they are.
+
+        Args:
+            names: Attributes with as many entries as events that the graph does not know as values of the events.
+            is_sorted: Whether the events stay where they are, so that there is nothing to warn about.
+
+        Raises:
+            ValueError: If there is such an attribute and the graph has another number of nodes than events.
+        """
+        for name in names:
+            if self.n != self.num_events:
+                raise ValueError(
+                    f"the attribute '{name}' has as many entries as the graph has events, but the library cannot tell "
+                    "whether it holds one value per event, which has to move with the events when their timestamps "
+                    f"change. If it belongs to the events, store it as a tensor, a numpy array or a list with one entry "
+                    f"or row per event under a name with the prefix 'edge_', such as '{_advised_name(name)}'. Then, or if "
+                    f"it does not belong to them, remove '{name}' from the graph before this call, with "
+                    f"`del t.data['{name}']`."
+                )
+            if not is_sorted and name not in _PYG_NODE_ATTRS:
+                warnings.warn(
+                    f"The attribute '{name}' was taken for a node attribute and not sorted with the events, because "
+                    "the graph has as many nodes as events. If it belongs to the events, store it with one entry or row "
+                    "per event under a name with the prefix 'edge_' before their timestamps change, for example with "
+                    f'`t["{_advised_name(name)}"] = values`.',
+                    stacklevel=_stacklevel_of_caller(),
+                )
+        return []
 
     def _can_sort(self, name: str) -> bool:
         """Return whether the present value of an attribute that the constructor sorted can be sorted with the events.
 
         The value that the constructor sorted can have been replaced by one of another kind.
         """
-        if name not in self.data:
+        if name not in self.data or not _can_be_reordered(self.data[name]):
             return False
-        values = self.data[name]
-        if isinstance(values, torch.Tensor):
-            if values.is_nested or values.layout not in (torch.strided, torch.sparse_coo):
-                return False
-        return isinstance(values, list) or self._edge_dim(name) is not None
+        return isinstance(self.data[name], list) or self._edge_dim(name) is not None
 
     def _in_time_order(self, weight: str | None = None) -> "TemporalGraph":
         """Return this graph if its events are stored in time order, and otherwise a sorted copy.
 
-        Timestamps that are assigned by the user belong to the stored events one by one, so the
-        assignment leaves the events where they are. Code that needs the order of time takes the
-        edge index, the timestamps and the event graph from the graph returned here.
+        Timestamps that are written into `data.edge_time` past the graph leave the events where they are. Code
+        that needs the order of time takes the edge index, the timestamps and the event graph from the graph
+        returned here.
 
         Args:
             weight: Name of an attribute that holds one value per event although it has no prefix `edge_`.
@@ -850,9 +1001,18 @@ class TemporalGraph(BaseGraph):
         """Store node, edge, temporal edge, or graph attribute.
 
         Timestamps assigned to `edge_time` refer to the events in the order of `temporal_edges`. They are a tensor,
-        a numpy array or a list. They can be assigned only for all events at once. In an undirected graph, both events
-        of a contact need the same time. `t["edge_time"]` returns the stored tensor, so clone it before you change it:
-        `times = t["edge_time"].clone()`.
+        a numpy array or a list, and the graph keeps a copy. They can be assigned only for all events at once. In an
+        undirected graph, both events of a contact need the same time.
+
+        The assignment sorts the events by their new times at once, and simultaneous events keep their order. The
+        values of the events move with them: attributes with the prefix `edge_` that have one value per event, and
+        attributes without it that the constructor took for values of the events. Values that are assigned
+        afterwards refer to the new order. Any other attribute without the prefix that has as many entries as
+        events is refused, because it is not clear whether it belongs to the events. If the graph has as many nodes
+        as events, it stays as it is, with a warning unless PyG uses the name for node attributes, such as `x`.
+
+        Timestamps that are written into `data.edge_time` directly are neither checked nor sorted. `t["edge_time"]`
+        returns the stored tensor, so clone it before you change it: `times = t["edge_time"].clone()`.
 
         The key `(attribute, v, w, t)` sets the value of the event from `v` to `w` at time `t`. Equal events
         cannot be told apart, so all of them get the value. In an undirected graph, the event from `w` to `v`
@@ -869,7 +1029,8 @@ class TemporalGraph(BaseGraph):
             KeyError: If there is no event from `v` to `w` at time `t`, or if the name of the attribute is `time`.
             ValueError: If the number of values of a node or of an edge attribute is wrong, or if the values of
                 `edge_time` are not one-dimensional. Also if the key asks for the timestamp of a single event, or
-                if the two events of a contact of an undirected graph would get different times.
+                if the two events of a contact of an undirected graph would get different times, or if an
+                attribute of the graph cannot be sorted with the events. The graph is not changed then.
         """
         self._check_name_in_key(key)
         if isinstance(key, tuple) and key[:1] == ("edge_time",):
@@ -903,14 +1064,11 @@ class TemporalGraph(BaseGraph):
                     self.data[key[0]][opposite[-1]] = val
             return
         if key == "edge_time":
-            val = self._as_timestamps(val)
-            self._check_times_of_contacts(val)
+            time = self._as_timestamps(val)
+            self._check_times_of_contacts(time)
+            self._set_times(time)
+            return
         super().__setitem__(key, val)
-        if key == "edge_time":
-            # The mappings refer to the previous timestamps.
-            self.__dict__.pop("tedge_to_index", None)
-            self.__dict__.pop("_tedge_to_indices", None)
-            self._has_paired_events = self._are_events_paired()
 
     def __add__(self, other: "TemporalGraph", *, reduce: str = "sum") -> "TemporalGraph":
         """Return a temporal graph with the events of this graph and of `other` in the order of time.
@@ -1010,7 +1168,9 @@ class TemporalGraph(BaseGraph):
             elif is_reordered and attr not in _PYG_NODE_ATTRS:
                 warnings.warn(
                     f"The attribute '{attr}' was taken for a node attribute and not sorted with the events, because both "
-                    "graphs have as many nodes as events. The prefix 'edge_' makes it an attribute of the events.",
+                    "graphs have as many nodes as events. If it belongs to the events, store it in both graphs with one "
+                    "entry or row per event under a name with the prefix 'edge_', for example with "
+                    f'`t["{_advised_name(attr)}"] = values`, and add them again.',
                     stacklevel=_stacklevel_of_caller(),
                 )
 

@@ -146,8 +146,8 @@ class EventGraph(Graph):
         continuation = by_source_and_time[block_start[event] + offset]
 
         if bool((rank[1:] < rank[:-1]).any()):
-            # The events are not stored in temporal order, for example after new timestamps
-            # were assigned, so neither are the pairs found above.
+            # The events are not stored in temporal order, for example after new timestamps were written
+            # into the data object, so neither are the pairs found above.
             position = torch.empty_like(rank)
             position[torch.argsort(rank, stable=True)] = torch.arange(num_events, device=device)
             order = torch.argsort(continuation, stable=True)
@@ -198,7 +198,7 @@ class EventGraph(Graph):
         Attributes of the temporal graph are propagated to the event graph as described in
         [`lift_attrs`][pathpyG.core.event_graph.EventGraph.lift_attrs]. The events are numbered in
         the order of their timestamps. This differs from the order in which `temporal_graph` stores them after
-        `shuffle_time` or after new timestamps were assigned. Values with one entry per event follow their
+        `shuffle_time` or after new timestamps were written into its `data`. Values with one entry per event follow their
         events: attributes with the prefix `edge_`, and attributes that the constructor of the temporal graph
         took for values of the events, such as `weight`. Any other attribute without a prefix belongs to
         the graph and is copied unchanged.

@@ -811,11 +811,11 @@ def test_edge_attributes_follow_times_that_were_assigned_later(through_data):
     if through_data:
         g.data.edge_time = torch.tensor([2, 1])
     else:
-        # protects what was right before
+        # sorts the events at once
         g["edge_time"] = torch.tensor([2, 1])
     add_edge_attributes(pd.DataFrame({"v": "a", "w": "b", "t": [1, 2], "x": [10, 20]}), g, time_attr="t")
-    assert g.data.edge_time.tolist() == [2, 1]
-    assert g.data.edge_x.tolist() == [20, 10]
+    assert g.data.edge_time.tolist() == ([2, 1] if through_data else [1, 2])
+    assert g.data.edge_x.tolist() == ([20, 10] if through_data else [10, 20])
 
 
 def test_large_times_are_compared_exactly():

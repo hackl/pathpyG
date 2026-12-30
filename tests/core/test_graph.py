@@ -455,12 +455,15 @@ def test_sum_of_temporal_graphs_joins_lists_that_are_no_events():
 
 
 def test_sum_of_temporal_graphs_does_not_take_joined_values_for_events():
-    # three events and three values in the sum, which new timestamps do not move
+    # three events and three values in the sum, which do not move when a copy of the events is sorted
     total = _temporal_graph_with([1], "size", torch.tensor([1, 2])) + _temporal_graph_with(
         [2, 3], "size", torch.tensor([3])
     )
-    total["edge_time"] = torch.tensor([3, 2, 1])
+    total.data.edge_time = torch.tensor([3, 2, 1])
     assert total._in_time_order()["size"].tolist() == [1, 2, 3]
+    # an assignment would have to sort the graph itself, and the length does not tell what the values belong to
+    with pytest.raises(ValueError, match="'size' has as many entries"):
+        total["edge_time"] = torch.tensor([3, 2, 1])
 
 
 def _pair_of_nodes_with(times, nodes, **attrs):

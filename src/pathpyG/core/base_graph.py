@@ -10,6 +10,7 @@ from pprint import pformat
 from typing import TYPE_CHECKING, Any, List, Optional, Union
 
 import numpy as np
+import pandas as pd
 import torch
 import torch_geometric
 import torch_geometric.utils
@@ -71,7 +72,7 @@ def _stacklevel_of_caller() -> int:
 
 
 def _take(values: Any, index: torch.Tensor, dim: int = 0) -> Any:
-    """Return the values at the given positions of a tensor, an array, a list or a tuple.
+    """Return the values at the given positions of a tensor, an array, a list, a tuple or a pandas object.
 
     Args:
         values: values of an attribute
@@ -95,6 +96,12 @@ def _take(values: Any, index: torch.Tensor, dim: int = 0) -> Any:
         return np.take(values, to_numpy(index), axis=dim)
     if isinstance(values, torch.Tensor):
         return values.index_select(dim, index)
+    if isinstance(values, (pd.Index, pd.Series, pd.DataFrame)):
+        taken = values.take(to_numpy(index))
+        if not isinstance(values, pd.Index) and values.index.equals(pd.RangeIndex(len(values))):
+            # these labels are the positions of the rows, and pandas looks up a number in the labels
+            taken = taken.reset_index(drop=True)
+        return taken
     # any other container that PyG accepts, such as a `TensorFrame`, has one row per value
     return values[index]
 
