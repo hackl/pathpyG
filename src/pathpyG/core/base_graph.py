@@ -224,6 +224,18 @@ class BaseGraph(ABC):
             # error is evaluated a second time.
             return super().__getattribute__(name)
 
+    def __copy__(self) -> Self:
+        """Return a shallow copy, which has its own data object but shares the tensors in it with this graph.
+
+        Attributes that are assigned to the copy do not reach this graph, and the other way round. A write into a
+        shared tensor, such as `g["edge_x", v, w] = value`, reaches both. `copy.deepcopy` copies the tensors as well.
+        """
+        graph = object.__new__(type(self))
+        graph.__dict__.update(self.__dict__)
+        # the two graphs also remember their lookups separately, and these refer to the edges in `data`
+        graph.data = copy(self.data)
+        return graph
+
     @abstractmethod
     def to_undirected(self) -> BaseGraph:
         """Return an undirected version of this graph."""

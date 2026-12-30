@@ -1,5 +1,6 @@
 from __future__ import annotations
 
+import copy
 import typing
 
 import numpy as np
@@ -65,6 +66,39 @@ def test_to_moves_the_edges_and_the_index_of_the_neighbours(name, device):
     assert graph.device == torch.device("meta")
     names = [] if name == "TemporalGraph" else ["row", "row_ptr", "col", "col_ptr"]
     assert {key: getattr(graph, key).device.type for key in names} == dict.fromkeys(names, "meta")
+
+
+@pytest.mark.parametrize("name", ["Graph", "TemporalGraph", "EventGraph", "HigherOrderGraph"])
+@pytest.mark.parametrize("duplicate", [copy.copy, copy.deepcopy])
+def test_a_copy_has_its_own_data_object(name, duplicate):
+    """What is assigned to one of the two graphs does not reach the other one."""
+    graph = _graphs()[name]
+    graph["edge_x"] = torch.arange(graph.data.num_edges)
+    other = duplicate(graph)
+    assert type(other) is type(graph) and set(vars(other)) == set(vars(graph))
+    assert other.data is not graph.data
+    # only a deep copy has its own tensors
+    assert (other["edge_x"] is graph["edge_x"]) == (duplicate is copy.copy)
+    edge_x = graph["edge_x"].tolist()
+    other["edge_x"] = torch.full((graph.data.num_edges,), -1)
+    other["node_x"] = torch.zeros(graph.n)
+    assert graph["edge_x"].tolist() == edge_x and "node_x" not in graph.node_attrs()
+    graph["edge_y"] = torch.zeros(graph.data.num_edges)
+    del graph.data["edge_x"]
+    assert "edge_y" not in other.edge_attrs() and set(other["edge_x"].tolist()) == {-1}
+    assert other.nodes == graph.nodes
+
+
+@pytest.mark.parametrize("name", ["Graph", "HigherOrderGraph"])
+def test_edges_replaced_in_a_copy_leave_the_lookups_of_the_original_alone(name):
+    graph = _graphs()[name]
+    graph["edge_x"] = torch.arange(graph.data.num_edges)
+    v, w = graph.edges[0]
+    assert graph["edge_x", v, w] == 0
+    other = copy.copy(graph)
+    other.data.edge_index = other.data.edge_index.flip(0)
+    other["edge_x"] = torch.full((graph.data.num_edges,), 7)
+    assert graph["edge_x", v, w] == 0 and graph.edges[0] == (v, w)
 
 
 @pytest.mark.parametrize("name", ["Graph", "TemporalGraph"])

@@ -1006,6 +1006,33 @@ def test_to_in_inference_mode(graph_class, built_inside, used_inside):
             assert graph["edge_x"].tolist() == [5.0, 5.0]
 
 
+@pytest.mark.parametrize("change", ["assignment", "shuffle_time"])
+@pytest.mark.parametrize("changed", ["copy", "original"])
+@pytest.mark.parametrize("duplicate", [copy.copy, copy.deepcopy])
+def test_new_times_of_a_copy_leave_the_other_graph_alone(duplicate, changed, change):
+    """The lookups that one of the two graphs remembers stay right when the other one gets new times."""
+    events = [(0, 1, 1), (1, 2, 2), (2, 3, 3)]
+    graph = TemporalGraph.from_edge_list(events)
+    graph["edge_x"] = torch.tensor([10, 20, 30])
+    # the lookups with and without time are remembered from here on
+    assert (graph["edge_x", 0, 1], graph["edge_x", 0, 1, 1]) == (10, 10)
+    other = duplicate(graph)
+    changing, resting = (other, graph) if changed == "copy" else (graph, other)
+    if change == "assignment":
+        changing["edge_time"] = torch.tensor([3, 2, 1])
+    else:
+        torch.manual_seed(1)
+        changing.shuffle_time()
+    assert set(changing.temporal_edges) != set(events)
+    assert resting.temporal_edges == events and resting["edge_x"].tolist() == [10, 20, 30]
+    for v, w, t in events:
+        assert resting["edge_x", v, w] == resting["edge_x", v, w, t] == 10 * t
+    for v, w, t in changing.temporal_edges:
+        assert changing["edge_x", v, w] == changing["edge_x", v, w, t] == 10 * w
+    resting["edge_x", 0, 1] = -1
+    assert resting["edge_x"].tolist() == [-1, 20, 30]
+
+
 @pytest.mark.parametrize("duplicate", [copy.copy, copy.deepcopy, lambda graph: pickle.loads(pickle.dumps(graph))])
 def test_changes_of_a_copy_are_noticed(duplicate):
     """A copy looks at its own events."""

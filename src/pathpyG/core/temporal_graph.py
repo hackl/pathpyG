@@ -484,7 +484,6 @@ class TemporalGraph(BaseGraph):
         if _is_in_time_order(self.data.edge_time):
             return self
         graph = copy(self)
-        graph.data = copy(self.data)
         event_attrs = self._event_attrs()
         # the constructor also sorts values of other kinds, such as sparse tensors
         event_attrs += [attr for attr in self.__dict__.get("_constructed_event_attrs", []) if self._can_sort(attr)]
