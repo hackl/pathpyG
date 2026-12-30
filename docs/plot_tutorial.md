@@ -54,7 +54,7 @@ from typing import Any
 from pathpyG.visualisations.pathpy_plot import PathPyPlot
 from pathpyG.core.graph import Graph
 
-logger = logging.getLogger("root")
+logger = logging.getLogger(__name__)
 
 
 class HistogramPlot(PathPyPlot):
@@ -89,9 +89,9 @@ class HistogramPlot(PathPyPlot):
         elif self.key in ("out_degree", "outdegree", "out-degrees"):
             values = list(self.graph.degrees(mode="out").values())
         else:
-            logger.error(f"Histogram key '{self.key}' not supported.")
-            raise KeyError(self.key)
+            raise KeyError(f"Histogram key '{self.key}' not supported.")
 
+        logger.debug(f"Collected {len(values)} values for the key '{self.key}'.")
         self.data["hist_values"] = values
 ```
 
