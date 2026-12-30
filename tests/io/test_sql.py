@@ -126,6 +126,18 @@ class TestReadSql:
             with pytest.raises(ValueError, match="column 'index' would replace 'edge_index'"):
                 read_sql(str(db_path), time_name=time_name)
 
+    def test_read_sql_column_of_mixed_numbers_is_refused(self, tmp_path):
+        """Test that a number with decimals is not cut off in a column without a type that starts with a text."""
+        db_path = tmp_path / "test.db"
+        conn = sqlite3.connect(db_path)
+        conn.execute("CREATE TABLE edges (source TEXT, target TEXT, amount)")
+        conn.executemany("INSERT INTO edges VALUES (?, ?, ?)", [("A", "B", "1"), ("B", "C", 2.7), ("C", "A", 3)])
+        conn.commit()
+        conn.close()
+
+        with pytest.raises(ValueError, match="column 'amount'"):
+            read_sql(str(db_path))
+
 
 class TestWriteSql:
     """Tests for write_sql function."""

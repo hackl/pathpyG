@@ -1024,3 +1024,39 @@ def test_attribute_without_prefix_follows_the_events():
     weight = torch.tensor([30, 10, 20, 0])
     g = TemporalGraph(Data(edge_index=edge_index, time=torch.tensor([3, 1, 2, 0]), weight=weight, num_nodes=3))
     assert g.data.weight.tolist() == [0, 10, 20, 30]
+
+
+def test_number_with_decimals_in_a_column_of_whole_numbers_is_refused():
+    # an SQLite column without a type can hold text and numbers
+    df = pd.DataFrame({"v": ["a", "b", "c"], "w": ["b", "c", "a"], "amount": pd.Series(["1", 2.7, 3], dtype=object)})
+    with pytest.raises(ValueError, match=r"column 'amount' .* contains the value 2\.7"):
+        df_to_graph(df)
+    with pytest.raises(ValueError, match=r"column 'amount' .* contains the value 2\.7"):
+        df_to_temporal_graph(df.assign(t=[1, 2, 3]))
+
+
+def test_no_column_is_stored_if_one_of_them_is_refused():
+    g = Graph.from_edge_list([("a", "b"), ("b", "c")])
+    g.data.edge_x = torch.tensor([7, 8])
+    mixed = pd.Series(["1", 2.7], dtype=object)
+    with pytest.raises(ValueError, match="column 'y'"):
+        add_edge_attributes(pd.DataFrame({"v": ["a", "b"], "w": ["b", "c"], "x": [1, 2], "y": mixed}), g)
+    with pytest.raises(ValueError, match="column 'y'"):
+        add_node_attributes(pd.DataFrame({"v": ["a", "b", "c"], "x": 1, "y": ["1", 2.7, 3]}), g)
+    assert g.edge_attrs() == ["edge_x"]
+    assert g.data.edge_x.tolist() == [7, 8]
+    assert g.node_attrs() == []
+
+
+@pytest.mark.parametrize(
+    "values, expected",
+    [
+        (["1", 2.0, 3], [1, 2, 3]),
+        (["007", "010", "-3"], [7, 10, -3]),
+        ([str(2**62 + 1), str(2**53 + 1), 2**53 + 1], [2**62 + 1, 2**53 + 1, 2**53 + 1]),
+    ],
+)
+def test_whole_numbers_in_text_are_read_exactly(values, expected):
+    # protects what was right before
+    df = pd.DataFrame({"v": ["a", "b", "c"], "w": ["b", "c", "a"], "x": pd.Series(values, dtype=object)})
+    assert df_to_graph(df).data.edge_x.tolist() == expected

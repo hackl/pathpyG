@@ -110,6 +110,10 @@ def _parse_df_column(
         idx: The rows from which the values are taken, in the order of the attribute. If None, all values are used in
             the given order.
         prefix: A prefix to be added to the attribute name in the Data object, e.g., "edge_" or "node_".
+
+    Raises:
+        ValueError: If a column that is read as whole numbers, because it starts with a text such as "1", contains
+            another number, or if the type of a column is not supported.
     """
     # if idx is None, use all indices in the given order
     if idx is None:
@@ -127,7 +131,14 @@ def _parse_df_column(
             elif _number_re.match(str(df[attr].values[0])):
                 # if the attribute is a number, convert it to a tensor
                 if _integer_re.match(str(df[attr].values[0])):
-                    data[prefix + attr] = torch.tensor(df[attr].values.astype(int)[idx], device=data.edge_index.device)
+                    whole = df[attr].values.astype(int)
+                    is_rounded = np.asarray(df[attr].values.astype(float)) != whole
+                    if is_rounded.any():
+                        raise ValueError(
+                            f"The column '{attr}' starts with a whole number and is read as whole numbers, "
+                            f"but it also contains the value {df[attr].values[is_rounded][0]}."
+                        )
+                    data[prefix + attr] = torch.tensor(whole[idx], device=data.edge_index.device)
                 else:
                     data[prefix + attr] = torch.tensor(
                         df[attr].values.astype(float)[idx], device=data.edge_index.device
@@ -142,6 +153,15 @@ def _parse_df_column(
     else:
         # if the attribute is numeric, convert it to a tensor directly
         data[prefix + attr] = torch.tensor(df[attr].values[idx], device=data.edge_index.device)
+
+
+def _parse_df_columns(df: pd.DataFrame, data: Data, prefixes: dict[str, str], idx: np.ndarray | None = None) -> None:
+    """Parse columns of a DataFrame and add them to an existing graph, or none of them if one raises an error."""
+    parsed = Data(edge_index=data.edge_index)
+    for col, prefix in prefixes.items():
+        _parse_df_column(df=df, data=parsed, attr=col, idx=idx, prefix=prefix)
+    for col, prefix in prefixes.items():
+        data[prefix + col] = parsed[prefix + col]
 
 
 def df_to_graph(
@@ -285,8 +305,7 @@ def add_node_attributes(df: pd.DataFrame, g: Graph):
     row_of_node = np.argsort(node_idx)
 
     # assign node property tensors
-    for col, col_prefix in prefixes.items():
-        _parse_df_column(df=df, data=g.data, attr=col, idx=row_of_node, prefix=col_prefix)
+    _parse_df_columns(df, g.data, prefixes, idx=row_of_node)
 
 
 def _rows_of_edges(df: pd.DataFrame, g: Graph, time_attr: str | None) -> np.ndarray:
@@ -463,8 +482,7 @@ def add_edge_attributes(df: pd.DataFrame, g: Graph, time_attr: str | None = None
                     "Please rename or remove the column."
                 )
             del prefixes[col]
-    for col, col_prefix in prefixes.items():
-        _parse_df_column(df=df, data=g.data, attr=col, prefix=col_prefix)
+    _parse_df_columns(df, g.data, prefixes)
 
 
 def df_to_temporal_graph(
