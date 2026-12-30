@@ -154,7 +154,7 @@ class TemporalGraph(BaseGraph):
     _has_paired_events: bool = False
 
     def __init__(self, data: Data, mapping: IndexMap | None = None) -> None:
-        """Creates an instance of a temporal graph from a `TemporalData` object.
+        """Creates an instance of a temporal graph from a PyG `Data` object.
 
         Args:
             data: PyG `Data` object containing edges saved in `edge_index` and timestamps in `edge_time`. The
@@ -1097,7 +1097,8 @@ class TemporalGraph(BaseGraph):
 
         Return an instance of the TemporalGraph that captures all time-stamped
         edges in a given time window defined by start and (non-inclusive) end, where start
-        and end refer to the time stamps. The window of an undirected graph is undirected.
+        and end refer to the time stamps. The window of an undirected graph is undirected. It is directed only if the two
+        directions of a contact in the window have different times.
 
         All nodes, the node attributes and the attributes without a prefix are kept. The latter belong to the whole
         graph, for example a title or the values `x` of the nodes, and both graphs share them. The values of edge

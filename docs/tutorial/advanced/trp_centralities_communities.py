@@ -137,7 +137,7 @@ def _(pp, t):
 @app.cell(hide_code=True)
 def _(mo):
     mo.md(r"""
-    In the example above, the four `inf` values indicate that there is no time-respecting paths between the four node pairs (a, d), (b, d), (d,a) and (d, b). This is not something we would expect based on the (strongly connected) topology of the time-aggregated graph, which is shown below:
+    In the example above, the four `inf` values indicate that there is no time-respecting paths between the four node pairs (a, d), (b, d), (d,a) and (d, b). This is not something we would expect based on the (strongly connected) topology of the time-aggregated graph, which is shown below. This graph has one edge for each pair of nodes, and we use the number of time-stamped edges between them, which is stored in the edge attribute `edge_count`, as the width of the edge:
     """)
     return
 
@@ -237,7 +237,7 @@ def _(mo):
     mo.md(r"""
     ## Temporal vs. Static Centrality
 
-    How different are these temporal centralities from what we would get if we simply ignored the timing of interactions and computed standard centrality measures on the time-aggregated static graph? To find out, we compute the static closeness and betweenness centrality of the (weighted) time-aggregated ants network, and compare the top-10 ranked nodes to those obtained from the temporal centralities above ($\delta=60$).
+    How different are these temporal centralities from what we would get if we simply ignored the timing of interactions and computed standard centrality measures on the time-aggregated static graph? To find out, we compute the static closeness and betweenness centrality of the time-aggregated ants network, and compare the top-10 ranked nodes to those obtained from the temporal centralities above ($\delta=60$). The interactions in this data set have two additional attributes, `edge_attr_1` and `edge_attr_2`. Since the time-aggregated graph has a single edge for all interactions from one ant to another, the argument `edge_reduce` says how their values are combined, here by keeping the value of the first interaction; without such a rule, an attribute is left out with a warning.
     """)
     return
 
@@ -246,7 +246,7 @@ def _(mo):
 def _(pp, t_ants):
     _cl = pp.algorithms.centrality.temporal_closeness_centrality(t_ants, delta=60)
     _bw = pp.algorithms.centrality.temporal_betweenness_centrality(t_ants, delta=60)
-    g_ants = t_ants.to_time_aggregated_graph()
+    g_ants = t_ants.to_time_aggregated_graph(edge_reduce={'edge_attr_1': 'first', 'edge_attr_2': 'first'})
     static_cl = pp.algorithms.centrality.closeness_centrality(g_ants)
     static_bw = pp.algorithms.centrality.betweenness_centrality(g_ants)
 
@@ -370,7 +370,7 @@ def _(mo):
 @app.cell(hide_code=True)
 def _(mo):
     mo.md(r"""
-    For comparison, let's look at the same kind of matrix, but this time simply counting the number of (time-aggregated) edges between each pair of nodes, ignoring their timing entirely. We can obtain this using the `to_static_graph` function that we already used earlier in this notebook, which lets us access the edge counts as a weighted adjacency matrix:
+    For comparison, let's look at the same kind of matrix, but this time simply counting the number of time-stamped edges between each pair of nodes, ignoring their timing entirely. We can obtain this using the method `to_time_aggregated_graph` that we already used earlier in this notebook. The edge attribute `edge_count` of its result lets us access the edge counts as a weighted adjacency matrix:
     """)
     return
 

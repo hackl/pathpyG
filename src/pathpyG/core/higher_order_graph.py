@@ -346,6 +346,9 @@ class HigherOrderGraph(Graph):
 
         Multi-edges are coalesced into a single weighted edge.
 
+        A time-aggregated graph holds the number of events of each edge in `edge_count`. Pass
+        `weight="edge_count"` to use it. Otherwise, each edge counts once.
+
         Args:
             g: First-order graph.
             weight: Name of the edge attribute to use as edge weight. If absent, each
