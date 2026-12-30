@@ -229,9 +229,11 @@ def add_node_attributes(df: pd.DataFrame, g: Graph):
         g: The graph to which the node attributes should be added.
 
     Raises:
-        ValueError: If the nodes in the table are not exactly the nodes of the graph, if a column would
-            replace the `node_sequence` of a higher-order graph or an event graph or the `node_time` of an
-            event graph, or if two columns would be stored under the same name, such as `x` and `node_x`.
+        ValueError: If the nodes in the table are not exactly the nodes of the graph. Also if the nodes are given
+            by `index` and only some nodes of the graph have an ID, unless these IDs are 0, 1, 2, ... at their
+            own positions. Also if a column would replace the `node_sequence` of a higher-order graph or an event
+            graph or the `node_time` of an event graph, or if two columns would be stored under the same name,
+            such as `x` and `node_x`.
     """
     if "v" in df:
         logger.debug("Mapping node attributes based on node names in column `v`")
@@ -258,6 +260,14 @@ def add_node_attributes(df: pd.DataFrame, g: Graph):
         # get indices of nodes in tensor
         node_idx = g.mapping.to_idxs(attributed_nodes).tolist()
     else:
+        # The IDs take the first positions, so a node without an ID shifts the others, unless the IDs are positions.
+        num_ids = g.mapping.num_ids()
+        if 0 < num_ids < g.n and not np.array_equal(g.mapping.node_ids, np.arange(num_ids)):  # type: ignore[arg-type]
+            raise ValueError(
+                f"The graph has {g.n} nodes, but only {num_ids} of them have an ID, so it is not clear which nodes "
+                "the positions in column `index` stand for. Please use a graph in which every node has an ID."
+            )
+
         if set(attributed_nodes) != set([i for i in range(g.n)]):
             raise ValueError("Mismatch between nodes in DataFrame and nodes in graph")
 

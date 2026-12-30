@@ -167,7 +167,7 @@ KNOWN_FAILURES: KnownFailures = {
     **_known(
         "0.3.3 block 4: num_nodes larger than the number of IDs gives a graph with nodes without an ID (IndexError)",
         "num_nodes",
-        "gap_first_d gap_middle_d gap_last_d gap_middle_u",
+        "gap_last_d",
     ),
     **_known(
         "0.3.3 block 4: num_nodes larger than the number of IDs gives a graph with nodes without an ID (IndexError)",

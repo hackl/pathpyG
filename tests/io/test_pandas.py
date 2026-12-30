@@ -657,3 +657,21 @@ def test_node_attributes_follow_their_rows_in_every_order(column):
         assert g.data.node_size.tolist() == [10, 20, 30, 40]
         assert g.data.node_color.tolist() == ["red", "green", "blue", "grey"]
         assert g.data.node_place.tolist() == [[1, 10], [2, 20], [3, 30], [4, 40]]
+
+
+@pytest.mark.parametrize("edges", [[(1, 2), (2, 3)], [("a", "b"), ("b", "c")], [("0", "1"), ("1", "2")]])
+def test_node_positions_are_refused_if_a_node_without_id_can_shift_them(edges):
+    # the IDs 1, 2, 3 have the positions 0, 1, 2, although node 0 may be the one without an ID
+    g = df_to_graph(pd.DataFrame(edges, columns=["v", "w"]), num_nodes=4)
+    with pytest.raises(ValueError, match="has 4 nodes, but only 3 of them have an ID"):
+        add_node_attributes(pd.DataFrame({"index": [0, 1, 2, 3], "x": [10, 11, 12, 13]}), g)
+    assert g.node_attrs() == []
+
+
+def test_node_positions_are_accepted_if_the_ids_are_positions_or_missing():
+    # protects what was right before
+    table = pd.DataFrame({"index": [3, 0, 2, 1], "x": [13, 10, 12, 11]})
+    edges = pd.DataFrame({"v": [0, 1], "w": [1, 2]})
+    for g in (df_to_graph(edges, num_nodes=4), Graph.from_edge_index(torch.tensor([[0, 1], [1, 2]]), num_nodes=4)):
+        add_node_attributes(table, g)
+        assert g.data.node_x.tolist() == [10, 11, 12, 13]
