@@ -1645,3 +1645,21 @@ def test_other_calls_with_an_edge_index_that_is_a_plain_tensor():
 
 def test_str(simple_temporal_graph):
     assert str(simple_temporal_graph)
+
+
+def test_time_helpers_of_pyg_are_not_used(monkeypatch):
+    """The library orders and selects the events itself, because the helpers of PyG look for one fixed name."""
+
+    def refuse(*args, **kwargs):
+        raise AssertionError("a time helper of PyG was called")
+
+    for name in ("is_sorted_by_time", "sort_by_time", "up_to", "snapshot"):
+        monkeypatch.setattr(Data, name, refuse)
+    t = TemporalGraph.from_edge_list([("a", "b", 1), ("b", "c", 2), ("c", "d", 3)])
+    # a write past the graph leaves the events in another order than that of time
+    t.data.time[0] = 5
+    assert t.get_batch(0, 2).temporal_edges == [("b", "c", 2), ("c", "d", 3)]
+    assert t.get_window(3, 6).temporal_edges == [("c", "d", 3), ("a", "b", 5)]
+    assert EventGraph.from_temporal_graph(t, delta=1).edges == [("b->c@2", "c->d@3")]
+    model = MultiOrderModel.from_temporal_graph(t, delta=1, max_order=2)
+    assert model.layers[2].edges == [(("b", "c"), ("c", "d"))]

@@ -65,6 +65,11 @@ def _select(values: Any, index: slice | torch.Tensor) -> Any:
     return values[index]
 
 
+def _is_in_time_order(time: torch.Tensor) -> bool:
+    """Return whether no event is earlier than the one before it. A time that is NaN is in no order."""
+    return bool((time[:-1] <= time[1:]).all())
+
+
 def _has_both_directions(edge_index: torch.Tensor, num_nodes: int, time: torch.Tensor | None = None) -> bool:
     """Return whether every edge has an opposite edge, and with `time` one at the same time.
 
@@ -218,7 +223,8 @@ class TemporalGraph(BaseGraph):
         Args:
             weight: Name of an attribute that holds one value per event although it has no prefix `edge_`.
         """
-        if self.data.is_sorted_by_time():
+        # the time helpers of PyG, such as `Data.is_sorted_by_time`, look for the times under one fixed name
+        if _is_in_time_order(self.data.time):
             return self
         graph = copy(self)
         graph.data = copy(self.data)
@@ -657,8 +663,7 @@ class TemporalGraph(BaseGraph):
             >>> print(window.temporal_edges)
             [('a', 'b', 1)]
         """
-        # While there is a PyG function `Data.snapshot`,
-        # we do it manually since it cannot handle numpy arrays as edge attributes.
+        # The time helper of PyG for this, `Data.snapshot`, cannot handle numpy arrays as edge attributes.
         edge_mask = (self.data.time >= start_time).logical_and(self.data.time < end_time)
         # Create a new Data object with the selected edges and times, which its graph sorts by time
         data = Data(edge_index=self._select_edges(edge_mask), time=self.data.time[edge_mask])

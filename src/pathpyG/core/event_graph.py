@@ -14,7 +14,7 @@ from torch_geometric.utils import cumsum
 
 from pathpyG.core.graph import Graph
 from pathpyG.core.index_map import IndexMap
-from pathpyG.core.temporal_graph import TemporalGraph, _select
+from pathpyG.core.temporal_graph import TemporalGraph, _is_in_time_order, _select
 
 logger = logging.getLogger(__name__)
 
@@ -277,7 +277,7 @@ class EventGraph(Graph):
         The events of an event graph that is constructed from a `Data` object can have any order.
         """
         edge_index, time = self.data.edge_index.as_tensor(), self.data.node_time
-        if bool((time[:-1] <= time[1:]).all()):
+        if _is_in_time_order(time):
             return edge_index
         position = edge_index.new_empty(self.n)
         position[torch.argsort(time, stable=True)] = torch.arange(self.n, device=position.device)
