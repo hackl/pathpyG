@@ -228,17 +228,6 @@ KNOWN_FAILURES: KnownFailures = {
     **_known("0.3.2: 2.5 becomes 2 because the first time stamp is an integer", "events", "t_int_ids_mixed_times"),
     # ---- 0.3.2: shortest paths and centralities
     **_known(
-        "0.3.2: takes m, the number of contacts, for the number of events of an undirected temporal graph",
-        "distances, predecessors, distances from event graph, predecessors from event graph, closeness, betweenness,"
-        " shuffled distances, shuffled closeness, shuffled betweenness",
-        "t_chain_u t_toy_u t_self_loop_u",
-    ),
-    **_known(
-        "0.3.2: takes m, the number of contacts, for the number of events of an undirected temporal graph",
-        "betweenness nodes",
-        "t_toy_u",
-    ),
-    **_known(
         "0.3.2: temporal betweenness leaves out nodes at which no event starts",
         "betweenness nodes",
         "t_chain t_gap t_branch t_revisit t_self_loop t_duplicate t_isolated_last t_unsorted t_isolated_first"

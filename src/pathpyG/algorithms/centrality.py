@@ -196,9 +196,12 @@ def temporal_betweenness_centrality(graph: TemporalGraph, delta: int = 1) -> dic
     # generate temporal event DAG
     edge_index = EventGraph.build_edge_index(graph, delta)
 
+    # an undirected graph stores one event for each direction of a contact, so this is not `graph.m`
+    num_events = graph.data.edge_index.size(1)
+
     # Add indices of first-order nodes as src of paths in augmented
     # temporal event DAG
-    src_edges_src = graph.data.edge_index[0] + graph.m
+    src_edges_src = graph.data.edge_index[0] + num_events
     src_edges_dst = torch.arange(0, graph.data.edge_index.size(1))
 
     # add edges from first-order source nodes to edge events
@@ -206,16 +209,16 @@ def temporal_betweenness_centrality(graph: TemporalGraph, delta: int = 1) -> dic
     edge_index = torch.cat([edge_index, src_edges], dim=1)
     src_indices = torch.unique(src_edges_src).tolist()
 
-    event_graph = Graph.from_edge_index(edge_index, num_nodes=graph.m + graph.n)
+    event_graph = Graph.from_edge_index(edge_index, num_nodes=num_events + graph.n)
 
     e_i = to_numpy(graph.data.edge_index)
 
     fo_nodes = dict()
-    for v in range(graph.m + graph.n):
-        if v < graph.m:  # return first-order target node otherwise
+    for v in range(num_events + graph.n):
+        if v < num_events:  # return first-order target node otherwise
             fo_nodes[v] = e_i[1, v]
         else:
-            fo_nodes[v] = v - graph.m
+            fo_nodes[v] = v - num_events
 
     bw: defaultdict[int, float] = defaultdict(lambda: 0.0)
 

@@ -43,9 +43,12 @@ def temporal_shortest_paths(
         # generate temporal event DAG
         edge_index = EventGraph.build_edge_index(temporal_graph, delta)
 
+    # an undirected graph stores one event for each direction of a contact, so this is not `temporal_graph.m`
+    num_events = temporal_graph.data.edge_index.size(1)
+
     # Add indices of first-order nodes as src and dst of paths in augmented
     # temporal event DAG
-    src_edges_src = temporal_graph.data.edge_index[0] + temporal_graph.m
+    src_edges_src = temporal_graph.data.edge_index[0] + num_events
     src_edges_dst = torch.arange(
         0, temporal_graph.data.edge_index.size(1), device=temporal_graph.data.edge_index.device
     )
@@ -53,7 +56,7 @@ def temporal_shortest_paths(
     dst_edges_src = torch.arange(
         0, temporal_graph.data.edge_index.size(1), device=temporal_graph.data.edge_index.device
     )
-    dst_edges_dst = temporal_graph.data.edge_index[1] + temporal_graph.m + temporal_graph.n
+    dst_edges_dst = temporal_graph.data.edge_index[1] + num_events + temporal_graph.n
 
     # add edges from source to edges and from edges to destinations
     src_edges = torch.stack([src_edges_src, src_edges_dst])
@@ -61,7 +64,7 @@ def temporal_shortest_paths(
     edge_index = torch.cat([edge_index, src_edges, dst_edges], dim=1)
 
     # create sparse scipy matrix
-    augmented_dag = Graph.from_edge_index(edge_index, num_nodes=temporal_graph.m + 2 * temporal_graph.n)
+    augmented_dag = Graph.from_edge_index(edge_index, num_nodes=num_events + 2 * temporal_graph.n)
     m = augmented_dag.sparse_adj_matrix()
 
     # print(f"Created temporal event DAG with {augmented_dag.n} nodes and {augmented_dag.m} edges")
@@ -70,17 +73,17 @@ def temporal_shortest_paths(
     dist, pred = dijkstra(
         m,
         directed=True,
-        indices=np.arange(temporal_graph.m, temporal_graph.m + temporal_graph.n),
+        indices=np.arange(num_events, num_events + temporal_graph.n),
         return_predecessors=True,
         unweighted=True,
     )
 
     # limit to first-order destinations and correct distances
-    dist_fo = dist[:, temporal_graph.m + temporal_graph.n :] - 1
+    dist_fo = dist[:, num_events + temporal_graph.n :] - 1
     np.fill_diagonal(dist_fo, 0)
 
     # limit to first-order destinations and correct predecessors
-    pred_fo = pred[:, temporal_graph.n + temporal_graph.m :]
+    pred_fo = pred[:, temporal_graph.n + num_events :]
     pred_fo[pred_fo == -9999] = -1
     idx_map = np.concatenate([to_numpy(temporal_graph.data.edge_index[0].cpu()), [-1]])
     pred_fo = idx_map[pred_fo]
