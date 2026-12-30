@@ -8,12 +8,20 @@ from unittest.mock import MagicMock, patch
 
 import pytest
 from manim import config as manim_config
+from manim import tempconfig
 
 from pathpyG.core.graph import Graph
 from pathpyG.core.temporal_graph import TemporalGraph
 from pathpyG.visualisations._manim.backend import ManimBackend
 from pathpyG.visualisations.network_plot import NetworkPlot
 from pathpyG.visualisations.temporal_network_plot import TemporalNetworkPlot
+
+
+@pytest.fixture(autouse=True)
+def manim_settings():
+    """Give manim its settings back after each test, because the backend writes into the global configuration."""
+    with tempconfig({}):
+        yield
 
 
 class TestManimBackendInitialization:

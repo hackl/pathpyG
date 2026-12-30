@@ -482,9 +482,9 @@ class TestD3jsBackendFileOperations:
             assert "<script" in content
 
     @patch("pathpyG.visualisations._d3js.backend.webbrowser")
-    def test_show_in_browser_opens_file(self, mock_browser):
+    def test_show_in_browser_opens_file(self, mock_browser, monkeypatch):
         """Test that show opens browser in non-interactive mode."""
-        config["environment"]["interactive"] = False
+        monkeypatch.setitem(config["environment"], "interactive", False)
 
         self.backend.show()
 
