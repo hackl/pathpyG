@@ -5,6 +5,7 @@ from pathlib import Path
 from unittest.mock import patch
 
 import pandas as pd
+import pytest
 
 from pathpyG.core.graph import Graph
 from pathpyG.io.sql import read_sql, write_sql
@@ -113,6 +114,17 @@ class TestReadSql:
 
         assert isinstance(g, Graph)
         assert len(g.edges) == 2
+
+    def test_read_sql_index_column_is_refused(self, tmp_path):
+        """Test that a column `index`, which pandas writes by default, is named in the error."""
+        db_path = tmp_path / "test.db"
+        conn = sqlite3.connect(db_path)
+        pd.DataFrame({"source": ["A", "B"], "target": ["B", "C"], "time": [1, 2]}).to_sql("edges", conn)
+        conn.close()
+
+        for time_name in (None, "time"):
+            with pytest.raises(ValueError, match="column 'index' would replace 'edge_index'"):
+                read_sql(str(db_path), time_name=time_name)
 
 
 class TestWriteSql:

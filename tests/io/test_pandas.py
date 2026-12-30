@@ -8,7 +8,7 @@ import pytest
 import torch
 from torch_geometric.data import Data
 
-from pathpyG import Graph, TemporalGraph
+from pathpyG import EventGraph, Graph, HigherOrderGraph, TemporalGraph
 from pathpyG.io.pandas import (
     _integer_re,
     _iterable_re,
@@ -573,3 +573,71 @@ def test_readers_leave_a_data_frame_without_header_unchanged(read):
     original = df.copy()
     read(df)
     pd.testing.assert_frame_equal(df, original)
+
+
+def _table(**columns) -> pd.DataFrame:
+    """Return an edge table with the edges a-b and b-c."""
+    return pd.DataFrame({"v": ["a", "b"], "w": ["b", "c"], **columns})
+
+
+@pytest.mark.parametrize("name", ["index", "edge_index"])
+def test_column_that_would_replace_the_edges_is_refused(name):
+    # with two rows and lists as values, the column has the shape of an edge index
+    values = [[0, 1], [1, 0]]
+    with pytest.raises(ValueError, match=f"column '{name}' would replace 'edge_index'"):
+        df_to_graph(_table(**{name: values}))
+    with pytest.raises(ValueError, match=f"column '{name}' would replace 'edge_index'"):
+        df_to_temporal_graph(_table(t=[1, 2], **{name: values}))
+    static, temporal = df_to_graph(_table()), df_to_temporal_graph(_table(t=[1, 2]))
+    for g, options in ((static, {}), (temporal, {"time_attr": "t"})):
+        before = g.edges
+        times = {"t": [1, 2]} if options else {}
+        with pytest.raises(ValueError, match=f"column '{name}' would replace 'edge_index'"):
+            add_edge_attributes(_table(x=[1, 2], **times, **{name: [0, 1]}), g, **options)
+        assert g.edges == before
+        assert g.edge_attrs() == []
+
+
+@pytest.mark.parametrize("name", ["sequence", "node_sequence", "time", "node_time"])
+def test_node_column_that_would_replace_paths_or_times_is_refused(name):
+    contacts = TemporalGraph.from_edge_list([("a", "b", 1), ("b", "c", 2)])
+    events = EventGraph.from_temporal_graph(contacts, delta=1)
+    df = pd.DataFrame({"v": ["a->b@1", "b->c@2"], "x": [1, 2], name: [3, 4]})
+    with pytest.raises(ValueError, match=f"column '{name}' would replace"):
+        add_node_attributes(df, events)
+    assert events.node_attrs() == ["node_time"]
+    assert events.data.node_sequence.tolist() == [[0, 1], [1, 2]]
+
+    paths = HigherOrderGraph.from_temporal_graph(contacts, order=2, delta=1)
+    df = pd.DataFrame({"index": [0, 1], name: [3, 4]})
+    if name.endswith("sequence"):
+        with pytest.raises(ValueError, match=f"column '{name}' would replace"):
+            add_node_attributes(df, paths)
+    else:
+        # the nodes of this graph have no times, so the name is free, as in version 0.3.1
+        add_node_attributes(df, paths)
+        assert paths.data.node_time.tolist() == [3, 4]
+
+
+def test_node_columns_called_sequence_and_time_are_free_in_a_first_order_graph(simple_graph):
+    # protects what was right before
+    add_node_attributes(pd.DataFrame({"v": ["a", "b", "c"], "sequence": [1, 2, 3], "time": [4, 5, 6]}), simple_graph)
+    assert simple_graph.data.node_sequence.tolist() == [1, 2, 3]
+    assert simple_graph.data.node_time.tolist() == [4, 5, 6]
+
+
+def test_two_columns_with_one_name_in_the_graph_are_refused(simple_graph):
+    columns = {"weight": [1, 2], "edge_weight": [7, 8]}
+    message = "columns 'weight' and 'edge_weight' would both be stored as 'edge_weight'"
+    with pytest.raises(ValueError, match=message):
+        df_to_graph(_table(**columns))
+    with pytest.raises(ValueError, match=message):
+        df_to_temporal_graph(_table(t=[1, 2], **columns))
+    g = df_to_graph(_table())
+    with pytest.raises(ValueError, match=message):
+        add_edge_attributes(_table(x=[1, 2], **columns), g)
+    assert g.edge_attrs() == []
+    df = pd.DataFrame({"v": ["a", "b", "c"], "x": [1, 2, 3], "size": [1, 2, 3], "node_size": [4, 5, 6]})
+    with pytest.raises(ValueError, match="columns 'size' and 'node_size' would both be stored as 'node_size'"):
+        add_node_attributes(df, simple_graph)
+    assert simple_graph.node_attrs() == []

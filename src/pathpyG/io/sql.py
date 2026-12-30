@@ -49,6 +49,11 @@ def read_sql(
 
     Returns:
         Graph: The [graph][pathpyG.Graph] read from the database or the [temporal graph][pathpyG.TemporalGraph] if time_name is provided.
+
+    Raises:
+        ValueError: If the edge table has a column `index` or `edge_index`, the name under which the graph stores
+            its edges. `pandas.DataFrame.to_sql` writes such a column unless it is called with `index=False`.
+            Also if two columns of a table would be stored under the same name, such as `x` and `edge_x`.
     """
     conn = sqlite3.connect(db_path)
 

@@ -12,6 +12,7 @@ import torch
 from pandas.io.common import get_handle
 from torch_geometric.data import Data
 
+from pathpyG.core.event_graph import EventGraph
 from pathpyG.core.graph import Graph
 from pathpyG.core.index_map import IndexMap
 from pathpyG.core.path_data import PathData
@@ -57,6 +58,38 @@ def _parse_timestamp(df: pd.DataFrame, timestamp_format: str = "%Y-%m-%d %H:%M:%
             "Column `t` must be of type `object`, `int64`, `float64`, or a datetime type. "
             f"Found {df['t'].dtype} instead."
         )
+
+
+def _attribute_prefixes(df: pd.DataFrame, prefix: str, id_columns: set[str], reserved: set[str]) -> dict[str, str]:
+    """Return the attribute columns of a table, each with the prefix that its name lacks.
+
+    Args:
+        df: The table with one row per edge or node.
+        prefix: The prefix of the attributes in the graph, `edge_` or `node_`.
+        id_columns: The columns that name the edges or nodes and are not attributes.
+        reserved: Names under which the graph stores its structure, such as its edges, the nodes of its paths or
+            its timestamps.
+
+    Raises:
+        ValueError: If a column would replace a reserved attribute, or if two columns would get the same name.
+    """
+    columns: dict[str, str] = {}
+    for col in df.columns:
+        if col in id_columns:
+            continue
+        name = col if col.startswith(prefix) else prefix + col
+        if name in reserved:
+            raise ValueError(
+                f"The column '{col}' would replace '{name}', which the graph needs for itself. "
+                "Please rename or remove the column."
+            )
+        if name in columns:
+            raise ValueError(
+                f"The columns '{columns[name]}' and '{col}' would both be stored as '{name}'. "
+                "Please rename or remove one of them."
+            )
+        columns[name] = col
+    return {col: name.removesuffix(col) for name, col in columns.items()}
 
 
 def _parse_df_column(
@@ -128,6 +161,10 @@ def df_to_graph(
         num_nodes: The number of nodes in the graph. If None, the number of unique nodes
             in the data frame is used.
 
+    Raises:
+        ValueError: If a column is called `index` or `edge_index`, the name under which the graph stores
+            its edges, or if two columns would be stored under the same name, such as `x` and `edge_x`.
+
     Example:
         ```py
         import pathpyG as pp
@@ -152,6 +189,8 @@ def df_to_graph(
             col_names += [f"edge_attr_{i - 2}"]
         df.columns = col_names
 
+    prefixes = _attribute_prefixes(df, "edge_", {"v", "w"}, {"edge_index"})
+
     # optionally remove multiedges
     if not multiedges and df[["v", "w"]].duplicated().any():
         logger.debug("Data frame contains multiple edges, but multiedges is set to False. Removing duplicates.")
@@ -165,16 +204,8 @@ def df_to_graph(
     )
 
     # Parse all columns except 'v' and 'w' as edge attributes
-    cols = df.columns.tolist()
-    cols.remove("v")
-    cols.remove("w")
-    for col in cols:
-        if col.startswith("edge_"):
-            prefix = ""
-        else:
-            prefix = "edge_"
-
-        _parse_df_column(df=df, data=data, attr=col, prefix=prefix)
+    for col, col_prefix in prefixes.items():
+        _parse_df_column(df=df, data=data, attr=col, prefix=col_prefix)
 
     # Create graph object
     g = Graph(data=data, mapping=mapping)
@@ -193,6 +224,11 @@ def add_node_attributes(df: pd.DataFrame, g: Graph):
     Args:
         df: A DataFrame with rows containing nodes and optional node attributes.
         g: The graph to which the node attributes should be added.
+
+    Raises:
+        ValueError: If the nodes in the table are not exactly the nodes of the graph, if a column would
+            replace the `node_sequence` of a higher-order graph or an event graph or the `node_time` of an
+            event graph, or if two columns would be stored under the same name, such as `x` and `node_x`.
     """
     if "v" in df:
         logger.debug("Mapping node attributes based on node names in column `v`")
@@ -202,6 +238,10 @@ def add_node_attributes(df: pd.DataFrame, g: Graph):
         attributed_nodes = list(df["index"])
     else:
         raise ValueError("DataFrame must either have `index` or `v` column")
+
+    # a graph whose nodes are paths or events stores what they stand for as attributes of the nodes
+    reserved = set(g._internal_node_attrs) | ({"node_time"} if isinstance(g, EventGraph) else set())
+    prefixes = _attribute_prefixes(df, "node_", {"v", "index"}, reserved)
 
     # check for duplicated node attributes
     if len(set(attributed_nodes)) < len(attributed_nodes):
@@ -222,21 +262,8 @@ def add_node_attributes(df: pd.DataFrame, g: Graph):
         node_idx = attributed_nodes
 
     # assign node property tensors
-    cols = [attr for attr in df.columns if attr not in ["v", "index"]]
-    for attr in cols:
-        # prefix attribute names that are not already prefixed
-        if attr.startswith("node_"):
-            prefix = ""
-        else:
-            prefix = "node_"
-
-        _parse_df_column(
-            df=df,
-            data=g.data,
-            idx=node_idx,
-            attr=attr,
-            prefix=prefix,
-        )
+    for col, col_prefix in prefixes.items():
+        _parse_df_column(df=df, data=g.data, attr=col, idx=node_idx, prefix=col_prefix)
 
 
 def add_edge_attributes(df: pd.DataFrame, g: Graph, time_attr: str | None = None) -> None:
@@ -251,6 +278,11 @@ def add_edge_attributes(df: pd.DataFrame, g: Graph, time_attr: str | None = None
         df: A DataFrame with rows containing edges and optional edge attributes.
         g: The graph to which the edge attributes should be added.
         time_attr: If not None, the name of the column containing time stamps for temporal edges.
+
+    Raises:
+        ValueError: If the edges in the table are not the edges of the graph, if a column is called `index`
+            or `edge_index`, the name under which the graph stores its edges, or if two columns would be
+            stored under the same name, such as `x` and `edge_x`.
     """
     if "v" not in df or "w" not in df:
         logger.error("Data frame must have columns `v` and `w` for source and target nodes")
@@ -275,7 +307,8 @@ def add_edge_attributes(df: pd.DataFrame, g: Graph, time_attr: str | None = None
     src = g.mapping.to_idxs(df["v"].tolist()).tolist()
     tgt = g.mapping.to_idxs(df["w"].tolist()).tolist()
 
-    edge_attrs = [attr for attr in df.columns if attr not in ["v", "w"]]
+    id_columns = {"v", "w"} if time_attr is None else {"v", "w", time_attr}
+    prefixes = _attribute_prefixes(df, "edge_", id_columns, {"edge_index"})
 
     if time_attr is not None:
         if time_attr not in df:
@@ -283,7 +316,6 @@ def add_edge_attributes(df: pd.DataFrame, g: Graph, time_attr: str | None = None
             raise ValueError(f"Data frame must have column {time_attr} for time stamps")
 
         time = df[time_attr].values.tolist()
-        edge_attrs.remove(time_attr)
 
         # find indices of edges in temporal edge_index
         edge_idx = []
@@ -303,19 +335,9 @@ def add_edge_attributes(df: pd.DataFrame, g: Graph, time_attr: str | None = None
                 raise ValueError(f"Edge ({src_i}, {tgt_i}) does not exist in the graph.")
             edge_idx.append(edge)
 
-    for attr in edge_attrs:
-        if attr.startswith("edge_"):
-            prefix = ""
-        else:
-            prefix = "edge_"
-
+    for col, col_prefix in prefixes.items():
         # parse column and add to graph
-        _parse_df_column(
-            df=df.iloc[edge_idx],
-            data=g.data,
-            attr=attr,
-            prefix=prefix,
-        )
+        _parse_df_column(df=df.iloc[edge_idx], data=g.data, attr=col, prefix=col_prefix)
 
 
 def df_to_temporal_graph(
@@ -344,6 +366,10 @@ def df_to_temporal_graph(
         time_rescale: The factor by which to rescale the time stamps. Defaults to 1, meaning no rescaling.
         num_nodes: The number of nodes in the graph. If None, the number of unique nodes
             in the DataFrame is used.
+
+    Raises:
+        ValueError: If a column is called `index` or `edge_index`, the name under which the graph stores
+            its edges, or if two columns would be stored under the same name, such as `x` and `edge_x`.
 
     Example:
         ```py
@@ -374,6 +400,8 @@ def df_to_temporal_graph(
             col_names += ["edge_attr_{0}".format(i - 2)]
         df.columns = col_names
 
+    prefixes = _attribute_prefixes(df, "edge_", {"v", "w", "t"}, {"edge_index"})
+
     # parse the time stamp column "t"
     _parse_timestamp(df=df, timestamp_format=timestamp_format, time_rescale=time_rescale)
 
@@ -390,14 +418,8 @@ def df_to_temporal_graph(
     )
 
     # add edge attributes
-    cols = [col for col in df.columns if col not in ["v", "w", "t"]]
-    for col in cols:
-        if col.startswith("edge_"):
-            prefix = ""
-        else:
-            prefix = "edge_"
-
-        _parse_df_column(df=df, data=data, attr=col, prefix=prefix)
+    for col, col_prefix in prefixes.items():
+        _parse_df_column(df=df, data=data, attr=col, prefix=col_prefix)
 
     # Create temporal graph object
     g = TemporalGraph(data=data, mapping=mapping)
