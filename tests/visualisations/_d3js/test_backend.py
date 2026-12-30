@@ -1,12 +1,16 @@
 """Unit tests for D3.js backend in pathpyG.visualisations."""
 
+import http.client
 import json
 import os
 import re
+import ssl
+import sys
 import tempfile
+import urllib.error
 from html.parser import HTMLParser
 from pathlib import Path
-from unittest.mock import patch
+from unittest.mock import MagicMock, patch
 
 import pytest
 
@@ -19,6 +23,7 @@ from pathpyG.core.temporal_graph import TemporalGraph
 from pathpyG.visualisations._d3js import backend as d3js_backend
 from pathpyG.visualisations._d3js.backend import D3jsBackend
 from pathpyG.visualisations.network_plot import NetworkPlot
+from pathpyG.visualisations.plot_function import plot
 from pathpyG.visualisations.temporal_network_plot import TemporalNetworkPlot
 from pathpyG.visualisations.unfolded_network_plot import TimeUnfoldedNetworkPlot
 
@@ -485,3 +490,163 @@ class TestD3jsBackendFileOperations:
 
         # Verify browser was opened
         mock_browser.open.assert_called_once()
+
+
+D3JS_LOCAL_CASES = [
+    # argument, [visualisation] table, top level, expected
+    (True, None, None, True),
+    (False, None, None, False),
+    (True, False, False, True),
+    (False, True, True, False),
+    (None, True, None, True),
+    (None, False, None, False),
+    (None, True, False, True),
+    (None, False, True, False),
+    (None, None, True, True),
+    (None, None, False, False),
+]
+
+
+class TestD3jsLocal:
+    """The setting `d3js_local` decides where a page takes d3 from."""
+
+    @pytest.fixture(autouse=True)
+    def _environment(self, monkeypatch):
+        """Record requests and displayed pages; no test contacts the address."""
+        self.g = Graph.from_edge_list([("a", "b"), ("b", "c")])
+        self.requests: list[str] = []
+        self.timeouts: list[float | None] = []
+        self.pages: list[str] = []
+        self.error: Exception | None = None
+
+        def urlopen(request, **kwargs):
+            self.requests.append(request.full_url)
+            self.timeouts.append(kwargs.get("timeout"))
+            if self.error is not None:
+                raise self.error
+
+        monkeypatch.setattr("urllib.request.urlopen", urlopen)
+        monkeypatch.setattr("IPython.display.display_html", lambda html: self.pages.append(html.data))
+        monkeypatch.setitem(config["environment"], "interactive", True)
+        monkeypatch.delitem(config, "d3js_local", raising=False)
+        monkeypatch.delitem(config["visualisation"], "d3js_local", raising=False)
+
+    @staticmethod
+    def _is_bundled(html: str) -> bool:
+        bundled = "// https://d3js.org v7" in html
+        assert bundled != ("cdn.jsdelivr.net" in html)
+        return bundled
+
+    def _set(self, monkeypatch, argument, table, top) -> dict:
+        if table is not None:
+            monkeypatch.setitem(config["visualisation"], "d3js_local", table)
+        if top is not None:
+            monkeypatch.setitem(config, "d3js_local", top)
+        return {} if argument is None else {"d3js_local": argument}
+
+    @pytest.mark.parametrize("argument, table, top, expected", D3JS_LOCAL_CASES)
+    def test_setting_in_notebook(self, monkeypatch, argument, table, top, expected):
+        """The setting is respected and the address is not contacted."""
+        plot(self.g, **self._set(monkeypatch, argument, table, top))
+        assert [self._is_bundled(page) for page in self.pages] == [expected]
+        assert self.requests == []
+
+    @pytest.mark.parametrize("argument, table, top, expected", D3JS_LOCAL_CASES)
+    def test_setting_in_marimo(self, monkeypatch, argument, table, top, expected):
+        marimo = MagicMock()
+        marimo.running_in_notebook.return_value = True
+        monkeypatch.setitem(sys.modules, "marimo", marimo)
+        plot(self.g, **self._set(monkeypatch, argument, table, top))
+        assert self._is_bundled(marimo.iframe.call_args.args[0]) is expected
+        assert self.requests == []
+
+    @pytest.mark.parametrize("argument, table, top, expected", D3JS_LOCAL_CASES)
+    def test_setting_in_saved_file_and_to_html(self, monkeypatch, tmp_path, argument, table, top, expected):
+        filename = tmp_path / "plot.html"
+        backend = plot(self.g, filename=str(filename), **self._set(monkeypatch, argument, table, top))
+        assert self._is_bundled(filename.read_text(encoding="utf-8")) is expected
+        assert self._is_bundled(backend.to_html()) is expected
+        assert self.requests == []
+
+    def test_automatic_choice(self, tmp_path):
+        """Without a setting: remote in a notebook, bundled in a file, remote in to_html()."""
+        backend = plot(self.g)
+        assert not self._is_bundled(self.pages[0])
+        assert self.requests == [d3js_backend._CDN_URL]
+        assert self.timeouts == [2]
+        backend.save(str(tmp_path / "plot.html"))
+        assert self._is_bundled((tmp_path / "plot.html").read_text(encoding="utf-8"))
+        assert not self._is_bundled(D3jsBackend(NetworkPlot(self.g), show_labels=True).to_html())
+
+    @pytest.mark.parametrize("error, expected", [(None, False), (urllib.error.URLError("no network"), True)])
+    def test_automatic_choice_in_marimo(self, monkeypatch, error, expected):
+        """Without a setting, marimo gets the remote d3 only if the address can be reached."""
+        self.error = error
+        marimo = MagicMock()
+        marimo.running_in_notebook.return_value = True
+        monkeypatch.setitem(sys.modules, "marimo", marimo)
+        plot(self.g)
+        assert self._is_bundled(marimo.iframe.call_args.args[0]) is expected
+        assert self.requests == [d3js_backend._CDN_URL]
+
+    @pytest.mark.parametrize("table, top, expected", [(True, None, True), (True, False, True), (False, True, False)])
+    def test_argument_none_is_not_a_setting(self, monkeypatch, tmp_path, table, top, expected):
+        """With d3js_local=None in the call, the configuration decides as without the argument."""
+        self._set(monkeypatch, None, table, top)
+        backend = plot(self.g, d3js_local=None)
+        backend.save(str(tmp_path / "plot.html"))
+        saved = (tmp_path / "plot.html").read_text(encoding="utf-8")
+        assert [self._is_bundled(page) for page in (self.pages[0], saved, backend.to_html())] == [expected] * 3
+        assert self.requests == []
+
+    def test_automatic_choice_is_not_stored(self, tmp_path):
+        """A saved file has no influence on what is done afterwards, and the other way round."""
+        backend = D3jsBackend(NetworkPlot(self.g), show_labels=True)
+        backend.save(str(tmp_path / "plot.html"))
+        assert "d3js_local" not in backend.config
+        assert not self._is_bundled(backend.to_html())
+        backend.show()
+        assert "d3js_local" not in backend.config
+        assert not self._is_bundled(self.pages[0])
+        assert "d3js_local" not in config and "d3js_local" not in config["visualisation"]
+
+    @pytest.mark.parametrize(
+        "error",
+        [
+            urllib.error.URLError("no network"),
+            urllib.error.HTTPError("https://example.org", 404, "Not Found", None, None),
+            TimeoutError("timed out"),
+            ConnectionResetError("reset"),
+            http.client.RemoteDisconnected("closed"),
+            ssl.SSLError("certificate"),
+        ],
+        ids=lambda error: type(error).__name__,
+    )
+    def test_address_not_reachable(self, error):
+        self.error = error
+        plot(self.g)
+        assert self._is_bundled(self.pages[0])
+        assert len(self.requests) == 1
+
+    @pytest.mark.parametrize("argument, expected", [(None, True), (True, True), (False, False)])
+    def test_script_does_not_contact_the_address(self, monkeypatch, tmp_path, argument, expected):
+        monkeypatch.setitem(config["environment"], "interactive", False)
+        monkeypatch.setattr(tempfile, "tempdir", str(tmp_path))
+        opened: list[str] = []
+        monkeypatch.setattr(d3js_backend.webbrowser, "open", opened.append)
+        kwargs = {} if argument is None else {"d3js_local": argument}
+        D3jsBackend(NetworkPlot(self.g, **kwargs), show_labels=True).show()
+        (page,) = tmp_path.iterdir()
+        assert len(opened) == 1 and opened[0].endswith(page.name)
+        assert self._is_bundled(page.read_text(encoding="utf-8")) is expected
+        assert self.requests == []
+
+    def test_save_does_not_depend_on_the_encoding_of_the_system(self, monkeypatch, tmp_path):
+        """The bundled copy of d3 has characters that the encoding of Windows does not have."""
+
+        def open_as_on_windows(file, mode="r", encoding=None, **kwargs):
+            return open(file, mode, encoding=encoding or "cp1252", **kwargs)
+
+        monkeypatch.setattr(d3js_backend, "open", open_as_on_windows, raising=False)
+        D3jsBackend(NetworkPlot(self.g), show_labels=True).save(str(tmp_path / "plot.html"))
+        assert self._is_bundled((tmp_path / "plot.html").read_text(encoding="utf-8"))

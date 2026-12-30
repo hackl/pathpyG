@@ -17,7 +17,7 @@ import json
 import logging
 import os
 import tempfile
-import urllib
+import urllib.request
 import uuid
 import webbrowser
 from copy import deepcopy
@@ -134,11 +134,17 @@ class D3jsBackend(PlotBackend):
             - Served from web servers
             - Embedded in websites or documentation
             - Shared without additional dependencies
+
+        !!! note "Library Loading"
+            The bundled copy of D3.js is embedded, unless the setting `d3js_local`
+            is false.
         """
-        # Default to embedded local version to obtain a self-contained file
-        self.config["d3js_local"] = config.get("d3js_local", True)
-        with open(filename, "w+") as new:
-            new.write(self.to_html())
+        d3js_local = self._get_d3js_local()
+        if d3js_local is None:
+            # Default to embedded local version to obtain a self-contained file
+            d3js_local = True
+        with open(filename, "w+", encoding="utf-8") as new:
+            new.write(self._build_html(d3js_local))
 
     def show(self) -> None:
         """Display visualization in appropriate environment.
@@ -156,24 +162,22 @@ class D3jsBackend(PlotBackend):
             marimo does not execute `<script>` tags in HTML outputs, so the
             visualization is embedded via `marimo.iframe`. The iframe height is the
             configured plot height plus a margin for the controls of temporal plots.
-        """
-        # Default to CDN version if reachable
-        try:
-            # Attempt to access the CDN URL to check if it's reachable
-            urllib.request.urlopen(urllib.request.Request(_CDN_URL, headers={"User-Agent": "Mozilla/5.0"}), timeout=2)
-            self.config["d3js_local"] = config.get("d3js_local", False)
-        except (urllib.error.URLError, urllib.error.HTTPError):
-            self.config["d3js_local"] = config.get("d3js_local", True)
 
+        !!! note "Library Loading"
+            In a notebook, D3.js is loaded from the CDN if the CDN can be reached and
+            embedded otherwise. The setting `d3js_local` makes the choice without
+            contacting the CDN.
+        """
         if in_marimo_notebook():
             import marimo as mo
 
             height = unit_str_to_float(self.config["height"], "px") + _MARIMO_IFRAME_MARGIN
-            mo.output.append(mo.iframe(self.to_html(), height=f"{height:.0f}px"))
+            html = self._build_html(self._choose_d3js_local_for_notebook())
+            mo.output.append(mo.iframe(html, height=f"{height:.0f}px"))
         elif config["environment"]["interactive"]:
             from IPython.display import display_html, HTML  # noqa I001
 
-            display_html(HTML(self.to_html()))
+            display_html(HTML(self._build_html(self._choose_d3js_local_for_notebook())))
         else:
             # create temporal file
             with tempfile.NamedTemporaryFile(delete=False) as temp_file:
@@ -181,6 +185,41 @@ class D3jsBackend(PlotBackend):
                 self.save(filename=temp_file.name)
                 # open the file
                 webbrowser.open(r"file:///" + temp_file.name)
+
+    def _get_d3js_local(self) -> bool | None:
+        """Return the setting `d3js_local`, or None if it is not given.
+
+        The argument of the plot call comes first, then the `[visualisation]` table of the
+        configuration (both are in `self.config`), then the top level of the configuration.
+        None counts as not given in each of these places.
+
+        Returns:
+            True to embed the bundled copy of D3.js, False to load it from the CDN, None if
+            the choice is left to the caller
+        """
+        d3js_local = self.config.get("d3js_local")
+        if d3js_local is None:
+            # The argument None has replaced the value of the table in `self.config`
+            d3js_local = config.get("visualisation", {}).get("d3js_local")
+        if d3js_local is None:
+            d3js_local = config.get("d3js_local")
+        return None if d3js_local is None else bool(d3js_local)
+
+    def _choose_d3js_local_for_notebook(self) -> bool:
+        """Decide whether a plot in a notebook embeds D3.js or loads it from the CDN.
+
+        Returns:
+            The setting `d3js_local` if it is given, otherwise False if the CDN can be reached
+        """
+        d3js_local = self._get_d3js_local()
+        if d3js_local is not None:
+            return d3js_local
+        try:
+            # Attempt to access the CDN URL to check if it's reachable
+            urllib.request.urlopen(urllib.request.Request(_CDN_URL, headers={"User-Agent": "Mozilla/5.0"}), timeout=2)
+        except OSError:  # includes URLError, TimeoutError, connection and SSL errors
+            return True
+        return False
 
     def _prepare_data(self) -> dict:
         """Transform network data for JSON serialization and D3.js consumption.
@@ -280,8 +319,21 @@ class D3jsBackend(PlotBackend):
             6. **Visualization**: Plot-specific JavaScript execution
 
         !!! note "Library Loading"
-            Supports both CDN and local (default) D3.js library embedding
-            based on `d3js_local` configuration parameter.
+            Supports both CDN (default) and local D3.js library embedding
+            based on `d3js_local` configuration parameter. An earlier `save()` or
+            `show()` has no influence; pass `d3js_local=True` to the plot for a page
+            that loads no remote code.
+        """
+        return self._build_html(bool(self._get_d3js_local()))
+
+    def _build_html(self, d3js_local: bool) -> str:
+        """Assemble the HTML document of `to_html` with the given source of D3.js.
+
+        Args:
+            d3js_local: Whether to embed the bundled copy of D3.js instead of loading it from the CDN
+
+        Returns:
+            str: Complete HTML document with embedded visualization
         """
         # generate unique dom uids
         dom_id = "#x" + uuid.uuid4().hex
@@ -335,7 +387,7 @@ class D3jsBackend(PlotBackend):
         html += "\n</script>"
 
         # add d3js library - either from CDN or as embedded script (local)
-        if self.config.get("d3js_local", False):
+        if d3js_local:
             d3js_path = os.path.join(template_dir, "d3.v7.min.js")
             with open(d3js_path, "r", encoding="utf-8") as f:
                 raw_d3_js = f.read()
