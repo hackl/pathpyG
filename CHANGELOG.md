@@ -3,11 +3,173 @@
 Notable changes to this fork of [pathpyG](https://github.com/pathpy/pathpyG). The format follows
 [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
 
-The fork has its own version numbers. A patch version (0.X.Y) is a small step with fixes and
-additions, and existing code keeps working. A new minor version (0.X.0) completes a series of steps
-and may break existing code. 1.0.0 is reserved for the final release.
+The fork has its own version numbers, and below 1.0.0 they count steps of the work. A version may break
+existing code; when it does, its entry starts with a section "Breaking changes" that gives the new call
+for every old one. 0.3.2 is the last version that runs code written for 0.3.0. 1.0.0 is reserved for the
+final release.
 
 ## [Unreleased]
+
+### Breaking changes
+
+- `TemporalGraph` is no longer a subclass of `Graph`. Both derive from the new class `BaseGraph`, so
+  `isinstance(t, pp.Graph)` is `False` for a temporal graph `t`, and code that branches on it takes the
+  other branch without an error. Use `isinstance(g, pp.BaseGraph)` where both are meant, and
+  `isinstance(g, pp.TemporalGraph)` for temporal graphs. `EventGraph` and `HigherOrderGraph` are still
+  subclasses of `Graph`. The annotation of the result of `read_sql` is now `Graph | TemporalGraph`, so a
+  type checker can ask for such a check.
+- A temporal graph no longer has fifteen members that it inherited from `Graph`. They ignored the times
+  of the events; the last five in the table always failed, with an `AttributeError`. In the table, `t` is
+  a temporal graph and `s = t.to_static_graph(weighted=True)` is its static graph, with one edge for each
+  pair of nodes and the number of events in `edge_weight`. `Data` is `torch_geometric.data.Data`.
+
+  | Old call | New call |
+  | --- | --- |
+  | `t.m` | `t.num_events` |
+  | `t.edges` | `[(u, v) for u, v, _ in t.temporal_edges]` |
+  | `t.degrees()` | `s.degrees(edge_attr="edge_weight")` |
+  | `t.in_degrees` | `s.degrees(mode="in", edge_attr="edge_weight")` |
+  | `t.out_degrees` | `s.degrees(mode="out", edge_attr="edge_weight")` |
+  | `t.sparse_adj_matrix()` | `s.sparse_adj_matrix(edge_attr="edge_weight")` |
+  | `t.laplacian()` | `s.laplacian(edge_attr="edge_weight")` |
+  | `t.transition_probabilities()` | `s.transition_probabilities(edge_attr="edge_weight")` |
+  | `t.to_weighted_graph()` | `s` |
+  | `t.from_edge_index(edge_index)` | `pp.TemporalGraph(Data(edge_index=edge_index, time=times, num_nodes=n))` |
+  | `t.successors(node)` | `s.successors(node)` |
+  | `t.predecessors(node)` | `s.predecessors(node)` |
+  | `t.is_edge(v, w)` | `s.is_edge(v, w)` |
+  | `t.get_successors(i)` | `s.get_successors(i)` |
+  | `t.get_predecessors(i)` | `s.get_predecessors(i)` |
+
+  Some of the new calls do not give the same result as the old ones:
+    - `num_events` counts both stored events of an undirected contact, where `m` counted the contact
+      once. `t.to_static_graph().m` is the number of contacts.
+    - The degrees are the same numbers, but decimal ones, such as 2.0 instead of 2.
+    - `transition_probabilities` has one value for each edge of `s`, in the order of `s.edges`. It had
+      one value for each event.
+    - `TemporalGraph.from_edge_index` returned a static graph without times. For such a graph, use
+      `pp.Graph.from_edge_index(edge_index)`.
+    - `s` has the node attributes of `t`. The result of `to_weighted_graph` had none.
+
+  `s` has none of the edge attributes of `t`. For an old call that names one, such as
+  `t.degrees(edge_attr="edge_cost")` or `t.sparse_adj_matrix("edge_cost")`, build the static graph with
+  one edge for each event and call the method on it:
+  `pp.Graph(Data(edge_index=t.data.edge_index, edge_cost=t["edge_cost"], num_nodes=t.n), t.mapping)`.
+  The values of `transition_probabilities` are then in the order of the `edges` of this graph.
+- The sum `t1 + t2` of two temporal graphs is a `TemporalGraph` with the events of both in the order of
+  time; events at the same time are in the order of the graphs. It was a static `Graph` with the
+  timestamps in the attribute `time`, and its edges and their attributes were not in time order. Code
+  that made a temporal graph from the sum with `pp.TemporalGraph(total.data, total.mapping)` still
+  works, but no longer needs to. `total.edges` and `total.m` fail like those of every temporal graph.
+  The method `t1.__add__(t2, reduce="mean")` takes `reduce` only by its name.
+
+  Functions that accept both kinds of graph treat the sum as a temporal graph. `pp.plot` shows its events
+  over time, which the matplotlib and tikz backends cannot draw, so a file name such as `"sum.png"` or
+  `"sum.tex"` raises a `ValueError`. `write_csv` and `write_sql` write the events in the order of time,
+  with the times in a column `t`. For a static graph with one edge for each event, as the sum was, write
+  `total.to_static_graph()`; it has neither the times nor the edge attributes.
+- The sum of a temporal and a static graph raises a `TypeError` in both orders. It raised an error that
+  did not name the cause, in most cases an `AttributeError`, or, if the static graph had an attribute
+  `time`, returned a static graph. A temporal graph plus something that is no graph, such as a number,
+  raises the usual `TypeError` of Python and no longer an `AttributeError`.
+- Functions for static graphs raise a `TypeError` for a temporal graph. This holds for all functions of
+  `pathpyG.statistics`, for the functions for components, shortest paths and random graphs and
+  `WeisfeilerLeman_test` in `pathpyG.algorithms`, for `map_to_nodes` and all centralities of a static
+  graph, and for `HigherOrderGraph.from_graph` and `HigherOrderGraph.bipartite_edge_index`. Before, most
+  of them ignored the times, and some, such as `betweenness_centrality` and
+  `avg_clustering_coefficient`, failed with an `AttributeError`. A centrality from `networkx`, such as
+  `closeness_centrality`, raised a `NotImplementedError`; code that catches it has to catch the
+  `TypeError`. `pp.plot`, `pp.layout` and the functions of `pathpyG.io` accept temporal graphs as before.
+- To call such a function, convert the temporal graph. `t.to_static_graph()` has one edge for each event
+  and gives the results of 0.3.2, for example in `mean_degree(t.to_static_graph())`, unless the function
+  uses or returns edge attributes, which this graph does not have. `HigherOrderGraph.from_graph` added up
+  the `edge_weight` of the events and counts the events without it, and `largest_connected_component`
+  kept all edge attributes. For these, build the graph with the attributes that are needed, for example
+  `pp.Graph(Data(edge_index=t.data.edge_index, edge_weight=t["edge_weight"], num_nodes=t.n), t.mapping)`.
+  This graph has no node attributes, which `largest_connected_component` kept as well; pass them in the
+  same way, for example `node_x=t["node_x"]`. `t.to_static_graph(weighted=True)` has one edge for each
+  pair of nodes, so a function that counts edges can give another number.
+- `t["edge_index", u, v] = x` raises a `KeyError` for a temporal graph. It replaced the source nodes of
+  all events if the event from `u` to `v` was the first one, the target nodes of all events if it was
+  the second one, and raised an `IndexError` for any other event. In an undirected graph, it replaced
+  both if the two events of the contact were the first two.
+- The new error messages already name the calls that this version will have when it is complete: the
+  method `to_time_aggregated_graph()`, its edge attribute `edge_count`, and `edge_time` as the name of
+  the timestamps. They arrive in a later step of this version. Until then, write
+  `to_static_graph(weighted=True)`, `edge_weight` and `time`, as in the table above.
+
+### Added
+
+- `BaseGraph`, the common base class of `Graph` and `TemporalGraph`, for annotations and `isinstance`
+  checks that accept both. It has what all graphs share, such as `n`, `nodes`, `mapping`,
+  `node_attrs()`, `edge_attrs()`, `is_directed()`, `has_self_loops()` and `to()`, and cannot be
+  instantiated. It is an abstract class, so a subclass of `Graph` or `TemporalGraph` with a metaclass of
+  its own has to derive that metaclass from `abc.ABCMeta`.
+- `TemporalGraph.num_events`, the number of stored events. This is the length of `temporal_edges` and the
+  number of values of every attribute with one value for each event. A contact of an undirected graph
+  counts twice, once for each direction, and a self-loop once.
+- Reading one of the fifteen removed names from a temporal graph raises an `AttributeError` that says
+  what to write instead, for example "TemporalGraph.m no longer exists. Use t.num_events instead, which
+  counts both stored events of an undirected contact." `hasattr` returns `False` for these names. A name
+  that is read from the class, such as `pp.TemporalGraph.from_edge_index`, gives the usual error of
+  Python.
+- The annotations of `pp.plot`, `pp.layout`, `write_csv`, `write_sql`, `graph_to_df`,
+  `add_node_attributes` and `add_edge_attributes` name `BaseGraph` for the graph, and the annotation of
+  `to()` also accepts the name of a device, such as `"cpu"`. Nothing changes when the code runs.
+
+### Fixed
+
+- In the sum of two temporal graphs, an attribute without the prefix `edge_` that has one value for each
+  event in both graphs stays with its events, also if the sum has as many events as nodes. In that case,
+  the values could end up at the wrong events, with a warning. The warning is left for the one case in
+  which the numbers do not tell whether the values belong to the events or to the nodes: both graphs and
+  the sum have as many events as nodes. The values of a tensor are then left as they are, without a
+  warning if PyG uses the name for node attributes, such as `x`. The prefix `edge_` avoids this. For all
+  other sums, where the values were moved correctly, the warning is gone.
+
+  An attribute without the prefix `node_` that does not have one value for each event in both graphs is
+  joined and not sorted. 0.3.2 could sort the joined values with the edges if there were as many as
+  events, and otherwise raised a `ValueError` if the name had the prefix `edge_`, was not `edge_label`
+  and did not contain `index`.
+- A temporal graph keeps an attribute that has one column for each event with its events. PyG stores an
+  attribute in this way, like `edge_index`, if its name contains `index` or is `face`. The constructor
+  and the sum of two temporal graphs sort its columns with the events, `get_window` and `get_batch`
+  select them, `to_undirected` repeats them for the opposite direction, and they follow new timestamps
+  into an event graph. In 0.3.2, the constructor took the rows for the events, except for a name without
+  the prefix `edge_` in a graph with as many events as nodes. It raised an `IndexError` if there were
+  fewer rows than events. Otherwise it kept only as many rows as events, without a message, and in
+  another order if the events were not given in time order. The sum of two graphs that were constructed
+  with such an attribute could lose rows in the same way or raise a `RuntimeError`. `get_window`,
+  `get_batch` and `to_undirected` returned such an attribute with the prefix `edge_` as it was, with the
+  columns of all events. For an `edge_label_index` of two events, they took the two rows for the events.
+
+  The rule is that of `Graph`. With the prefix `edge_` and as many rows as events, the attribute has one
+  row for each event. This also holds for a window or a batch that has as many events as the attribute
+  has rows: the next call on it takes the rows for its events. The two rows of an `edge_label_index` are
+  always the sources and the targets of node pairs; if there are not as many pairs as events, they stay
+  as they are. Without the prefix `edge_`, the attribute is treated like every other attribute without
+  it: in a graph with as many events as nodes, the constructor does not take it for values of the events,
+  and `get_window`, `get_batch` and `to_undirected` do not keep it. In such a graph, or if it was
+  assigned after the construction, it does not follow new timestamps into an event graph.
+
+  The sum always joins a tensor with two or more dimensions in its columns if its name contains `index`
+  or is `face`, as PyG does and as in 0.3.2. If such a tensor has one row for each event, the sum mixes
+  up its values or raises a `RuntimeError`. Give a tensor with one row for each event another name.
+- The constructor of `TemporalGraph` sorts a sparse tensor in COO layout that has one row for each event
+  with the events, or one column for each event if its name contains `index`. It raised a
+  `NotImplementedError`. Tensors in other sparse layouts, such as CSR, still raise an error. A sparse
+  tensor whose name contains `adj` or `edge_index` is a matrix of the nodes for PyG and is not sorted.
+- The constructor of `TemporalGraph` accepts two more kinds of values with as many entries as events. A
+  subclass of `list` is sorted with the events, like a list, and stays an object of the subclass. A
+  tuple of another kind, such as a named tuple or a `torch.Size`, is one value and stays as it is. Both
+  raised a `TypeError`, or were replaced by their only entry in a graph with one event. The other
+  methods treat such a value with the prefix `edge_` as 0.3.2 treated one that was assigned after the
+  construction: `get_window` cannot select from it, `get_batch` returns a plain list or a part of the
+  tuple, and `to_undirected` does not keep it.
+- `Graph.to_undirected` keeps an edge attribute that is a subclass of `list` also if the constructor of
+  the subclass cannot be called with the entries alone. The result is then a copy of the object with
+  the entries of the new edges. It raised an error if the constructor needs more arguments, and lost
+  the entries if the constructor takes its first argument for something else.
 
 ## [0.3.2] - 2026-12-30
 
