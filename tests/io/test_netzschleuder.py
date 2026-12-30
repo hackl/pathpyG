@@ -108,7 +108,7 @@ def test_read_netzschleuder_graph_temporal():
     g = read_netzschleuder_graph(name="email_company", time_attr="time", multiedges=True)
     assert isinstance(g, TemporalGraph)
     assert g.n == 167
-    assert g.m == 82927
+    assert g.num_events == 82927
     assert g.start_time == 1262454010
     assert g.end_time == 1285884492
     assert "edge_weight" in g.edge_attrs()
