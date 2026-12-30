@@ -30,7 +30,7 @@ and may break existing code. 1.0.0 is reserved for the final release.
   `to_undirected`, of the weighted `to_static_graph` and of a sum, and the result of `get_batch` if the
   batch holds both directions of all its contacts. `m` of these results counts a contact once. It
   counted every contact twice.
-- Input that gave a wrong result without a message is refused:
+- Input that gave a wrong result without a message, or an error that did not name the cause, is refused:
     - `TemporalGraph(data)` and `graph["time"] = ...` raise a `ValueError` unless there is one timestamp
       for each event. Three events with two timestamps became two events.
     - `graph["edge_x", v, w, t] = x` raises a `KeyError` if there is no event from `v` to `w` at time
@@ -117,6 +117,16 @@ and may break existing code. 1.0.0 is reserved for the final release.
     - `read_netzschleuder_graph` raises a `ValueError` for a record with an edge to a node that the
       record does not have. For two nodes and the single edge 0→5, it returned a graph in which node 5
       had the name of node 1.
+    - `write_sql` raises a `ValueError` if `edge_table` and `node_table` name the same table, and writes
+      nothing. SQLite does not distinguish the upper and lower case of the letters A to Z in the names
+      of tables, so `"edges"` and `"EDGES"` are refused too. With the same spelling for both, the nodes
+      replaced the edges without a message, and the edges were lost. With `"edges"` and `"EDGES"`, the
+      call failed after the edges were written, so that an existing file had the new edges next to the
+      old nodes.
+    - In a TikZ plot, `node_color` and `edge_color` raise a `ValueError` for a color with `#` that does
+      not have 3, 4, 6 or 8 hexadecimal digits. With 5, 7 or more than 8 digits, the color was black or
+      almost black: `node_color="#12345"` drew almost black nodes. Other wrong codes, such as `#12` or
+      `#gg0000`, raised a `ValueError` before too, but it did not name the argument.
 - Three situations that gave no message now give a `UserWarning`:
     - `Graph(data)` sorts the edges, and the data has an attribute with one value for each stored edge
       and neither the prefix `edge_` nor `node_`. The warning names the attribute and says whether it
@@ -163,6 +173,117 @@ and may break existing code. 1.0.0 is reserved for the final release.
 - Timestamps given as whole numbers stay whole numbers with `time_rescale=1.0`, as with
   `time_rescale=1`. They became decimal numbers with the same values, and values above 2**53 were
   rounded. Dates and text still become decimal numbers with `time_rescale=1.0`.
+- Importing pathpyG no longer configures logging, so a program keeps its own settings, and no file is
+  written. The import replaced the handlers of the root logger, set its level to `ERROR`, switched off
+  every logger that existed before, and created the file `pathpyG.log` in the current folder. A
+  `logging.basicConfig(...)` before the import was undone, and one after it had no effect without
+  `force=True`. In a folder without write permission, the import raised a `PermissionError`. Warnings
+  that the program or another library logs were hidden after the import and appear again. A program that
+  relied on the old settings has to configure logging itself. The first video does not change the root
+  logger either: manim would add its own handler to a root logger without handlers and set its level to
+  `INFO`, and pathpyG prevents that. A file `logging.toml` in the current folder is no longer read (see
+  Security); a program that used such a file for its settings has to load it itself with
+  `logging.config.fileConfig`.
+- The log messages of pathpyG are silent until a program asks for them, for example with
+  `logging.basicConfig(level=logging.INFO)` before or after the import. Setting only the level of the
+  root logger, which was enough in release 0.3.1, no longer shows them. To write them to a file, add a
+  `logging.FileHandler` to the logger `pathpyG` and set the level of this logger to `logging.INFO`. A
+  program that calls `logging.config.fileConfig` or `logging.config.dictConfig` after the import must
+  set `disable_existing_loggers` to `False`; otherwise Python switches off the loggers of pathpyG,
+  unless the configuration names the logger `pathpyG`.
+- Every module logs under its own name, such as `pathpyG.io.pandas`. All these loggers are below the
+  logger `pathpyG`, so its level and its handlers apply to all messages of the library. Before, the
+  messages went to the root logger, together with those of other libraries. `pathpyG.logger` is now the
+  logger `pathpyG`. It was a logger with the name `pathpyg`, which had no influence on these messages,
+  so `logging.getLogger("pathpyg")` has to be changed to `logging.getLogger("pathpyG")`. A program that
+  writes its own messages with `pathpyG.logger` has to configure logging to see them:
+  `pathpyG.logger.info("text")` printed the text and wrote it to `pathpyG.log`, and is now silent.
+- Messages about a result that may differ from what was asked for are now warnings of the type
+  `UserWarning` that name the line of the caller. Release 0.3.1 had them as log records, which its
+  settings did not show, except for the failed GIF conversion. A program that turns warnings into
+  errors, for example with `warnings.simplefilter("error")` or with `filterwarnings = error` in pytest,
+  now gets an exception where release 0.3.1 continued. These calls warn:
+    - `read_sql`, if the edge table has no column with the name in `time_name`, for example after a
+      typing error or if only upper and lower case differ. It still returns a static graph.
+    - `write_sql`, before it replaces a table in an existing file. The warning names the tables and says
+      that all other tables are kept. The log record said that the file would be overwritten, also for a
+      file with neither of the two tables, for which there is no warning now. As before, only these two
+      tables are replaced.
+    - `extract_causal_paths`, if `max_length` cuts off a path. The warning counts only these paths. The
+      log record counted every path that had reached `max_length`: for the events (a, b, 1), (b, c, 2),
+      (c, d, 3), (x, y, 1), (y, z, 2) and `max_length=2` it named 2 paths, and the warning names 1,
+      because x→y→z is complete. The paths that are returned are the same.
+    - `temporal_clusters` with an `order` of 2 or more, if nodes have no outgoing edge.
+    - The constructor of `HigherOrderGraph`, if the mapping has more or fewer IDs than the graph has
+      nodes. For a graph of order 1, too few IDs raise a `ValueError`, as before, unless
+      `first_order_mapping` or `n_first_order` is given.
+    - `from_temporal_graph` and `from_event_graph` of `MultiOrderModel` and of `HigherOrderGraph`, if
+      there is no time-respecting walk of the needed length, so that no edge has a weight above 0.
+    - `MultiOrderModel.log_likelihood`, if `data` is a model for walks of another length, or if a model
+      from path data is compared with one from a temporal graph.
+    - Plots with the manim backend, if a temporal graph has the same event several times. The warning
+      names the times, and the edge is drawn once, as before. They also warn if the conversion to a GIF
+      fails, for example because FFmpeg is not installed; `pp.plot` then still ends with a
+      `FileNotFoundError`, as before.
+- Errors are no longer logged before they are raised. In release 0.3.1 the text of most errors was also
+  printed to the standard output and written to `pathpyG.log`, even if the program handled the
+  exception. A program that looked for errors there has to catch the exception instead.
+- The message that the matplotlib backend draws straight instead of curved edges, because the arrowheads
+  are too long, is now a log record of the level `INFO`; it had the level `WARNING`. It no longer
+  appears for time-unfolded plots, whose edges are straight anyway. The plots are the same.
+- `read_sql` takes the names in `edge_table` and `node_table` literally (see Security); only the upper
+  and lower case of the letters A to Z still does not matter. These forms worked before and now raise
+  the error "no such table": SQL in the name, such as `"edges WHERE weight > 0"` or a query in
+  parentheses; the name of the database in front, such as `"main.edges"`, for which `"edges"` is enough;
+  a name that already has quotation marks or brackets, such as `'"my edges"'` or `"[my edges]"`, which
+  is now written `"my edges"`; and a space, a line break or a semicolon before or after the name, such
+  as `"edges "`. To read a part of a table, select the rows with `pandas.read_sql_query`, rename the two
+  columns of the edges to `v` and `w`, and pass the data frame to `df_to_graph`, or rename the column
+  with the timestamps to `t` as well and use `df_to_temporal_graph`. A view in the database can be read
+  by its name, as before.
+- With `d3js_local=False` in the plot call or `d3js_local = false` in the `[visualisation]` table of the
+  configuration, a saved HTML file now loads d3 from jsDelivr, as the setting says, and needs the
+  internet when it is opened. The same holds for the page that `show()` opens in the browser if
+  `interactive` is `false` in the `[environment]` table. The setting was ignored there, and the page
+  contained d3 (see Security). Remove the setting to get a page that works offline.
+- `to_html()` of a d3.js plot no longer depends on an earlier `save()` or `show()`. Without the setting
+  `d3js_local`, it always returns a page that loads d3 from jsDelivr. Before,
+  `pp.plot(g, filename="plot.html").to_html()` returned a page that contained d3. Pass `d3js_local=True`
+  to `pp.plot` for a page without remote code.
+- The two texts that `to_json()` of a d3.js plot returns, and the same data in the source of the HTML
+  page, contain the characters `<`, `>` and `&` as `\u003c`, `\u003e` and `\u0026` (see Security). The
+  values are the same after `json.loads`. Only code that searches or compares this text has to be
+  adapted.
+- A local file for `node_image` that is not a PNG, JPEG, GIF, WebP, BMP, AVIF or SVG image raises an
+  `AttributeError` that names the file (see Security). This includes images in other formats, such as
+  ICO, TIFF or a compressed SVG file (`.svgz`), which were embedded before; convert them first. The
+  check looks at the start of the content, not at the name of the file, and is made for every plot
+  backend.
+- Sizes, opacities and the margin of a TikZ plot must be numbers or numbers with a TeX unit, such as
+  `2`, `"2"` or `"2mm"`. `node_size` must be a number and not a text; a text raised a `TypeError`
+  before. Any other value raises a `ValueError` that names the argument and the value, also if a `.tex`
+  file is saved. Expressions such as `edge_size="1+1"` or `margin="1/2"` worked and are refused now,
+  because they are TeX code (see Security): give the result, for example 0.5. A value such as
+  `edge_size="thick"` could be saved as a `.tex` file, and for a PDF file it raised an `AttributeError`
+  without a text. Missing values are not refused (see Known problems).
+- In a TikZ plot, every node and every edge needs a color. A missing one, as in
+  `node_color=["red", None, "blue"]`, raises a `ValueError`. Before, the `.tex` file of this example was
+  saved but could not be compiled, and saving a PDF file raised an `AttributeError`.
+- The name of a node is no longer read as a formula in TikZ plots and manim videos (see Fixed). A node
+  `x_1` was drawn as x with the subscript 1, `x^2` with a superscript, and in a manim video `\alpha` as
+  the Greek letter. The names are now shown as they are written. For a formula in a TikZ picture, save
+  the plot as a `.tex` file and change the label there, for example `$x\_1$` to `$x_1$`.
+- The TikZ names of some nodes in saved `.tex` files are different. This matters only if you add your
+  own TikZ code to such a file. A name is kept if it has only the letters a to z and A to Z and digits,
+  or several such parts joined by the arrow `->`, such as `a`, `10` and `a->b`. Every other node, such
+  as `x_1` or `New York`, is called `node--` with a number, such as `node--0`; its own name was used
+  before. In a time-unfolded plot, the time follows a kept name after a hyphen: node a at time 0 is
+  called `a-0`; it was `a0`. A node with another name gets one number for each time there. The label of
+  a node is now written in braces, `label={$a$}` instead of `label=$a$`, which changes the text of the
+  file but not the picture.
+- TikZ pictures are compiled without shell commands (see Security). An option in `latex_class_options`
+  that needs one, such as `convert`, has no effect, and the call does not report it. Other options, such
+  as `border=2mm`, work as before.
 - Creating graphs, event graphs and models takes as long as before. Some calls take longer, because they
   now check or sort what they took for granted. For 200,000 events or edges on an Apple M-series CPU:
   `to_undirected()` 67 ms instead of 4 ms; on an undirected temporal graph, `shuffle_time()` 33 ms
@@ -190,6 +311,11 @@ and may break existing code. 1.0.0 is reserved for the final release.
   `read_netzschleuder_graph` with `time_attr` takes about twice as long for an undirected record,
   because it stores twice as many events. Other tables of this size are not read more slowly.
 - The README says that this repository is an independent fork and how to install one of its versions.
+
+### Removed
+
+- `path`, `loggingfile_name` and `loggingfile_path` of `pathpyG.utils.logger`, which described the
+  logging file that is no longer used, and the file `logging.toml` in the package.
 
 ### Fixed
 
@@ -444,6 +570,115 @@ netzschleuder:
   list gives one parameter for each item: `tags=["x", "y"]` sent the text of the list and now sends
   `tags=x&tags=y`. Give the values as plain text: a value that is already encoded is encoded twice.
 
+Databases:
+
+- `read_sql` reads tables whose names contain spaces, hyphens or other special characters, begin with a
+  digit or are words of SQL, such as `"my edges"`, `"2024-edges"` or `"order"`. `write_sql` could write
+  such tables, but `read_sql` raised an error for them or, in some cases, read another table (see
+  Security).
+- `read_sql` closes the database at once also after an error, for example for a table that does not
+  exist. The connection could stay open for some time after the error.
+
+Plots:
+
+- Labels in TikZ plots show the name of a node as it is written, also in higher-order and time-unfolded
+  plots. `node_1` was drawn with 1 as a subscript and `New York` without the space. Names such as `50%`,
+  `a&b`, `a,b`, `#1`, `1.5` or `Zürich` stopped the compiler, so that saving a PDF file raised an
+  `AttributeError`; they work now. Some letters still do not work (see Known problems).
+- Labels in manim videos show the name of a node as it is written. `node_1` was drawn with 1 as a
+  subscript, `New York` without the space, `50%` without the percent sign and `a&b` as ab. Names such as
+  `#1`, `$x$` or `Zürich` stopped the rendering with a `ValueError`; they work now.
+- Edges in TikZ plots start and end at the right nodes, whatever the names are. For the edges 30:1→60:1
+  and 60:1→90:1, both edges started in empty space, and in a graph with the nodes `a` and `a.north`, the
+  edges of `a.north` were drawn from `a`. In time-unfolded plots with ten or more time steps, two nodes
+  could be mixed up if the name of one is the name of the other followed by digits, such as `1` and `11`
+  or `a` and `a1`: the edge from node 1 at time 10 was drawn from node 11 at time 0. Pictures with such
+  names should be made again.
+- A TikZ plot can be saved more than once, for example
+  `p = pp.plot(g, backend="tikz", filename="a.tex")` and then `p.save("b.pdf")`. Every call of `save` or
+  `to_tex` after the first one raised an `AttributeError`.
+- If a TikZ plot cannot be saved or shown, the program stays in its working directory, the temporary
+  folder is removed and an existing `.tex` file keeps its content. Before, the program could stay in a
+  temporary folder, for example after a failed SVG file, and the next file with a relative name was
+  saved there. An existing `.tex` file was emptied if an argument such as `width` was not valid.
+- If a manim video cannot be rendered, converted or saved, the program returns to its working directory
+  and the temporary folder is removed. The folder was left behind, and after an error during the
+  rendering, the program stayed in it.
+- Showing a d3.js plot no longer fails if jsDelivr accepts the connection but does not answer in time or
+  closes it; the plot then uses the copy of d3 in the package. Before, `pp.plot(g)` raised a
+  `TimeoutError` or a `ConnectionResetError`. Without any connection, the copy was used before too.
+- Showing a d3.js plot contacts jsDelivr only if the choice depends on it. With `d3js_local` set, or if
+  `show()` opens the plot in the browser because `interactive` is `false` in the `[environment]` table
+  of the configuration, no request is sent. Before, every call of `show()` sent one.
+- Saving a d3.js plot as an HTML file works with a system text encoding such as Latin-1 or the usual one
+  of Windows; the file is always written as UTF-8. With such an encoding,
+  `pp.plot(g, filename="plot.html")` raised a `UnicodeEncodeError` and left an empty file.
+
+Error messages:
+
+- The errors of the plot functions say what is wrong. The exception had no text for an unknown
+  `backend`, a backend that cannot be imported, an invalid color, a `layout` or `layout_window_size` of
+  a wrong type, a missing image file, and a list of sizes, opacities or images with the wrong number of
+  values: `pp.plot(g, backend="unknown")` raised an empty `KeyError`, and the reason was only in the
+  log. It now contains `The backend <unknown> was not found.`
+- If `latexmk` or `dvisvgm` fails, the `AttributeError` contains the output of the program. The
+  exception was empty, and the output was only in the log. If TeX had cut a character such as `ü` in two
+  in its output, a `UnicodeDecodeError` was raised and the message of TeX was lost.
+- If a kind of plot is not supported by a backend, the `ValueError` names the backend. For a static
+  graph and `backend="manim"`, the log named matplotlib.
+- Four other errors contain what only the log said: a `Graph` whose edge index does not fit the number
+  of nodes names this number, `temporal_clusters` names the step at which a walk cannot continue,
+  `MultiOrderModel.log_likelihood` names the node that the model does not know, and
+  `EventGraph.from_temporal_graph` names the number of distinct timestamps if the graph has too many
+  nodes and timestamps.
+
+### Security
+
+- Importing pathpyG no longer reads a file `logging.toml` from the current folder. Such a file could run
+  any Python code during the import, so it was enough to start Python in a folder that someone else had
+  prepared and to import pathpyG.
+- Text from a graph can no longer run as a script in a d3.js plot. A node name, a color, a size or an
+  image address with HTML code in it, for example from a CSV file of someone else, could end the script
+  of the page and start its own when the page was opened. The same was possible with additional keyword
+  arguments of `pp.plot` and with values of the configuration. This concerned static, temporal,
+  time-unfolded and higher-order plots, in saved files and in notebooks. Labels look as before: a node
+  `<b>x</b>` is shown with its tags. A node with the name `<!--<script>` gave an empty page and is now
+  drawn. HTML files and notebook outputs from earlier versions stay as they are; create them again if
+  the data came from others.
+- Text from a graph can no longer run commands or add TeX code when a TikZ plot is saved. In release
+  0.3.1, a prepared node name, or a prepared text in a column such as `edge_weight` or `edge_opacity` of
+  a CSV file, could run any command on the computer when the plot was saved as a PDF file. With a
+  prepared weight, the call ended without an error. Names are now escaped, and sizes, opacities, the
+  margin and colors are checked (see Changed). A `.tex` file that release 0.3.1 saved from data of
+  others can still contain such a command: save it again before you compile it.
+- TikZ pictures are compiled with shell commands switched off, for PDF and for SVG files. For PDF files,
+  they were switched on. `latex_class_options` is still used as TeX code, so do not take its value from
+  others.
+- The name of a node can no longer run LaTeX commands when a temporal graph is saved with the manim
+  backend. A prepared name could write a file into the temporary folder of the rendering.
+- `read_sql` reads the table of exactly the given name. Before, the names in `edge_table` and
+  `node_table` were read as SQL, so a name from an untrusted source could return the rows of other
+  tables in the same file. An ordinary name could give the wrong table too: `edge_table="edges old"`
+  returned the table `edges` without a message, also if the file had a table `edges old`. A name that is
+  not in the file now raises the error "no such table"; see Changed for calls that have to be adapted.
+- A local file is embedded in a plot as a node image only if its content starts like a PNG, JPEG, GIF,
+  WebP, BMP, AVIF or SVG image. Before, any file was embedded, also if its path was stored in the graph:
+  a node table with the path of a private text file in the column `node_image` put the content of that
+  file into the saved HTML page, and whoever got the page got the file. Any other file now raises an
+  `AttributeError`.
+- `d3js_local=True`, the setting for a plot that loads no code from the internet, works as an argument
+  of `pp.plot` and in the `[visualisation]` table of the configuration. When a plot was shown, it was
+  ignored there without a message, so a plot in a notebook still loaded d3 from jsDelivr; only the top
+  level of the configuration, `pp.config["d3js_local"] = True`, had an effect. The argument now comes
+  first, then the `[visualisation]` table, then the top level; `None` counts as not given. `to_html()`
+  follows the setting too, where it ignored the top level unless the plot was saved or shown before. In
+  a file `pathpyG.toml`, write `d3js_local = true` above the first table, or into a complete copy of the
+  `[visualisation]` table, because a table in this file replaces the whole default table.
+- Plots that load d3 from jsDelivr, as plots in notebooks do by default, name the exact release 7.9.0,
+  which is also the release of the copy in the package. They asked for the newest release 7.x, so a new
+  release of d3 reached every notebook without a change in pathpyG. Notebooks keep the old address in
+  their saved output until they are run again.
+
 ### Known problems
 
 - A `RollingTimeWindow` can be iterated once: a second loop over the same object is empty. Version 0.3.3
@@ -502,7 +737,7 @@ netzschleuder:
   3805373432584349 gives 768762309612 with the warning.
 - `read_sql` drops parallel edges and equal events without a message and has no option to keep them. If
   the edge table has no column with the name in `time_name`, for example after a typing error, it
-  returns a static graph without a message.
+  returns a static graph, with a warning.
 - An undirected graph that is read from a table keeps one edge for each pair of nodes, also with
   `multiedges=True`. If the rows a, b and b, a have different values, only one of them is kept for both
   directions. This concerns `df_to_graph` and `read_csv_graph` with `is_undirected=True`, and
@@ -522,6 +757,79 @@ netzschleuder:
   and `read_netzschleuder_graph` for a record without edges.
 - Lists of decimal numbers in the text cells of a CSV file or a database, such as `"[0.1, 0.2]"`, are
   stored with 32 bits, about seven digits.
+- A d3.js plot that is shown in a notebook, and the page that `to_html()` returns, still load d3 from
+  jsDelivr unless `d3js_local` is set. Set `pp.config["d3js_local"] = True` after the import, or pass
+  `d3js_local=True`, for plots without remote code. Saved HTML files contain d3 by default. Version
+  0.3.3 changes this.
+- A path or web address for a node image can come from the graph itself, from the node attribute
+  `node_image`, which a column `node_image` or `image` of a node table sets. An image file on your disk
+  is then embedded in the page without a message, and a web address is loaded by everyone who opens the
+  page. Check this attribute before you plot data from others.
+- `node_image` has to name an image for every node. With `node_image={"a": "a.png"}` for a graph with
+  more nodes, or a node table with an empty cell in the column `node_image`, `pp.plot` raises an
+  `AttributeError` that does not name the cause. A time-unfolded plot (`kind="unfolded"`) with node
+  images raises the same error unless a dictionary names an image for every node at every time of the
+  plot, such as `{("a", 0): "a.png", ("a", 1): "a.png", ...}`.
+- Names with characters that pdfTeX does not know still stop the compiler if a TikZ plot is saved as a
+  PDF or SVG file. These are Greek and Chinese letters, emojis, and also some letters and signs of
+  European languages, such as `ą`, `ę`, `đ`, `ð`, `þ` and `«`. Use `show_labels=False`.
+- A hyphen in a name is drawn as a minus sign in TikZ plots and manim videos. In TikZ plots of static
+  graphs, `->` in a name is drawn as an arrow. In manim videos, a name with a character outside ASCII,
+  such as `Zürich`, is drawn in another font than other names: upright instead of italic. An emoji in a
+  name is not drawn. In TikZ plots and manim videos, a control character in a name still stops the
+  program with an error if the labels are shown.
+- A TikZ plot with labels cannot be compiled if the mean `node_size` is below about 1.7, because the
+  size of the labels becomes 0. Use `show_labels=False` for such small nodes.
+- A TikZ plot leaves out an edge whose size, weight or opacity is missing, for example because of an
+  empty cell in a CSV file, and gives no message. With pandas 2, `nan` is written for the edge, and the
+  picture cannot be compiled. A node with a missing size or opacity is left out too; if it has edges,
+  the picture cannot be compiled.
+- Colors with an opacity, such as `#ff0000ff` or `#f00f`, are accepted in TikZ plots but drawn black or
+  almost black. Use `#ff0000` together with `node_opacity` or `edge_opacity`. Colors with three digits
+  are drawn too dark in TikZ plots unless every digit is 0 or f: `#888` is drawn as (80, 80, 80) instead
+  of (136, 136, 136). Write all six digits, `#888888`.
+- The argument `curved` of `pp.plot` has no effect. The edges of a directed static graph are curved,
+  except that the matplotlib backend draws all edges straight if the arrowheads are too long for one of
+  them, which is common for 20 or more nodes. The edges of undirected graphs and time-unfolded plots are
+  straight. For straight edges in a directed graph, set `p.config["curved"] = False` for the result `p`
+  of `pp.plot` and call `p.save(filename)`.
+- The matplotlib backend does not draw the self-loops of an undirected graph and gives a
+  `RuntimeWarning` (`invalid value encountered in divide`). In a directed graph a self-loop has the
+  length 0, and all other edges become straight.
+- A `layout` that gives all nodes the same x value or the same y value, such as
+  `{"a": (0, 0), "b": (1, 0)}`, gives no usable plot, in most cases without a message: the matplotlib
+  backend draws nothing, a `.tex` file has no nodes, so that saving as PDF or SVG raises an
+  `AttributeError`, and a d3.js page has `NaN` as the x or y coordinate. A graph with a single node
+  gives an empty matplotlib picture too.
+- The first plot with the manim backend sets the level of the logger `manim` to `WARNING`, and the
+  import of manim, which happens at this plot unless the program has imported manim itself, sets the
+  levels of the loggers `matplotlib` and `PIL` to `INFO`, also if the program had set other levels
+  before. Levels that are set after this plot are kept.
+- A plot with the manim backend leaves its settings in `manim.config`: a white background, a size of
+  1920 x 1080 pixels, 60 frames per second, and a media folder and an output file in a folder that no
+  longer exists. A program that renders its own manim scenes afterwards has to set these values again,
+  including `manim.config.output_file = ""`; otherwise its video is written to a temporary folder, or
+  manim raises a `FileNotFoundError`.
+- Every plot with the matplotlib backend leaves its figure open and makes it the current figure, also if
+  it is only saved to a file. Later `plt` calls of the program draw into this figure, and matplotlib
+  gives a `RuntimeWarning` after more than 20 plots. Call `plt.close("all")` after such plots.
+- `write_sql` replaces the two tables one after the other and does not undo the first step if the second
+  one fails, for example if an attribute of the nodes has several values per node, which SQLite cannot
+  store, or if `node_table` differs from the name in the file only in upper and lower case. The old
+  edges are then lost, and the old nodes may be lost too. If an attribute of the edges has several
+  values per edge, the first step fails and leaves an empty edge table. Write to a new file if the old
+  content matters.
+- `write_sql` does not store whether a graph is undirected or temporal. `read_sql` reads the file of an
+  undirected graph as a directed one with an edge for each direction. For a static graph,
+  `to_undirected()` makes it undirected again; for a temporal graph, it doubles every contact. The
+  timestamps are in the column `t`, so the file of a temporal graph needs `time_name="t"`. Without
+  `time_name`, `read_sql` returns a static graph without a message: the events (a, b, 1), (b, c, 2), (a,
+  b, 3) become two edges.
+- `read_sql` with `node_table` raises a `ValueError` if the node table does not have exactly the nodes
+  that occur in the edges. A graph with a node without edges can therefore be written with `write_sql`
+  but not read again with its node table; without `node_table`, the nodes without edges are missing.
+- `read_sql` with the path of a file that does not exist creates an empty file there and raises the
+  error "no such table".
 
 ## [0.3.1] - 2026-12-29
 
