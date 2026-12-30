@@ -1210,3 +1210,188 @@ def test_timestamps_do_not_depend_on_the_unit_of_the_dates(unit):
     df = pd.DataFrame({"v": ["a", "b", "c"], "w": ["b", "c", "a"], "t": dates.astype(f"datetime64[{unit}]")})
     assert str(df["t"].dtype) == f"datetime64[{unit}]"
     assert df_to_temporal_graph(df).temporal_edges == [("b", "c", 0), ("a", "b", 5), ("c", "a", 86400)]
+
+
+def _events_at(times, **options) -> TemporalGraph:
+    """Return the graph of a table with one event per given time."""
+    n = len(times)
+    return df_to_temporal_graph(pd.DataFrame({"v": range(n), "w": range(1, n + 1), "t": times}), **options)
+
+
+@pytest.mark.filterwarnings("error")
+@pytest.mark.parametrize(
+    "times, factor, expected",
+    [
+        ([1, 2, 3], 0.1, [10, 20, 30]),
+        ([0.5, 1.5], 0.001, [500, 1500]),
+        ([0.1, 0.2, 0.3, 0.7], 0.1, [1, 2, 3, 7]),
+        ([1262454010.1, 1262454010.7], 0.1, [12624540101, 12624540107]),
+        ([2.9999999999999996, 6.0], 3, [1, 2]),
+        (pd.to_datetime(["2024-01-01 00:00:00", "2024-01-01 00:00:03"]), 0.001, [0, 3000]),
+        # a factor with 15 digits is the number that was written
+        ([314159265358979], 3.14159265358979, [10**14]),
+        # these times are the multiples as they are stored: the exact ones end with .3 and with .1269
+        ([1646050091338282.25], 1.1, [1496409173943893]),
+        ([1660247334063.127], 0.0333, [49857277299193]),
+        # an infinite time stays infinite
+        ([1.5, np.inf], 0.5, [3, np.inf]),
+        # the cases from here on protect what was right before
+        ([-0.3, 0.0], 0.1, [-3, 0]),
+        # rounding errors can add up to a relative difference of almost 4.4e-16
+        ([279.6815], 0.1435, [1949]),
+        ([1, 2, 5], 1 / 3, [3, 6, 15]),
+        # powers of two are divided as they are stored, not as they are printed
+        ([2**60, 2**61], 2.0**60, [1, 2]),
+        ([-1, 64], 2.0**-43, [-(2**43), 2**49]),
+        # these times or quotients are too large for 64-bit integers
+        ([10.0, 1e19], 10, [1, 10**18]),
+        ([10**17, 10**18], 0.01, [10**19, 10**20]),
+    ],
+)
+def test_multiples_of_a_decimal_factor_give_whole_numbers(times, factor, expected):
+    assert _events_at(times, time_rescale=factor).data.time.tolist() == expected
+
+
+@pytest.mark.parametrize(
+    "times, factor, expected, message",
+    [
+        ([5, 10, 15], 10, [0, 1, 1], "2 of 3 timestamps are not a multiple of `time_rescale=10`"),
+        ([2.5, 7.5, 10.0], 10, [0, 0, 1], "2 of 3"),
+        ([0.123, 0.187, 0.31], 0.1, [1, 1, 3], "3 of 3"),
+        ([1, 2, 3, 4, 5], 2.5, [0, 0, 1, 1, 2], "4 of 5"),
+        ([-5, 5], 10, [-1, 0], "2 of 2"),
+        (["2024-01-01 00:00:00", "2024-01-01 00:01:30"], 60, [0, 1], "1 of 2"),
+        # a microsecond is no floating-point error, also in Unix time
+        ([1700000149.072999, 1700000149.073], 0.001, [1700000149072, 1700000149073], "1 of 2"),
+        # nor is a fraction such as 5/6 or 0.7 a whole number, if the quotient has 15 digits or more
+        ([1700000000000000.5, 1700000000000001.0], 3.0, [566666666666666, 566666666666667], "1 of 2"),
+        ([1700000000.0000007, 1700000000.000001], 1e-6, [1700000000000000, 1700000000000001], "1 of 2"),
+        # nor is a remainder of 0.15, 0.9 or 0.03315, if the multiple is rounded while it is computed
+        ([1600035161970396.75], 0.3, [5333450539901322], "1 of 1"),
+        ([1600069534098273.5], 1.1, [1454608667362066], "1 of 1"),
+        ([1600956559248.2], 0.0333, [48076773550996], "1 of 1"),
+        # whole numbers are compared exactly, whatever their size
+        ([10**18 - 1, 10**18], 10**9, [10**9 - 1, 10**9], "1 of 2"),
+        ([1e15 - 1, 1e15], 10**6, [10**9 - 1, 10**9], "1 of 2"),
+        ([0.5, 9e15 - 1], 10**6, [0, 9 * 10**9 - 1], "2 of 2"),
+        ([1699999999999999999, 1700000000000000000], 1e9, [1699999999, 1700000000], "1 of 2"),
+        ([1700000000000000000, 1700000000000000100], 1e9, [1700000000, 1700000000], "1 of 2"),
+        # so are quotients of whole numbers by a decimal number
+        ([1700000000000002, 1700000000000003], 2.5, [680000000000000, 680000000000001], "2 of 2"),
+        ([1700000000000001, 1700000000000002], 1.1, [1545454545454546, 1545454545454547], "2 of 2"),
+        # and by a fraction, also if microseconds since 1970 give quotients with 16 digits
+        ([1700000000000001, 1700000000000002], 2 / 3, [2550000000000001, 2550000000000003], "1 of 2"),
+        ([1700000000000001, 1700000000000002], 1 / 0.7, [1190000000000000, 1190000000000001], "2 of 2"),
+        ([1700000000000000, 1700000000000001], 1.23456789012, [1377000012396855, 1377000012396856], "2 of 2"),
+        # a computed factor that is no simple fraction is used as it is stored, so all of these times have remainders
+        ([500000, 1000000], 1 / 299.792458, [149896229, 299792458], "2 of 2"),
+        ([500000.0, 1000000.0], 1 / 299.792458, [149896229, 299792458], "2 of 2"),
+        ([499999, 500000], 1 / 299.792458, [149895929, 149896229], "2 of 2"),
+        ([9395000000], 5000000 / 3077361, [5782361319], "1 of 1"),
+        ([1700000000000001, 1700000000000002], 1 / 1.23456789, [2098765413000001, 2098765413000002], "2 of 2"),
+        # a whole number has no rounding error, however many digits it has
+        ([666 * 2937723006851421 - 1, 666 * 2937723006851421], 2937723006851421.0, [665, 666], "1 of 2"),
+        # whole numbers that are divided by an integer stay exact up to the largest one
+        ([2**63 - 3, 2**63 - 1], 2, [2**62 - 2, 2**62 - 1], "2 of 2"),
+        # six times the machine epsilon is more than the rounding errors of a division
+        ([2 - 6 * np.finfo(float).eps, 6.0], 2, [0, 3], "1 of 2"),
+    ],
+)
+def test_remainders_are_cut_off_with_a_warning(times, factor, expected, message):
+    with pytest.warns(UserWarning, match=message) as record:
+        g = _events_at(times, time_rescale=factor)
+    assert g.data.time.tolist() == expected
+    assert [warning.filename for warning in record] == [__file__]
+
+
+@pytest.mark.parametrize(
+    "times, factor, expected",
+    [
+        # nanoseconds since 1970 and a computed factor
+        ([1717583846343052218, 1717583846343053218], 141494.57716514726, [12138866949920, 12138866949921]),
+        # video frames, where the first time is 300 ns before the next frame
+        ([1668335001668334825, 1668335001668335125], 1e9 / 29.97, [49999999999, 50000000000]),
+        # microseconds, and factors that were written with 13 digits
+        ([1718730608780830, 1718730608780831], 746.0213852035, [2303862386346, 2303862386347]),
+        ([2669643254542, 2669643254543], 1.719276554709, [1552771278843, 1552771278844]),
+    ],
+)
+def test_events_just_below_and_above_a_multiple_stay_apart(times, factor, expected):
+    # if the first time is rounded up, one of the two events is dropped
+    df = pd.DataFrame({"v": ["a", "a"], "w": ["b", "b"], "t": times})
+    with pytest.warns(UserWarning, match="2 of 2 timestamps are not a multiple"):
+        g = df_to_temporal_graph(df, time_rescale=factor)
+    assert g.data.time.tolist() == expected
+
+
+@pytest.mark.parametrize(
+    "times, factor, expected",
+    [
+        # a 32-bit number is used as it is stored, which is 0.10000000149011612 here
+        ([1000000000.0, 1000000000.5], np.float32(0.1), [9999999850, 9999999855]),
+        # both quotients are just below 2**40
+        ([47904922581679483, 47904922581679484], 43569.2732768798, [2**40 - 1, 2**40 - 1]),
+    ],
+)
+def test_an_earlier_event_never_gets_the_later_time(times, factor, expected):
+    with pytest.warns(UserWarning, match="2 of 2 timestamps are not a multiple"):
+        g = _events_at(times, time_rescale=factor)
+    assert {v: t for v, _, t in g.temporal_edges} == dict(enumerate(expected))
+
+
+@pytest.mark.filterwarnings("error")
+@pytest.mark.parametrize(
+    ("time", "factor", "expected"),
+    [
+        # as close to 10512427/19028, 27173305/35077 and 1433869/413880 as the result of 2 / 3 is to 2/3
+        (552471463107, 552.471463107, 10**9),
+        (774675855974, 774.675855974, 10**9),
+        (346445588093167, 3.46445588093167, 10**14),
+    ],
+)
+def test_a_written_decimal_is_not_taken_for_a_fraction(time, factor, expected):
+    assert _events_at([time], time_rescale=factor).data.time.tolist() == [expected]
+
+
+@pytest.mark.filterwarnings("error")
+@pytest.mark.parametrize(("times", "factor", "expected"), [([3, 21], 3 / 31, [31, 217]), ([1, 7], 1 / 122, [122, 854])])
+def test_a_simple_fraction_is_recognised_if_it_is_printed_with_few_digits(times, factor, expected):
+    # 3 / 31 is printed as 0.0967741935483871; divided by this decimal number, 21 gives 216 with a remainder
+    assert len(repr(factor)) <= 19
+    assert _events_at(times, time_rescale=factor).data.time.tolist() == expected
+
+
+@pytest.mark.filterwarnings("ignore:.* timestamps are not a multiple")
+@pytest.mark.parametrize("factor", [1 / 299.792458, 1e9 / 29.97, 1e9 / 23.976, 3.141592653589793, 1 / 1234.567891])
+def test_whole_numbers_are_divided_by_a_long_factor_as_it_is_stored(factor):
+    # protects what was right before: whole times next to multiples of the factor
+    quotients = np.floor(np.linspace(1, min(2**52 / factor, 2**50), 100))
+    near = np.floor(quotients * factor).astype("int64")
+    times = np.concatenate([near, near + 1])
+    df = pd.DataFrame({"t": times})
+    _parse_timestamp(df, time_rescale=factor)
+    assert df["t"].tolist() == (times // factor).tolist()
+
+
+@pytest.mark.filterwarnings("error")
+def test_whole_numbers_that_are_rescaled_without_remainder_keep_their_type():
+    # protects what was right before
+    time = _events_at([2**60, 2**60 + 2], time_rescale=2).data.time
+    assert time.tolist() == [2**59, 2**59 + 1]
+    assert time.dtype == torch.int64
+    assert _events_at([-(2**62) - 1, 2**62 + 1], time_rescale=-1).data.time.tolist() == [-(2**62) - 1, 2**62 + 1]
+    for factor in (2.0, 0.5):
+        assert _events_at([2, 4], time_rescale=factor).data.time.dtype == torch.float64
+
+
+@pytest.mark.parametrize("times", [[1, 2], [0.5, 1.5], ["2024-01-01 00:00:00", "2024-01-01 00:00:01"]])
+def test_rescaling_by_zero_is_refused(times):
+    with pytest.raises(ValueError, match="`time_rescale` must not be 0"):
+        _events_at(times, time_rescale=0)
+
+
+@pytest.mark.parametrize("times", [[1, 2], [0.5, 1.5], ["2024-01-01 00:00:00", "2024-01-01 00:00:01"]])
+@pytest.mark.parametrize("factor", [float("inf"), -float("inf"), float("nan")])
+def test_rescaling_by_a_number_that_is_not_finite_is_refused(times, factor):
+    with pytest.raises(ValueError, match="`time_rescale` must be a finite number, but it is (-?inf|nan)"):
+        _events_at(times, time_rescale=factor)

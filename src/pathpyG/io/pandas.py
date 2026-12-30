@@ -3,8 +3,11 @@
 import ast
 import csv
 import logging
+import math
 import re
 import warnings
+from decimal import Decimal
+from fractions import Fraction
 from typing import Any, Optional, Union
 
 import numpy as np
@@ -73,6 +76,77 @@ def _to_whole_seconds(dates: pd.Series) -> pd.Series:
     return whole.astype("int64")
 
 
+def _as_fraction(factor: Any) -> Fraction:
+    """Return the number that a factor stands for.
+
+    This is a simple fraction such as 2/3, or the decimal number that was written if it has at most 15 digits, or
+    otherwise the number as it is stored, as for the result of 1 / 299.792458.
+    """
+    written = Fraction(str(factor))
+    # Python prints a number with up to 15 digits as it was written. For a longer one, a rounding error cannot be told
+    # from a real difference.
+    may_be_written = len(Decimal(str(factor)).normalize().as_tuple().digits) <= 15
+    # A result such as 2 / 3 or 1 / 0.7 has more digits than can be stored. It is recognised as 2/3 or 10/7, because
+    # hardly any other number is that close to a fraction with a small numerator and denominator. Their product can
+    # be up to 10**12. For a number that may have been written, it can only be up to 10**9: with the larger limit,
+    # more than a hundred of a million decimal numbers with 12 digits are taken for a fraction, such as 552.471463107
+    # for 10512427/19028.
+    largest_product = 10**9 if may_be_written else 10**12
+    simple = written.limit_denominator(max(1, int(math.sqrt(largest_product) / math.sqrt(abs(written)))))
+    if written.denominator > 1 and abs(simple / written - 1) <= 2 * np.finfo(float).eps:
+        return simple
+    return written if may_be_written else Fraction(factor)
+
+
+def _stored_multiple(quotient: float, numerator: int, denominator: int) -> float:
+    """Return quotient * numerator / denominator as it is stored, which means rounded only once."""
+    try:
+        # Python divides integers with a single rounding
+        return int(quotient) * numerator / denominator
+    except OverflowError:
+        # an infinite quotient, or a multiple above the largest floating-point number
+        return quotient * (numerator / denominator)
+
+
+def _rescale(times: pd.Series, factor: Any) -> pd.Series:
+    """Divide numbers by a factor and round down, with a warning if a remainder is cut off."""
+    if isinstance(factor, np.floating):
+        # a 32-bit number is divided by what it holds, so np.float32(0.1) is 0.10000000149011612 and not 0.1
+        factor = float(factor)
+    rescaled = times // factor
+    if rescaled.dtype == "int64":
+        is_multiple = times % factor == 0
+    else:
+        # In floating-point numbers, 1.5 // 0.1 is 14, so a quotient that is whole up to rounding errors replaces the
+        # result. The timestamp, the factor and the quotient are each rounded by up to a quarter of this difference,
+        # which is about 4.4e-16.
+        quotient = times / factor
+        nearest = quotient.round()
+        is_multiple = np.isclose(quotient, nearest, rtol=2 * np.finfo(float).eps, atol=0)
+        # For large quotients, this difference is not small compared with one. There, a timestamp is a multiple only if
+        # it is the multiple as it is stored. Whole numbers below 2**63 are tested further below.
+        numerator, denominator = _as_fraction(factor).as_integer_ratio()
+        is_whole = (times % 1 == 0) & (times.abs() < 2**63) & np.isfinite(quotient)
+        is_large = is_multiple & ~is_whole & (nearest.abs() >= 2**45)
+        multiples = [_stored_multiple(number, numerator, denominator) for number in nearest[is_large]]
+        is_multiple[is_large] = times[is_large] == multiples
+        rescaled = rescaled.mask(is_multiple, nearest)
+        # Whole numbers are divided exactly, as Python integers, and only a remainder of zero makes a multiple. With
+        # a tolerance, a timestamp just below a multiple could be rounded up.
+        if is_whole.any():
+            products = times.where(is_whole, 0).astype("int64").astype(object) * denominator
+            rescaled = (products // numerator).astype("float64").where(is_whole, rescaled)
+            is_multiple = np.where(is_whole, products % numerator == 0, is_multiple)
+    num_cut_off = len(times) - is_multiple.sum()
+    if num_cut_off > 0:
+        warnings.warn(
+            f"{num_cut_off} of {len(times)} timestamps are not a multiple of `time_rescale={factor}` and were "
+            "rounded down. Events at different times can therefore coincide.",
+            stacklevel=_stacklevel_of_caller(),
+        )
+    return rescaled
+
+
 def _parse_timestamp(df: pd.DataFrame, timestamp_format: str = "%Y-%m-%d %H:%M:%S", time_rescale: int = 1) -> None:
     """Convert the timestamps in the column `t` of a [DataFrame][pandas.DataFrame] to rescaled numbers.
 
@@ -82,16 +156,32 @@ def _parse_timestamp(df: pd.DataFrame, timestamp_format: str = "%Y-%m-%d %H:%M:%
     Args:
         df: The DataFrame containing the time stamps in a column named `t`.
         timestamp_format: The format of the time stamps in the `t` column.
-        time_rescale: The factor by which to rescale the time stamps. Defaults to 1, meaning no rescaling.
+        time_rescale: The number by which the time stamps are divided. The quotients are rounded down, and a
+            warning says how many of them had a remainder. Whole time stamps are divided exactly by the number
+            that `time_rescale` stands for: the decimal number as it is written, so 3 with `time_rescale=0.1`
+            gives 30, or a simple fraction, so 10 with `time_rescale=10 / 7` gives 7. A number with more than 15
+            digits that is no simple fraction, such as the result of `1 / 299.792458`, is used as it is stored.
+            For time stamps with decimals, a quotient below 2**45 that is a whole number up to floating-point
+            error counts as that number. If `time_rescale` is a decimal number, the results are decimal numbers
+            too and cannot hold every whole number above 2**53; only numbers with `time_rescale=1.0` stay as
+            they are. Defaults to 1, meaning no rescaling and no rounding.
+
+    Raises:
+        ValueError: If `time_rescale` is 0 or not finite, if a row has no timestamp, or if the column has another type.
     """
+    if time_rescale == 0:
+        raise ValueError("`time_rescale` must not be 0, because the timestamps are divided by it.")
+    if not math.isfinite(time_rescale):
+        raise ValueError(f"`time_rescale` must be a finite number, but it is {time_rescale}.")
+
     if pd.api.types.is_string_dtype(df["t"]):
-        df["t"] = _to_whole_seconds(pd.to_datetime(df["t"], format=timestamp_format)) // time_rescale
+        df["t"] = _rescale(_to_whole_seconds(pd.to_datetime(df["t"], format=timestamp_format)), time_rescale)
     elif df["t"].dtype == "int64" or df["t"].dtype == "float64":
         # without rescaling, the numbers are the timestamps, also those with decimals
         if time_rescale != 1:
-            df["t"] = df["t"] // time_rescale
+            df["t"] = _rescale(df["t"], time_rescale)
     elif pd.api.types.is_datetime64_any_dtype(df["t"]):
-        df["t"] = _to_whole_seconds(df["t"]) // time_rescale
+        df["t"] = _rescale(_to_whole_seconds(df["t"]), time_rescale)
     else:
         raise ValueError(
             "Column `t` must be of type `object`, `int64`, `float64`, or a datetime type. "
@@ -548,14 +638,22 @@ def df_to_temporal_graph(
             are compared after they were converted and rescaled, so events at different times can become
             equal. Use `multiedges=True` to keep all events.
         timestamp_format: The format of the time stamps in the `t` column.
-        time_rescale: The factor by which to rescale the time stamps. Defaults to 1, meaning no rescaling.
+        time_rescale: The number by which the time stamps are divided. The quotients are rounded down, and a
+            warning says how many of them had a remainder. Whole time stamps are divided exactly by the number
+            that `time_rescale` stands for: the decimal number as it is written, so 3 with `time_rescale=0.1`
+            gives 30, or a simple fraction, so 10 with `time_rescale=10 / 7` gives 7. A number with more than 15
+            digits that is no simple fraction, such as the result of `1 / 299.792458`, is used as it is stored.
+            For time stamps with decimals, a quotient below 2**45 that is a whole number up to floating-point
+            error counts as that number. If `time_rescale` is a decimal number, the results are decimal numbers
+            too and cannot hold every whole number above 2**53; only numbers with `time_rescale=1.0` stay as
+            they are. Defaults to 1, meaning no rescaling and no rounding.
         num_nodes: The number of nodes in the graph. If None, the number of unique nodes
             in the DataFrame is used.
 
     Raises:
-        ValueError: If a row has no timestamp. Also if a column is called `index` or `edge_index`, the name under
-            which the graph stores its edges, or if two columns would be stored under the same name, such as `x`
-            and `edge_x`.
+        ValueError: If a row has no timestamp or if `time_rescale` is 0 or not finite. Also if a column is called `index` or
+            `edge_index`, the name under which the graph stores its edges, or if two columns would be stored under
+            the same name, such as `x` and `edge_x`.
 
     Example:
         ```py
@@ -755,7 +853,15 @@ def read_csv_temporal_graph(
         sep: character separating columns in the csv file
         header: whether or not the first line of the csv file is interpreted as header with column names
         timestamp_format: The format of the time stamps in the `t` column.
-        time_rescale: The factor by which to rescale the time stamps. Defaults to 1, meaning no rescaling.
+        time_rescale: The number by which the time stamps are divided. The quotients are rounded down, and a
+            warning says how many of them had a remainder. Whole time stamps are divided exactly by the number
+            that `time_rescale` stands for: the decimal number as it is written, so 3 with `time_rescale=0.1`
+            gives 30, or a simple fraction, so 10 with `time_rescale=10 / 7` gives 7. A number with more than 15
+            digits that is no simple fraction, such as the result of `1 / 299.792458`, is used as it is stored.
+            For time stamps with decimals, a quotient below 2**45 that is a whole number up to floating-point
+            error counts as that number. If `time_rescale` is a decimal number, the results are decimal numbers
+            too and cannot hold every whole number above 2**53; only numbers with `time_rescale=1.0` stay as
+            they are. Defaults to 1, meaning no rescaling and no rounding.
         **kwargs: Additional keyword arguments passed to the `df_to_temporal_graph` function.
 
     Example:

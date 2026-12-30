@@ -57,7 +57,9 @@ def read_sql(
         time_name: Name of the column representing timestamps in the edge table. If None, edges are considered static. Defaults to None.
         node_name: Name of the column representing node IDs in the node table. Defaults to "node_id".
         timestamp_format: Format of the timestamps if time_name is provided. Defaults to "%Y-%m-%d %H:%M:%S".
-        time_rescale: Factor to rescale time values (e.g., to convert microseconds to seconds). Defaults to 1.
+        time_rescale: Number by which time values are divided (e.g., to convert microseconds to seconds). The quotients
+            are rounded down, with a warning if this cuts off a remainder. See `df_to_temporal_graph`. Defaults to 1,
+            meaning no rescaling and no rounding.
 
     Returns:
         Graph: The [graph][pathpyG.Graph] read from the database or the [temporal graph][pathpyG.TemporalGraph] if time_name is provided.
@@ -66,8 +68,8 @@ def read_sql(
         ValueError: If the edge table has a column `index` or `edge_index`, the name under which the graph stores
             its edges. `pandas.DataFrame.to_sql` writes such a column unless it is called with `index=False`.
             Also if two columns of a table would be stored under the same name, such as `x` and `edge_x`, or
-            if a row has no timestamp in the column `time_name`. Such a table can be read with
-            `pandas.read_sql_query` and passed to `df_to_temporal_graph` without these rows.
+            if `time_rescale` is 0, or if a row has no timestamp in the column `time_name`. Such a table can be
+            read with `pandas.read_sql_query` and passed to `df_to_temporal_graph` without these rows.
     """
     conn = sqlite3.connect(db_path)
 
