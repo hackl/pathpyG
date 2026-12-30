@@ -8,7 +8,14 @@ import pandas as pd
 
 from pathpyG.core.graph import Graph
 from pathpyG.core.temporal_graph import TemporalGraph
-from pathpyG.io.pandas import add_node_attributes, df_to_graph, df_to_temporal_graph, graph_to_df, temporal_graph_to_df
+from pathpyG.io.pandas import (
+    _check_timestamps,
+    add_node_attributes,
+    df_to_graph,
+    df_to_temporal_graph,
+    graph_to_df,
+    temporal_graph_to_df,
+)
 
 logger = logging.getLogger("root")
 
@@ -58,7 +65,9 @@ def read_sql(
     Raises:
         ValueError: If the edge table has a column `index` or `edge_index`, the name under which the graph stores
             its edges. `pandas.DataFrame.to_sql` writes such a column unless it is called with `index=False`.
-            Also if two columns of a table would be stored under the same name, such as `x` and `edge_x`.
+            Also if two columns of a table would be stored under the same name, such as `x` and `edge_x`, or
+            if a row has no timestamp in the column `time_name`. Such a table can be read with
+            `pandas.read_sql_query` and passed to `df_to_temporal_graph` without these rows.
     """
     conn = sqlite3.connect(db_path)
 
@@ -69,6 +78,7 @@ def read_sql(
     # Create graph
     g: Graph
     if time_name and time_name in edges_df.columns:
+        _check_timestamps(edges_df[time_name], time_name)
         edges_df = edges_df.rename(columns={time_name: "t"})
         g = df_to_temporal_graph(df=edges_df, timestamp_format=timestamp_format, time_rescale=time_rescale)
     else:

@@ -12,7 +12,7 @@ import pandas as pd
 
 from pathpyG.core.graph import Graph
 from pathpyG.core.temporal_graph import TemporalGraph
-from pathpyG.io.pandas import add_node_attributes, df_to_graph, df_to_temporal_graph
+from pathpyG.io.pandas import _check_timestamps, add_node_attributes, df_to_graph, df_to_temporal_graph
 
 
 def list_netzschleuder_records(base_url: str = "https://networks.skewed.de", **kwargs: Any) -> Union[list, dict]:
@@ -110,6 +110,10 @@ def read_netzschleuder_graph(
 
     Returns:
         Graph or TemporalGraph object
+
+    Raises:
+        ValueError: If a row has no timestamp in the column `time_attr`. Such a record can be downloaded and read
+            with pandas, and passed to `df_to_temporal_graph` without these rows.
     """
     # build URL
     try:
@@ -150,6 +154,8 @@ def read_netzschleuder_graph(
                     # rename columns
                     edges.rename(columns={"# source": "v", "target": "w"}, inplace=True)
                     if timestamps:
+                        if time_attr in edges:
+                            _check_timestamps(edges[time_attr], time_attr)
                         edges.rename(columns={time_attr: "t"}, inplace=True)
 
                     # construct graph and assign edge attributes

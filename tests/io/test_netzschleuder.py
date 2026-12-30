@@ -110,3 +110,9 @@ def test_read_netzschleuder_graph_temporal():
     assert g.start_time == 1262454010
     assert g.end_time == 1285884492
     assert "edge_weight" in g.edge_attrs()
+
+
+def test_missing_timestamp_names_the_column_in_the_file(netzschleuder):
+    netzschleuder("# source, target, time\n0, 1, 20\n1, 2,\n", "# index\n0\n1\n2\n")
+    with pytest.raises(ValueError, match="1 of 2 rows have no timestamp in the column 'time'"):
+        read_netzschleuder_graph("data", time_attr="time")

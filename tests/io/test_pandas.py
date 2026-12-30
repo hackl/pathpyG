@@ -1098,3 +1098,38 @@ def test_whole_timestamps_keep_their_type():
     df = pd.DataFrame({"v": ["a", "b"], "w": ["b", "c"], "t": [2**60, 2**60 + 1]})
     assert df_to_temporal_graph(df).data.time.tolist() == [2**60, 2**60 + 1]
     assert df_to_temporal_graph(df).data.time.dtype == torch.int64
+
+
+@pytest.mark.parametrize("multiedges", [False, True])
+@pytest.mark.parametrize(
+    "times",
+    [
+        [1, None, 3],
+        ["2024-01-01 00:00:00", None, "2024-01-01 00:00:05"],
+        ["2024-01-01 00:00:00", "", "2024-01-01 00:00:05"],
+        ["2024-01-01 00:00:00", "NaT", "2024-01-01 00:00:05"],
+        pd.to_datetime(["2024-01-01", None, "2024-01-02"]),
+    ],
+    ids=["numbers", "text", "empty text", "text NaT", "dates"],
+)
+def test_missing_timestamp_is_refused(times, multiedges):
+    df = pd.DataFrame({"v": ["a", "b", "c"], "w": ["b", "c", "d"], "t": times})
+    with pytest.raises(ValueError, match=r"1 of 3 rows have no timestamp in the column 't'.*df.dropna\(subset=\['t'\]\)"):
+        df_to_temporal_graph(df, multiedges=multiedges)
+    # `dropna` alone does not remove a text
+    hint = "has to be replaced by `None` before"
+    with pytest.raises(ValueError) as error:
+        df_to_temporal_graph(df, multiedges=multiedges)
+    assert (hint in str(error.value)) == any(time in ("", "NaT") for time in times)
+    # the way out that the message names
+    df["t"] = df["t"].replace(["", "NaT"], None)
+    assert df_to_temporal_graph(df.dropna(subset=["t"])).m == 2
+
+
+def test_missing_timestamp_names_the_column_of_the_user(tmp_path):
+    for missing in (None, "", "NaT", "nan"):
+        with pytest.raises(ValueError, match=r"2 of 2 rows have no timestamp in the column 2\."):
+            df_to_temporal_graph(pd.DataFrame([["a", "b", missing], ["b", "c", missing]]))
+    (tmp_path / "events.csv").write_text("v,w,t\na,b,1\nb,c,\nc,d,3\n")
+    with pytest.raises(ValueError, match="1 of 3 rows have no timestamp in the column 't'"):
+        read_csv_temporal_graph(str(tmp_path / "events.csv"))

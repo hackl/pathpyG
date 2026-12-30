@@ -29,6 +29,34 @@ _number_re = re.compile(r"^\s*[+-]?((\d+\.\d*)|(\.\d+)|(\d+))([eE][+-]?\d+)?\s*$
 _integer_re = re.compile(r"^\s*[+-]?\d+\s*$")
 
 
+# Text that `pandas.to_datetime` reads as a missing date, whatever the format.
+_MISSING_DATES = ["", "NaT", "nat", "NAT", "NaN", "nan", "NAN"]
+
+
+def _check_timestamps(times: pd.Series, column: Any) -> None:
+    """Raise a `ValueError` if a row has no timestamp.
+
+    Args:
+        times: The timestamps as the user gave them.
+        column: The name of the column in the table of the user.
+    """
+    # as objects, because pandas would turn the text into dates for a column of dates
+    is_missing_text = times.astype(object).isin(_MISSING_DATES)
+    is_missing = times.isna() | is_missing_text
+    if is_missing.any():
+        # `dropna` removes only what pandas takes for missing
+        hint = (
+            " Text that stands for a missing timestamp, such as '', has to be replaced by `None` before."
+            if is_missing_text.any()
+            else ""
+        )
+        raise ValueError(
+            f"{is_missing.sum()} of {len(times)} rows have no timestamp in the column {column!r}. Please remove these "
+            "rows from the table before reading the graph, for example in pandas with "
+            f"`df.dropna(subset=[{column!r}])`.{hint}"
+        )
+
+
 def _parse_timestamp(df: pd.DataFrame, timestamp_format: str = "%Y-%m-%d %H:%M:%S", time_rescale: int = 1) -> None:
     """Convert the timestamps in the column `t` of a [DataFrame][pandas.DataFrame] to rescaled numbers.
 
@@ -513,8 +541,9 @@ def df_to_temporal_graph(
             in the DataFrame is used.
 
     Raises:
-        ValueError: If a column is called `index` or `edge_index`, the name under which the graph stores
-            its edges, or if two columns would be stored under the same name, such as `x` and `edge_x`.
+        ValueError: If a row has no timestamp. Also if a column is called `index` or `edge_index`, the name under
+            which the graph stores its edges, or if two columns would be stored under the same name, such as `x`
+            and `edge_x`.
 
     Example:
         ```py
@@ -535,6 +564,7 @@ def df_to_temporal_graph(
 
     # assign column names if no header is present
     no_header = all(isinstance(x, int) for x in df.columns.values.tolist())
+    time_column = "t"
 
     if no_header:
         # interpret first two columns as source and target
@@ -543,11 +573,14 @@ def df_to_temporal_graph(
         # interpret remaining columns as edge attributes
         for i in range(3, len(df.columns.values.tolist())):
             col_names += ["edge_attr_{0}".format(i - 2)]
+        original_names = df.columns.tolist()
         df.columns = col_names
+        time_column = original_names[2]
 
     prefixes = _attribute_prefixes(df, "edge_", {"v", "w", "t"}, {"edge_index"})
 
     # parse the time stamp column "t"
+    _check_timestamps(df["t"], time_column)
     _parse_timestamp(df=df, timestamp_format=timestamp_format, time_rescale=time_rescale)
 
     # optionally remove multiedges

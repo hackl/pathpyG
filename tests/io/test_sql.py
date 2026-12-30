@@ -1,6 +1,7 @@
 """Unit tests for sql.py module."""
 
 import sqlite3
+from contextlib import closing
 from pathlib import Path
 from unittest.mock import patch
 
@@ -241,3 +242,12 @@ class TestReadWriteIntegration:
         # Should be able to delete file if connection is closed
         Path(db_path).unlink()
         assert not Path(db_path).exists()
+
+
+@pytest.mark.parametrize("times", [[1, None], *(["2024-01-01 00:00:00", text] for text in (None, "", "NaT", "nan"))])
+def test_missing_timestamp_names_the_column_in_the_database(tmp_path, times):
+    with closing(sqlite3.connect(tmp_path / "events.db")) as connection:
+        table = pd.DataFrame({"source": ["a", "b"], "target": ["b", "c"], "sent": times})
+        table.to_sql("edges", connection, index=False)
+    with pytest.raises(ValueError, match="1 of 2 rows have no timestamp in the column 'sent'"):
+        read_sql(str(tmp_path / "events.db"), time_name="sent")
