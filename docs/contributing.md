@@ -27,7 +27,7 @@ To ensure version consistency, we use a [Development Container](https://containe
 ??? note "Setup without Dev Containers"
     If you do not want to use Dev Containers, you can also install the dependencies into your virtual Python environment manually. We recommend that you follow the instructions provided on our [getting started](getting_started.md) page. As last step, install the package in editable mode and include the dependencies necessary for testing, documentation and general development:
     ```bash
-    pip install -e '.[dev,test,doc]'
+    pip install -e . --group dev --group test --group doc
     ```
 
 ## Documentation
@@ -146,10 +146,7 @@ pytest -n auto
 ```
 Leave out `-n` for the benchmarks and for the GPU tests below: benchmarks are switched off while tests run in parallel, and several processes would share one GPU.
 
-The tests are located in the `tests/`-directory. We use `pytest-cov` to measure the test coverage and are aiming for 100% coverage with a hard limit of 80%. Tests will fail if the coverage drops below 80%.
-
-!!! todo "Add tests"
-    We are currently only at 60% coverage. So the lines above are currently pure fiction.
+The tests are located in the `tests/`-directory. We use `pytest-cov` to measure the test coverage and are aiming for 100% coverage with a hard limit of 85%. Tests will fail if the coverage drops below 85%.
 
 Test that use a GPU are located in the `tests/gpu`-directory.
 They are currently disabled for CI but can be manually executed with
@@ -159,7 +156,7 @@ pytest -m gpu
 
 ## Benchmarking
 
-For optimal runtime, we continually measure the execution time of our core functions using pytest benchmarks. These benchmarks are located in `tests/benchmarks/` and are unit-tests that utilize the `benchmark` fixture from [`pytest-benchmark`](https://pytest-benchmark.readthedocs.io/en/latest/index.html). All of them are marked with the benchmark decorator (`@pytest.mark.benchmark`) to exclude them from the normal unit-tests. You can run all benchmarks in the command line using
+For optimal runtime, we continually measure the execution time of our core functions using pytest benchmarks. These benchmarks are located in `tests/benchmark/` and are unit-tests that utilize the `benchmark` fixture from [`pytest-benchmark`](https://pytest-benchmark.readthedocs.io/en/latest/index.html). All of them are marked with the benchmark decorator (`@pytest.mark.benchmark`) to exclude them from the normal unit-tests. You can run all benchmarks in the command line using
 ```bash
 pytest -m benchmark
 ```
