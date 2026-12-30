@@ -27,6 +27,21 @@ from pathpyG.utils import unique_rows
 logger = logging.getLogger("root")
 
 
+def _node_mapping(n: int, mapping: IndexMap | None) -> IndexMap:
+    """Return a mapping with an ID for each of the n nodes, so that nodes without edges are kept.
+
+    Args:
+        n: The number of nodes.
+        mapping: The mapping given by the user. The default IDs are strings. A mapping without IDs, as in a
+            graph whose nodes have no IDs, stands for the node indices themselves.
+    """
+    if mapping is None:
+        return IndexMap([str(i) for i in range(n)])
+    if not mapping.has_ids and n > 0:
+        return IndexMap(_np.arange(n))
+    return mapping
+
+
 def max_edges(n: int, directed: bool = False, multi_edges: bool = False, self_loops: bool = False) -> int | float:
     """Returns the maximum number of edges that a directed or undirected network with n nodes can possible have (with or without loops).
 
@@ -96,10 +111,7 @@ def erdos_renyi_gnm(
     edges = set()
     edges_added: int = 0
 
-    if mapping is None:
-        # make sure that we have indices for all n nodes even if not all
-        # nodes have incident edges
-        mapping = IndexMap([str(i) for i in range(n)])
+    mapping = _node_mapping(n, mapping)
 
     # Add m edges at random
     while edges_added < m:
@@ -166,14 +178,11 @@ def erdos_renyi_gnp(
     """
     edges = set()
 
-    if mapping is None:
-        # make sure that we have indices for all n nodes even if not all
-        # nodes have incident edges
-        mapping = IndexMap([str(i) for i in range(n)])
+    mapping = _node_mapping(n, mapping)
 
     # fast handling of special case p = 0
     if p == 0.0:
-        return Graph.from_edge_list([], is_undirected=not directed)
+        return Graph.from_edge_list([], is_undirected=not directed, mapping=mapping)
 
     # connect pairs of nodes with probability p
     for s in range(n):
@@ -443,8 +452,7 @@ def stochastic_block_model(M: _np.matrix, z: _np.ndarray, mapping: Optional[Inde
     n = len(z)
 
     # we can use pre-defined node names, if not given, we use contiguous numbers
-    if mapping is None:
-        mapping = IndexMap([str(i) for i in range(n)])
+    mapping = _node_mapping(n, mapping)
 
     edges = []
 

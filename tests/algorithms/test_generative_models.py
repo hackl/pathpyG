@@ -20,6 +20,7 @@ from pathpyG.algorithms.generative_models import (
     stochastic_block_model,
     watts_strogatz,
 )
+from pathpyG.core.graph import Graph
 from pathpyG.core.index_map import IndexMap
 from pathpyG.statistics.degrees import degree_sequence
 from pathpyG.utils import to_numpy
@@ -97,13 +98,29 @@ def test_erdos_renyi_gnp():
 
 def test_empty_graphs():
     g = erdos_renyi_gnp(n=100, p=0)
-    assert g.n == 0
+    assert g.n == 100
+    assert g.m == 0
 
     g = erdos_renyi_gnm(n=100, m=0)
     assert g.n == 100
 
     g = molloy_reed([])
     assert g.n == 0
+
+
+def test_nodes_without_ids_are_kept():
+    # the nodes of a graph without a mapping are their indices
+    edges = torch.tensor([[0, 1], [1, 2]])
+    for edge_index, m in ((edges, 2), (edges[:, :0], 0)):
+        g = Graph.from_edge_index(edge_index, num_nodes=4)
+        g_m = erdos_renyi_gnm_randomize(g)
+        assert g_m.nodes == [0, 1, 2, 3]
+        assert g_m.m == m
+        assert erdos_renyi_gnp_randomize(g).nodes == [0, 1, 2, 3]
+
+    g = stochastic_block_model(np.zeros((1, 1)), np.array([0, 0, 0]), IndexMap())
+    assert g.nodes == [0, 1, 2]
+    assert g.m == 0
 
 
 def test_molloy_Reed():

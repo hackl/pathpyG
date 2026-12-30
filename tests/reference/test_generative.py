@@ -53,8 +53,6 @@ KNOWN_FAILURES: KnownFailures = {
         (NO_NODES, "gnp_log_likelihood", "empty_u"),
         (NO_NODES, "block_model", "no_nodes"),
         (NO_NODES, "molloy_reed_randomize", "empty_u"),
-        (EDGELESS, "gnp_certain", "p_zero_d p_zero_u"),
-        (EDGELESS, "gnp_randomize", "two_isolated_d two_isolated_u"),
         (EDGELESS, "molloy_reed", "degree_zero only_zeros"),
         (EDGELESS, "molloy_reed_relax", "degree_zero only_zeros"),
         (EDGELESS, "molloy_reed_randomize", "one_node_u two_isolated_u isolated_last_u isolated_first_u"),
