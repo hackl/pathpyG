@@ -229,6 +229,17 @@ def _cyclic_components(A: _sp.sparse.csr_matrix) -> list[_np.ndarray]:
     return [nodes for nodes in components if len(nodes) > 1 or self_loops[nodes].any()]
 
 
+def _largest_eigenvalue(A: _sp.sparse.csr_matrix) -> float:
+    """Return the largest eigenvalue of a non-negative matrix, which is exactly 0 without closed walks.
+
+    The eigenvalues of the matrix are those of its strongly connected components. All eigenvalues of a
+    component are computed with a dense method, because the iterative methods for sparse matrices start
+    from a random vector and fail on some small graphs.
+    """
+    radii = [_np.abs(_np.linalg.eigvals(A[nodes][:, nodes].toarray())).max() for nodes in _cyclic_components(A)]
+    return float(max(radii, default=0.0))
+
+
 def LeichtHolmeNewman_index(graph: Graph, v: str | int, w: str | int, alpha: float) -> float:
     r"""Compute the Leicht-Holme-Newman index between two nodes.
     
@@ -259,16 +270,14 @@ def LeichtHolmeNewman_index(graph: Graph, v: str | int, w: str | int, alpha: flo
     Raises:
         ValueError: If the graph has no closed walk.
     """
-    A = graph.sparse_adj_matrix().tocsr()
+    A = graph.sparse_adj_matrix().tocsr().astype(_np.float64)
     if not _cyclic_components(A):
         raise ValueError(
             "The Leicht-Holme-Newman index is not defined for a graph without a closed walk (no cycle and no "
             "self-loop), because the largest eigenvalue of its adjacency matrix is 0."
         )
-    ev = _sp.sparse.linalg.eigs(A, which="LM", k=2, return_eigenvectors=False)
-    eigenvalues_sorted = _np.sort(_np.absolute(ev))
     m = graph.m
-    lambda_1 = eigenvalues_sorted[1]
+    lambda_1 = _largest_eigenvalue(A)
     D = _sp.sparse.diags(degree_sequence(graph).numpy()).tocsc()
     I = _sp.sparse.identity(graph.n).tocsc()  # noqa: E741
     S = (
@@ -279,4 +288,5 @@ def LeichtHolmeNewman_index(graph: Graph, v: str | int, w: str | int, alpha: flo
         * _sp.sparse.linalg.inv(I - alpha * A / lambda_1)
         * _sp.sparse.linalg.inv(D)
     )
-    return S[graph.mapping.to_idx(v), graph.mapping.to_idx(w)]
+    # For a graph with a single node, scipy returns the inverse as an array and not as a matrix.
+    return _sp.sparse.csc_matrix(S)[graph.mapping.to_idx(v), graph.mapping.to_idx(w)]

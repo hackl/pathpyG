@@ -26,8 +26,6 @@ def _known(measures: str, specs: str, reason: str) -> dict[tuple[str, str], str]
     return {(measure, spec): reason for measure in measures.split() for spec in specs.split()}
 
 
-_TOO_SMALL = "0.3.3 block 3: TypeError for graphs with fewer than four nodes (asks scipy's eigs for two eigenvalues)"
-
 KNOWN_FAILURES: KnownFailures = {
     **_known(
         "inverse_path_length common_neighbors overlap jaccard adamic_adar cosine katz",
@@ -66,12 +64,6 @@ KNOWN_FAILURES: KnownFailures = {
         "0.3.3 block 3: RuntimeError (singular degree matrix) for every pair if one node is isolated",
     ),
     **_known(
-        "leicht_holme_newman",
-        "edge_u path3_u triangle_u self_loop_u parallel_u",
-        _TOO_SMALL,
-    ),
-    **_known("leicht_holme_newman_directed", "triangle_d self_loop_d bidirectional_d", _TOO_SMALL),
-    **_known(
         "leicht_holme_newman_divergent",
         "edge_u path3_u triangle_d triangle_u star_u diamond_u complete4_u isolated_last_u isolated_first_u "
         "two_components_u self_loop_d self_loop_u parallel_u toy_d toy_u int_ids_u bidirectional_d cycle_tail_d",
@@ -81,8 +73,6 @@ KNOWN_FAILURES: KnownFailures = {
 
 #: Tolerance for the measures that pathpyG derives from its adjacency matrix in single precision.
 SINGLE = 1e-5
-#: The Leicht-Holme-Newman index divides by 1 - alpha, which enlarges the error of the eigenvalue.
-SINGLE_EIGENVALUE = 1e-4
 
 EMPTY = [spec for spec in zoo.static() if not spec.nodes]
 NOT_EMPTY = zoo.static(min_nodes=1)
@@ -98,12 +88,6 @@ SHARED_SUCCESSORS = zoo.GraphSpec(
     (("a", "c"), ("a", "d"), ("b", "c"), ("b", "d"), ("c", "a"), ("c", "b"), ("d", "a"), ("d", "b"), ("d", "c")),
     True,
 )
-
-#: pathpyG fails at random on these two: scipy's eigs starts from a random vector that cannot be
-#: seeded from outside and often returns the eigenvalues 0 and 0. The share of failing calls may
-#: differ between platforms, so a strict expected failure is not possible. Add them with the fix.
-LEICHT_HOLME_NEWMAN_RANDOM = {"complete4_u", "cycle_tail_d"}
-LEICHT_HOLME_NEWMAN = [spec for spec in CYCLIC if spec.name not in LEICHT_HOLME_NEWMAN_RANDOM]
 
 #: The outcome of a call that raises a ValueError.
 REFUSED = "ValueError"
@@ -159,8 +143,8 @@ SPECS = {
     "katz_acyclic": ACYCLIC,
     "katz_divergent": CYCLIC,
     "katz_at_limit": CYCLIC,
-    "leicht_holme_newman": [spec for spec in LEICHT_HOLME_NEWMAN if not spec.directed],
-    "leicht_holme_newman_directed": [spec for spec in LEICHT_HOLME_NEWMAN if spec.directed],
+    "leicht_holme_newman": [spec for spec in CYCLIC if not spec.directed],
+    "leicht_holme_newman_directed": [spec for spec in CYCLIC if spec.directed],
     "leicht_holme_newman_divergent": CYCLIC,
     # The index is not defined without a closed walk.
     "leicht_holme_newman_acyclic": ACYCLIC,
@@ -297,7 +281,7 @@ def test_leicht_holme_newman(spec):
     for alpha in (0.2, 0.9):
         value = adapter_similarities.similarity_leicht_holme_newman(spec, pairs, alpha)
         graphs = [spec, oracle.without_parallel_edges(spec)] if spec.has_parallel_edges else [spec]
-        _assert_one_of(value, [oracle.leicht_holme_newman(s, pairs, alpha) for s in graphs], SINGLE_EIGENVALUE)
+        _assert_one_of(value, [oracle.leicht_holme_newman(s, pairs, alpha) for s in graphs])
 
 
 @_specs("leicht_holme_newman_directed")
@@ -310,7 +294,7 @@ def test_leicht_holme_newman_of_a_directed_graph(spec):
         total = oracle.leicht_holme_newman(spec, pairs, alpha)
         out_and_in = oracle.leicht_holme_newman(spec, pairs, alpha, out_and_in=True)
         undefined = {pair: value[pair] for pair in pairs if pair not in out_and_in}
-        _assert_one_of(value, [total, {**out_and_in, **undefined}, dict.fromkeys(pairs, REFUSED)], SINGLE_EIGENVALUE)
+        _assert_one_of(value, [total, {**out_and_in, **undefined}, dict.fromkeys(pairs, REFUSED)])
 
 
 @_specs("leicht_holme_newman_divergent")

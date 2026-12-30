@@ -2,6 +2,7 @@ from __future__ import annotations
 
 import numpy as _np
 
+from pathpyG.core.graph import Graph
 from pathpyG.statistics.node_similarities import (
     LeichtHolmeNewman_index,
     adamic_adar_index,
@@ -44,6 +45,12 @@ def test_cosine_similarity(toy_example_graph):
 def test_LeichtHolmeNewman_index(toy_example_graph):
     assert _np.isclose(LeichtHolmeNewman_index(toy_example_graph, "e", "g", alpha=0.02), 0.0013079553726262417)
     assert _np.isclose(LeichtHolmeNewman_index(toy_example_graph, "e", "g", alpha=0.2), 0.14353902083713282)
+
+
+def test_LeichtHolmeNewman_index_of_a_single_node():
+    # m = 1, largest eigenvalue 1, degree 2 (in and out): 2 * 1 * 1 / (2 * 2) / (1 - 0.5)
+    graph = Graph.from_edge_list([("a", "a")])
+    assert _np.isclose(LeichtHolmeNewman_index(graph, "a", "a", alpha=0.5), 1.0)
 
 
 def test_katz_index(toy_example_graph):
