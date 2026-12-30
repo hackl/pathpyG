@@ -229,6 +229,8 @@ def erdos_renyi_gnp_likelihood(p: float, graph: Graph) -> float:
 def erdos_renyi_gnp_log_likelihood(p: float, graph: Graph) -> float:
     """Calculate the log-likelihood of parameter p for a G(n,p) model and a given undirected graph.
 
+    This is the natural logarithm of the value that `erdos_renyi_gnp_likelihood` returns.
+
     Args:
         p: The link probability.
         graph: The undirected graph.
@@ -239,7 +241,8 @@ def erdos_renyi_gnp_log_likelihood(p: float, graph: Graph) -> float:
     if graph.is_directed():
         logger.error("erdos_renyi_gnp_log_likelihood does not support directed graphs")
         raise NotImplementedError("erdos_renyi_gnp_log_likelihood does not support directed graphs")
-    return graph.m * _np.log10(p) + (scipy.special.binom(graph.n, 2) - (graph.m)) * _np.log10(1 - p)
+    # a factor 0 in front of the logarithm gives 0, also where the logarithm is -inf
+    return scipy.special.xlogy(graph.m, p) + scipy.special.xlog1py(scipy.special.binom(graph.n, 2) - graph.m, -p)
 
 
 def erdos_renyi_gnp_mle(graph: Graph) -> float:
