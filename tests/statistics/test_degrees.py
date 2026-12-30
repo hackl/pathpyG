@@ -137,3 +137,11 @@ def test_degree_generating_function(simple_graph):
     assert (torch.isclose(y, torch.tensor([0, 0.275, 1.0]))).all()
     with pytest.raises(TypeError):
         degree_generating_function(simple_graph, x="invalid_type")
+
+def test_statistics_accept_a_plain_edge_index():
+    edges = [("a", "b"), ("b", "c"), ("c", "a"), ("a", "c"), ("c", "d")]
+    graph, plain = Graph.from_edge_list(edges), Graph.from_edge_list(edges)
+    plain.data.edge_index = plain.data.edge_index.as_tensor().clone()
+    assert degree_assortativity(plain, mode="in") == degree_assortativity(graph, mode="in")
+    expected = mean_neighbor_degree(graph, mode="out", exclude_backlink=True)
+    assert mean_neighbor_degree(plain, mode="out", exclude_backlink=True) == expected

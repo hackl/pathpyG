@@ -20,9 +20,6 @@ def known(reason: str, measures: str, names: str) -> dict[tuple[str, str], str]:
 
 
 NO_GRAPH = "0.3.3 block 2: IndexMap([]) raises an IndexError, so a graph without nodes cannot be built from its IDs"
-OUT_OF_RANGE = "0.3.2: the formula for undirected graphs is applied to a directed graph (results down to -9.5)"
-NO_VARIANCE = "0.3.2: ZeroDivisionError instead of nan if the degrees at one end are all equal or there is no edge"
-SINGLE_PRECISION = "0.3.2: sums in single precision cancel, 0.0320 instead of 0.0129"
 NO_EDGE = "0.3.3 block 3: ZeroDivisionError for a graph without edges (the result is to be decided)"
 BACKLINK_DEFINITION = (
     "0.3.3 block 3: the modes follow different readings of 'exclude the backlink' (one reading for all modes is needed)"
@@ -33,33 +30,6 @@ INTEGER = "0.3.3 block 3: TypeError for an integer x, although 1.0 is accepted"
 
 KNOWN_FAILURES: KnownFailures = {
     **known(NO_GRAPH, "sequence in, sequence out, sequence total", "empty_d empty_u"),
-    # degree assortativity
-    **known(OUT_OF_RANGE, "assortativity in", "diamond_d complete4_d parallel_d toy_d int_ids_d"),
-    **known(
-        OUT_OF_RANGE,
-        "assortativity out",
-        "diamond_d complete4_d self_loop_d parallel_d toy_d int_ids_d bidirectional_d cycle_tail_d",
-    ),
-    **known(
-        OUT_OF_RANGE,
-        "assortativity total",
-        "path3_d star_d self_loop_d isolated_last_d isolated_first_d two_components_d parallel_d toy_d int_ids_d "
-        "bidirectional_d two_sources_d cycle_tail_d",
-    ),
-    **known(
-        NO_VARIANCE,
-        "assortativity in, assortativity out, assortativity total",
-        "one_node_d one_node_u two_isolated_d two_isolated_u edge_d edge_u triangle_d triangle_u diamond_u complete4_u "
-        "reciprocal_triangle_d",
-    ),
-    **known(
-        NO_VARIANCE,
-        "assortativity in, assortativity out",
-        "path3_d star_d isolated_last_d isolated_first_d two_components_d two_sources_d",
-    ),
-    **known(NO_VARIANCE, "assortativity in", "self_loop_d bidirectional_d cycle_tail_d"),
-    **known(NO_VARIANCE, "assortativity total", "diamond_d complete4_d"),
-    **known(SINGLE_PRECISION, "assortativity in, assortativity out, assortativity total", "nearly_regular_u"),
     # mean neighbour degree
     **known(
         NO_EDGE,

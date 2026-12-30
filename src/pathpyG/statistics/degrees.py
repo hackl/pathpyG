@@ -231,7 +231,8 @@ def degree_central_moment(graph: Graph, k: int = 1, mode: str = "total") -> floa
 def degree_assortativity(graph: Graph, mode: str = "total") -> float:
     r"""Calculate the degree assortativity coefficient of the [graph][pathpyG.core.graph.Graph].
 
-    The degree assortativity coefficient $r$ of a [graph][pathpyG.core.graph.Graph] $G=(V, E)$ is defined as
+    The degree assortativity coefficient $r$ is the Pearson correlation between the degrees at the two ends of an edge.
+    For an undirected [graph][pathpyG.core.graph.Graph] $G=(V, E)$ it is defined as
 
     $$
     r = \frac{\sum_{i,j} \left(A_{ij} - d_i d_j / (2m)\right) d_i d_j}{\sum_{i,j} \left(d_i \delta_{ij} - d_i d_j / (2m)\right) d_i d_j}
@@ -239,16 +240,34 @@ def degree_assortativity(graph: Graph, mode: str = "total") -> float:
 
     with the adjacency matrix $A$, the degree $d_i$ of node $i$, the number of edges [$m$][pathpyG.core.graph.Graph.m] and the Kronecker delta $\delta_{ij}$.
 
-    For computational reasons, we calculate the coefficient as follows:
+    For a directed graph, the correlation runs along the edges, from the source to the target of each edge, with the
+    degree in the same mode at both ends:
 
     $$
-    r = \frac{S_1S_e - S_2^2}{S_1S_3 - S_2^2}
+    r = \frac{\sum_{(i,j) \in E} (d_i - \bar{d}_s)(d_j - \bar{d}_t)}
+    {\sqrt{\sum_{(i,j) \in E} (d_i - \bar{d}_s)^2} \sqrt{\sum_{(i,j) \in E} (d_j - \bar{d}_t)^2}}
     $$
 
-    where $S_l = \sum_{i} d_i^l$ for $l=1,2,3$ and $S_e = \sum_{(i,j) \in E} d_i d_j$.
+    where $d_i$ is the degree of node $i$ in mode 'in', 'out' or 'total' (in-degree plus out-degree), $\bar{d}_s$ is the
+    mean of $d_i$ over the sources of all edges, and $\bar{d}_t$ is the mean of $d_j$ over the targets of all edges.
+    An undirected graph gives the same value as the directed graph that contains each of its edges in both directions.
+
+    The coefficient is undefined (0/0) and `nan` is returned if the graph has no edges or if the degrees at one end of
+    the edges are all equal, for example in a regular graph or in a directed star.
+
+    Note:
+        For a directed graph `G`, `networkx` gives the same values with the following calls:
+
+        - 'in': `degree_assortativity_coefficient(G, x="in", y="in")`
+        - 'out': `degree_assortativity_coefficient(G, x="out", y="out")`
+        - 'total': `numeric_assortativity_coefficient(G, "degree")`, where the node attribute `degree` holds the
+          in-degree plus the out-degree of each node
+
+        The default of `degree_assortativity_coefficient` for a directed graph is `x="out", y="in"`. This is a different
+        measure, which correlates the out-degree of the source with the in-degree of the target.
 
     ??? reference
-        You can find the defintions above with further explanations in Equations (10.27) and (10.28) in Chapter 10.7 in *Networks*[^1] by Mark Newman.
+        You can find the definition for undirected graphs with further explanations in Equations (10.27) and (10.28) in Chapter 10.7 in *Networks*[^1] by Mark Newman.
 
     [^1]: *Newman, M. E. J. Networks. (Oxford University Press, 2018). doi:10.1093/oso/9780198805090.001.0001.*
 
@@ -257,18 +276,20 @@ def degree_assortativity(graph: Graph, mode: str = "total") -> float:
         mode:  'in', 'out' or 'total' for directed graphs, ignored for undirected graphs
 
     Returns:
-        float: The degree assortativity coefficient of the graph
+        float: The degree assortativity coefficient of the graph, or `nan` if it is undefined
     """
-    degree_seq = degree_sequence(graph, mode=mode).float()
-    S_1 = torch.sum(degree_seq).item()
-    S_2 = torch.sum(degree_seq**2).item()
-    S_3 = torch.sum(degree_seq**3).item()
-    S_e = torch.sum(degree_seq[graph.data.edge_index[0]] * degree_seq[graph.data.edge_index[1]]).item()
+    edge_index = _as_tensor(graph.data.edge_index).cpu()
+    # double precision, because the degrees may hardly vary; on the CPU, because not every device has it
+    degree_seq = degree_sequence(graph, mode=mode).cpu().double()
+    # an undirected graph stores every edge in both directions
+    source, target = degree_seq[edge_index[0]], degree_seq[edge_index[1]]
 
-    numerator = S_1 * S_e - S_2**2
-    denominator = S_1 * S_3 - S_2**2
+    if len(source) == 0 or source.min() == source.max() or target.min() == target.max():
+        return float("nan")
 
-    return numerator / denominator
+    source, target = source - source.mean(), target - target.mean()
+    covariance = torch.sum(source * target).item()
+    return covariance / (torch.sum(source**2).item() * torch.sum(target**2).item()) ** 0.5
 
 
 def degree_generating_function(
