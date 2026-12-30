@@ -136,3 +136,11 @@ def test_parameters_of_the_list_are_joined_and_encoded(monkeypatch, parameters, 
     monkeypatch.setattr("urllib.request.urlopen", lambda url: addresses.append(url) or io.BytesIO(b"[]"))
     list_netzschleuder_records(**parameters)
     assert addresses == [f"https://networks.skewed.de/api/nets{query}"]
+
+
+@pytest.mark.parametrize("time_attr", ["tyme", ""])
+def test_time_attr_that_is_no_column_is_refused(netzschleuder, time_attr):
+    netzschleuder("# source, target, t, weight\n0, 1, 20, 3\n1, 2, 40, 5\n", "# index\n0\n1\n2\n")
+    with pytest.raises(ValueError, match=rf"no attribute '{time_attr}'.*\['t', 'weight'\]"):
+        read_netzschleuder_graph("data", time_attr=time_attr)
+    assert read_netzschleuder_graph("data", time_attr="t").data.time.tolist() == [20, 40]

@@ -114,8 +114,9 @@ def read_netzschleuder_graph(
         Graph or TemporalGraph object
 
     Raises:
-        ValueError: If a row has no timestamp in the column `time_attr`. Such a record can be downloaded and read
-            with pandas, and passed to `df_to_temporal_graph` without these rows.
+        ValueError: If the edges have no attribute `time_attr`, or if a row has no timestamp in this column. In
+            the second case, the files of the record can be downloaded, read with pandas, and passed to
+            `df_to_temporal_graph` without these rows.
     """
     # build URL
     try:
@@ -156,8 +157,13 @@ def read_netzschleuder_graph(
                     # rename columns
                     edges.rename(columns={"# source": "v", "target": "w"}, inplace=True)
                     if timestamps:
-                        if time_attr in edges:
-                            _check_timestamps(edges[time_attr], time_attr)
+                        attributes = [column for column in edges.columns if column not in ("v", "w")]
+                        if time_attr not in attributes:
+                            raise ValueError(
+                                f"The edges of the network have no attribute {time_attr!r} that can be used as "
+                                f"`time_attr`. Their attributes are {attributes}."
+                            )
+                        _check_timestamps(edges[time_attr], time_attr)
                         edges.rename(columns={time_attr: "t"}, inplace=True)
 
                     # construct graph and assign edge attributes
