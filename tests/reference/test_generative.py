@@ -23,8 +23,6 @@ from .checks import KnownFailures, assert_no_stale_entries, assert_same, cases
 # where each error is fixed and what is wrong
 NO_NODES = "0.3.3 block 2: a graph without nodes cannot be constructed, IndexMap([]) raises IndexError"
 NO_NODES_NO_EDGE = "0.3.3 block 3: division by zero possible edges, once IndexMap([]) no longer raises IndexError"
-EDGELESS = "0.3.2: a graph without edges, or in Molloy-Reed a node without edges, loses its nodes"
-NODE_ORDER = "0.3.2: Molloy-Reed sorts the nodes instead of keeping the given order"
 NODE_IDS = "0.3.2: node_ids of the wrong length are discarded without an error"
 WS_FLIPS = "0.3.2: the directed model flips replacement edges, so that out-degrees differ from s"
 WS_FLIPS_ENDLESS = "0.3.2: the directed model flips replacement edges until a node has no free target, and never ends"
@@ -51,14 +49,6 @@ KNOWN_FAILURES: KnownFailures = {
         (NO_NODES, "gnp_log_likelihood", "empty_u"),
         (NO_NODES, "block_model", "no_nodes"),
         (NO_NODES, "molloy_reed_randomize", "empty_u"),
-        (EDGELESS, "molloy_reed", "degree_zero only_zeros"),
-        (EDGELESS, "molloy_reed_relax", "degree_zero only_zeros"),
-        (EDGELESS, "molloy_reed_randomize", "one_node_u two_isolated_u isolated_last_u isolated_first_u"),
-        (EDGELESS, "k_regular", "k_0"),
-        (NODE_ORDER, "molloy_reed", "unsorted_ids unsorted_int_ids"),
-        (NODE_ORDER, "molloy_reed_relax", "unsorted_ids unsorted_int_ids"),
-        (NODE_ORDER, "molloy_reed_randomize", "unsorted_star_u"),
-        (NODE_ORDER, "k_regular", "unsorted_ids"),
         (NODE_IDS, "refused", "molloy_reed_ids_length k_regular_ids_length"),
         (MULTIEDGE, "molloy_reed_multi", "four_of_degree_2 six_of_degree_4"),
         (WS_FLIPS, "ws_own_edges", "no_parallel no_loops simple"),

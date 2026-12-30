@@ -129,6 +129,12 @@ def test_molloy_Reed():
     assert (degree_sequence(g) == np.array([2., 4., 3., 4., 3.])).all()
 
 
+def test_molloy_reed_repeated_node_ids():
+    for degrees in ([1, 1, 1, 1], [2, 2, 2, 2]):
+        with pytest.raises(ValueError, match="not unique"):
+            molloy_reed(degrees, node_ids=["a", "b", "c", "c"])
+
+
 def test_erdos_renyi_gnm_randomize():
     n = 100
     m = 200

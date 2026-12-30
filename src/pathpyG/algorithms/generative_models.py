@@ -530,7 +530,7 @@ def molloy_reed(
             add them to the network. This implies that the generated graph may not
             have exactly `#!python sum(degree_sequence)/2` edges, but it ensures that the algorithm
             always finishes.
-        node_ids : Optional list of node IDs that will be used for Indexmapping.
+        node_ids: Optional list of node IDs, in the order of `degree_sequence`. The default is 0, 1, ...
 
     Examples:
         Generate random undirected network with given degree sequence
@@ -564,6 +564,10 @@ def molloy_reed(
         for i in range(n):
             node_ids.append(i)
 
+    # the mapping keeps the order of the nodes and the nodes without edges; there is no IndexMap without IDs.
+    # It refuses repeated IDs, with which the loop below might never end
+    mapping = IndexMap(list(node_ids)) if n > 0 else None
+
     # generate edge stubs based on degree sequence
     stubs: list = []
     for i in range(n):
@@ -589,7 +593,7 @@ def molloy_reed(
             stubs.remove(v)
             stubs.remove(w)
 
-    return Graph.from_edge_list(edges).to_undirected()
+    return Graph.from_edge_list(edges, mapping=mapping).to_undirected()
 
 
 def molloy_reed_randomize(graph: Graph) -> Optional[Graph]:
