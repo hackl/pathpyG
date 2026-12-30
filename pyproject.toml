@@ -65,6 +65,7 @@ test = [
     "pytest-cov",  # Code coverage plugin for pytest
     "pytest-mock", # Mocking plugin for pytest
     "pytest-benchmark", # Benchmarking plugin for pytest
+    "pytest-xdist", # Runs the tests on several cores (pytest -n auto)
 ]
 
 dev = [

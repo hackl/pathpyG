@@ -140,6 +140,12 @@ We are using `pytest` for testing. You can run the tests locally with the follow
 ```bash
 pytest
 ```
+The full run takes a few minutes on one core. To use all cores of your machine, add `-n auto` (from `pytest-xdist`, which is installed with the test dependencies):
+```bash
+pytest -n auto
+```
+Leave out `-n` for the benchmarks and for the GPU tests below: benchmarks are switched off while tests run in parallel, and several processes would share one GPU.
+
 The tests are located in the `tests/`-directory. We use `pytest-cov` to measure the test coverage and are aiming for 100% coverage with a hard limit of 80%. Tests will fail if the coverage drops below 80%.
 
 !!! todo "Add tests"
