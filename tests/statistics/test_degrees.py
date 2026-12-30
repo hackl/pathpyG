@@ -28,6 +28,17 @@ def test_degree_sequence_directed(toy_example_graph_directed):
     assert (seq_total == torch.tensor([2.0, 3.0, 2.0, 4.0, 2.0, 3.0, 2.0])).all()
 
 
+def test_unknown_mode_names_all_modes(toy_example_graph_directed):
+    for function in (degree_sequence, mean_neighbor_degree, degree_assortativity):
+        with pytest.raises(ValueError, match="mode must be 'in', 'out' or 'total', got 'bogus'"):
+            function(toy_example_graph_directed, mode="bogus")
+
+
+def test_mode_is_ignored_for_undirected_graphs(simple_graph):
+    for function in (mean_degree, mean_neighbor_degree, degree_assortativity):
+        assert function(simple_graph, mode=None) == function(simple_graph)
+
+
 def test_degree_distribution(simple_graph):
     dist = degree_distribution(simple_graph)
     assert dist[0] == 0.0

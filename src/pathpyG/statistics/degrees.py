@@ -37,7 +37,13 @@ def degree_sequence(graph: Graph, mode: str = "total") -> torch.Tensor:
 
     Returns:
         torch.Tensor: A tensor containing the degree sequence
+
+    Raises:
+        ValueError: If the graph is directed and `mode` is neither 'in', 'out' nor 'total'
     """
+    if mode not in ("in", "out", "total") and graph.is_directed():
+        raise ValueError(f"mode must be 'in', 'out' or 'total', got {mode!r}")
+
     if mode == "total":
         if graph.is_directed():
             return graph.degrees(mode="in", return_tensor=True) + graph.degrees(mode="out", return_tensor=True)  # type: ignore[operator]
