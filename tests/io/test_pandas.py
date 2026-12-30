@@ -1200,3 +1200,13 @@ def test_warning_names_the_line_of_the_user(reader, tmp_path):
         else:
             read_sql(str(tmp_path / "events.db"), source_name="v", target_name="w", time_name="t", **options)
     assert [warning.filename for warning in record if warning.category is UserWarning] == [__file__]
+
+
+@pytest.mark.filterwarnings("error")
+@pytest.mark.parametrize("unit", ["s", "ms", "us", "ns"])
+def test_timestamps_do_not_depend_on_the_unit_of_the_dates(unit):
+    # protects what was right before
+    dates = pd.to_datetime(["2024-01-01 00:00:05", "2024-01-01 00:00:00", "2024-01-02 00:00:00"])
+    df = pd.DataFrame({"v": ["a", "b", "c"], "w": ["b", "c", "a"], "t": dates.astype(f"datetime64[{unit}]")})
+    assert str(df["t"].dtype) == f"datetime64[{unit}]"
+    assert df_to_temporal_graph(df).temporal_edges == [("b", "c", 0), ("a", "b", 5), ("c", "a", 86400)]
