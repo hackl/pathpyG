@@ -1,5 +1,7 @@
 """Iterator interface for rolling time window analysis in temporal graphs."""
 
+from pathpyG.core.temporal_graph import TemporalGraph
+
 
 class RollingTimeWindow:
     """An iterable rolling time window that can be used to perform time slice analysis of temporal graphs.
@@ -7,7 +9,7 @@ class RollingTimeWindow:
     The object can be iterated once. Create a new object for another pass over the windows.
     """
 
-    def __init__(self, temporal_graph, window_size, step_size=1, return_window=False, weighted=True):
+    def __init__(self, temporal_graph: TemporalGraph, window_size, step_size=1, return_window=False, weighted=True):
         """Initialize RollingTimeWindow.
         
         Initialize a RollingTimeWindow instance that can be used to
@@ -54,7 +56,10 @@ class RollingTimeWindow:
         """Return the next time-slice network in the rolling time window sequence."""
         if self.current_time <= self.g.end_time:
             time_window = (self.current_time, self.current_time + self.window_size)
-            s = self.g.to_static_graph(weighted=self.weighted, time_window=time_window)
+            s = self.g.to_static_graph(
+                weighted=self.weighted,
+                time_window=time_window,  # type: ignore[arg-type]  # the window can also have floating-point limits
+            )
             self.current_time += self.step_size
             if self.return_window:
                 return s, time_window

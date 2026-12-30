@@ -4,7 +4,7 @@ import numpy as _np
 import scipy as _sp
 
 from pathpyG.algorithms.shortest_paths import shortest_paths_dijkstra
-from pathpyG.core.graph import Graph
+from pathpyG.core.graph import Graph, _refuse_temporal_graph
 from pathpyG.statistics.degrees import degree_sequence
 
 
@@ -28,6 +28,7 @@ def inverse_path_length(graph: Graph, v: str | int, w: str | int) -> float:
     Returns:
         The inverse path length similarity between nodes `v` and `w`.
     """
+    _refuse_temporal_graph(graph, "inverse_path_length")
     dist, _ = shortest_paths_dijkstra(graph)
     d = dist[graph.mapping.to_idx(v), graph.mapping.to_idx(w)]
     if d == 0:
@@ -51,6 +52,7 @@ def common_neighbors(graph: Graph, v: str | int, w: str | int) -> float:
     Returns:
         The number of common neighbors between nodes `v` and `w`.
     """
+    _refuse_temporal_graph(graph, "common_neighbors")
     N_v = set([x for x in graph.successors(v)])
     N_w = set([x for x in graph.successors(w)])
     return len(N_v.intersection(N_w))
@@ -75,6 +77,7 @@ def overlap_coefficient(graph: Graph, v: str | int, w: str | int) -> float:
     Returns:
         The overlap coefficient between nodes `v` and `w`.
     """
+    _refuse_temporal_graph(graph, "overlap_coefficient")
     N_v = set([x for x in graph.successors(v)])
     N_w = set([x for x in graph.successors(w)])
     return len(N_v.intersection(N_w)) / min(len(N_v), len(N_w))
@@ -104,6 +107,7 @@ def jaccard_similarity(graph: Graph, v: str | int, w: str | int) -> float:
     Returns:
         The Jaccard similarity between nodes `v` and `w`.
     """
+    _refuse_temporal_graph(graph, "jaccard_similarity")
     N_v = set([x for x in graph.successors(v)])
     N_w = set([x for x in graph.successors(w)])
     intersection = N_v.intersection(N_w)
@@ -141,6 +145,7 @@ def adamic_adar_index(graph: Graph, v: str | int, w: str | int) -> float:
     Returns:
         The Adamic-Adar index between nodes `v` and `w`.
     """
+    _refuse_temporal_graph(graph, "adamic_adar_index")
     A = 0
     N_v = set([x for x in graph.successors(v)])
     N_w = set([x for x in graph.successors(w)])
@@ -174,6 +179,7 @@ def cosine_similarity(graph: Graph, v: str | int, w: str | int) -> float:
     Returns:
         The cosine similarity between nodes `v` and `w`.
     """
+    _refuse_temporal_graph(graph, "cosine_similarity")
     out_degrees = graph.out_degrees
     if out_degrees[v] == 0 or out_degrees[w] == 0:  # type: ignore[index]
         return 0
@@ -217,6 +223,7 @@ def katz_index(graph: Graph, v: str | int, w: str | int, beta: float) -> float:
         ValueError: If `beta` is $1 / \lambda_1$ or more, also for pairs whose own series converges. A `beta`
             that is smaller by a relative difference of at most $10^{-9}$ counts as equal to the limit.
     """
+    _refuse_temporal_graph(graph, "katz_index")
     A = graph.sparse_adj_matrix().tocsr().astype(_np.float64)
     # The tolerance covers the rounding of the eigenvalue and of a beta such as 1 / 3.
     # The largest eigenvalue is at most the largest row sum and the largest column sum. Computing it takes long for
@@ -294,6 +301,7 @@ def LeichtHolmeNewman_index(graph: Graph, v: str | int, w: str | int, alpha: flo
     Raises:
         ValueError: If `alpha` is 1 or more, or if the graph has no closed walk.
     """
+    _refuse_temporal_graph(graph, "LeichtHolmeNewman_index")
     if alpha >= 1:
         raise ValueError(
             f"alpha must be smaller than 1, got {alpha}: the series of the Leicht-Holme-Newman index diverges otherwise."

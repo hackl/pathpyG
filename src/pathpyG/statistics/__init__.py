@@ -1,7 +1,8 @@
 """Functions to compute various graph statistics.
 
 The functions in this module allow to compute
-various statistics on graphs
+various statistics on static graphs. A temporal graph raises a `TypeError`;
+convert it to a static graph first.
 
 Example:
     ```py

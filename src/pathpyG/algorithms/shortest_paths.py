@@ -7,7 +7,7 @@ in static networks.
 import numpy as _np
 from scipy.sparse.csgraph import dijkstra
 
-from pathpyG.core.graph import Graph
+from pathpyG.core.graph import Graph, _refuse_temporal_graph
 
 
 def shortest_paths_dijkstra(graph: Graph) -> tuple[_np.ndarray, _np.ndarray]:
@@ -19,6 +19,7 @@ def shortest_paths_dijkstra(graph: Graph) -> tuple[_np.ndarray, _np.ndarray]:
     Returns:
         tuple[np.ndarray, np.ndarray]: A tuple containing the distance matrix and the predecessor matrix.
     """
+    _refuse_temporal_graph(graph, "shortest_paths_dijkstra")
     m = graph.sparse_adj_matrix()
     dist, pred = dijkstra(m, directed=graph.is_directed(), return_predecessors=True, unweighted=True)
     return dist, pred
@@ -33,6 +34,7 @@ def diameter(graph: Graph) -> float:
     Returns:
         float: The diameter of the graph.
     """
+    _refuse_temporal_graph(graph, "diameter")
     m = graph.sparse_adj_matrix()
     dist = dijkstra(m, directed=graph.is_directed(), return_predecessors=False, unweighted=True)
     return _np.max(dist)
@@ -47,6 +49,7 @@ def avg_path_length(graph: Graph) -> float:
     Returns:
         float: The average path length of the graph.
     """
+    _refuse_temporal_graph(graph, "avg_path_length")
     m = graph.sparse_adj_matrix()
     dist = dijkstra(m, directed=graph.is_directed(), return_predecessors=False, unweighted=True)
     return _np.sum(dist) / (graph.n * (graph.n - 1))

@@ -28,6 +28,9 @@ Example:
     bw_s = pp.algorithms.centrality.closeness_centrality(static_graph)
     ```
 
+Functions whose names start with `temporal_` take a temporal graph. All other functions take a static graph and
+raise a `TypeError` for a temporal graph.
+
 Centralities that this module does not define, such as `degree_centrality` or `katz_centrality`, are computed
 by the `networkx` function of the same name. For these functions:
 
@@ -56,7 +59,7 @@ from tqdm import tqdm
 
 from pathpyG.algorithms.temporal import temporal_shortest_paths
 from pathpyG.core.event_graph import EventGraph
-from pathpyG.core.graph import Graph, _as_tensor, _stacklevel_of_caller
+from pathpyG.core.graph import Graph, _as_tensor, _refuse_temporal_graph, _stacklevel_of_caller
 from pathpyG.core.path_data import PathData
 from pathpyG.core.temporal_graph import TemporalGraph
 from pathpyG.utils import to_numpy
@@ -90,6 +93,7 @@ def map_to_nodes(graph: Graph, centralities: Dict) -> Dict:
         {'a': 0.5, 'b': 2.7, 'c': 0.3}
         ```
     """
+    _refuse_temporal_graph(graph, "map_to_nodes")
     return {graph.mapping.to_id(i): centralities[i] for i in centralities}
 
 
@@ -121,6 +125,7 @@ def betweenness_centrality(graph: Graph, sources: list[str] | None = None) -> di
         bw = pp.algorithms.centrality.betweenness_centrality(graph)
         ```
     """
+    _refuse_temporal_graph(graph, "betweenness_centrality")
     bw: dict[str, float] = dict.fromkeys(graph.nodes, 0.0)
 
     if sources is None:
@@ -429,8 +434,7 @@ def __getattr__(name: str) -> Any:
     def wrapper(*args: Any, **kwargs: Any) -> Any:
         if len(args) == 0:
             raise RuntimeError(f"Did not find method {name} with no arguments")
-        if isinstance(args[0], TemporalGraph):
-            raise NotImplementedError(f"Missing implementation of {name} for temporal graphs")
+        _refuse_temporal_graph(args[0], name)
         # if first argument is of type Graph, delegate to networkx function
         if isinstance(args[0], Graph):
             as_undirected = args[0].is_undirected() and name not in _DIRECTED_ONLY
