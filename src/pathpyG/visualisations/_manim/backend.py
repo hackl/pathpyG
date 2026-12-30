@@ -29,6 +29,7 @@ import logging
 import os
 import shutil
 import subprocess
+import warnings
 import webbrowser
 from pathlib import Path
 
@@ -36,6 +37,7 @@ from manim import WHITE
 from manim import config as manim_config
 
 from pathpyG import config
+from pathpyG.core.graph import _stacklevel_of_caller
 from pathpyG.visualisations._manim.temporal_graph_scene import TemporalGraphScene
 from pathpyG.visualisations.pathpy_plot import PathPyPlot
 from pathpyG.visualisations.plot_backend import PlotBackend
@@ -134,10 +136,15 @@ class ManimBackend(PlotBackend):
             5. **Cleanup**: Return paths for further processing and returns to original directory
         """
         temp_dir, current_dir = prepare_tempfile()
-        manim_config.media_dir = temp_dir
-        manim_config.output_file = "default.mp4"
-        self.scene = TemporalGraphScene(data=self.data, config=self.config, show_labels=self.show_labels)
-        self.scene.render()
+        try:
+            manim_config.media_dir = temp_dir
+            manim_config.output_file = "default.mp4"
+            self.scene = TemporalGraphScene(data=self.data, config=self.config, show_labels=self.show_labels)
+            self.scene.render()
+        except BaseException:
+            os.chdir(current_dir)
+            shutil.rmtree(temp_dir, ignore_errors=True)
+            raise
         os.chdir(current_dir)
         return Path(temp_dir) / "videos" / "1080p60" / "default.mp4", temp_dir
 
@@ -157,11 +164,13 @@ class ManimBackend(PlotBackend):
         """
         # render temporary .mp4
         temp_file, temp_dir = self.render_video()
-        if filename.endswith(".gif"):
-            self.convert_to_gif(temp_file)
-            temp_file = temp_file.with_suffix(".gif")
-        shutil.copy(temp_file, filename)
-        shutil.rmtree(temp_dir)
+        try:
+            if filename.endswith(".gif"):
+                self.convert_to_gif(temp_file)
+                temp_file = temp_file.with_suffix(".gif")
+            shutil.copy(temp_file, filename)
+        finally:
+            shutil.rmtree(temp_dir)
 
     def convert_to_gif(self, filename: Path) -> None:
         """Convert rendered MP4 video to animated GIF using FFmpeg.
@@ -173,8 +182,9 @@ class ManimBackend(PlotBackend):
         Args:
             filename: Path to source MP4 file (output GIF uses same path with .gif extension)
 
-        Raises:
-            Exception: If FFmpeg conversion fails (logged as error)
+        !!! warning "Failed Conversion"
+            If the conversion fails, for example because FFmpeg is not installed, the
+            method gives a warning with the reason and no GIF is written.
         """
         try:
             subprocess.run(
@@ -193,7 +203,7 @@ class ManimBackend(PlotBackend):
                 check=True,
             )
         except Exception as e:
-            logger.error(f"GIF conversion failed: {e}")
+            warnings.warn(f"GIF conversion failed: {e}", stacklevel=_stacklevel_of_caller())
 
     def show(self) -> None:
         """Display temporal network animation in interactive environment.

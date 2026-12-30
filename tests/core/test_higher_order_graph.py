@@ -335,3 +335,10 @@ def test_node_id_returns_the_first_order_path():
     assert model.layers[0].node_id(0) == ()
     assert model.layers[1].node_id(0) == "a"
     assert model.layers[2].node_id(0) == ("a", "b")
+
+
+def test_mapping_with_too_few_ids_gives_a_warning():
+    data = Data(edge_index=torch.tensor([[0], [1]]), num_nodes=2, node_sequence=torch.tensor([[0, 1], [1, 2]]))
+    with pytest.warns(UserWarning, match="mapping has 1 IDs but graph has 2 nodes") as caught:
+        HigherOrderGraph(data, mapping=IndexMap([("a", "b")]))
+    assert [warning.filename for warning in caught] == [__file__]

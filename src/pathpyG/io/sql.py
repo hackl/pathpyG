@@ -2,12 +2,13 @@
 
 import logging
 import sqlite3
+import warnings
 from contextlib import closing
 from pathlib import Path
 
 import pandas as pd
 
-from pathpyG.core.graph import Graph
+from pathpyG.core.graph import Graph, _stacklevel_of_caller
 from pathpyG.core.temporal_graph import TemporalGraph
 from pathpyG.io.pandas import (
     _check_timestamps,
@@ -83,30 +84,30 @@ def read_sql(
             if `time_rescale` is 0, or if a row has no timestamp in the column `time_name`. Such a table can be
             read with `pandas.read_sql_query` and passed to `df_to_temporal_graph` without these rows.
     """
-    conn = sqlite3.connect(db_path)
+    with closing(sqlite3.connect(db_path)) as conn:
+        # Read edges
+        edge_query = f"SELECT * FROM {_quote_table_name(edge_table)}"
+        edges_df = _rename_columns(pd.read_sql_query(edge_query, conn), {source_name: "v", target_name: "w"})
 
-    # Read edges
-    edge_query = f"SELECT * FROM {_quote_table_name(edge_table)}"
-    edges_df = _rename_columns(pd.read_sql_query(edge_query, conn), {source_name: "v", target_name: "w"})
+        # Create graph
+        g: Graph
+        if time_name and time_name in edges_df.columns:
+            _check_timestamps(edges_df[time_name], time_name)
+            edges_df = _rename_columns(edges_df, {time_name: "t"})
+            g = df_to_temporal_graph(df=edges_df, timestamp_format=timestamp_format, time_rescale=time_rescale)
+        else:
+            if time_name:
+                warnings.warn(
+                    f"Column '{time_name}' not found in edge table. Reading as static graph.",
+                    stacklevel=_stacklevel_of_caller(),
+                )
+            g = df_to_graph(df=edges_df)
 
-    # Create graph
-    g: Graph
-    if time_name and time_name in edges_df.columns:
-        _check_timestamps(edges_df[time_name], time_name)
-        edges_df = _rename_columns(edges_df, {time_name: "t"})
-        g = df_to_temporal_graph(df=edges_df, timestamp_format=timestamp_format, time_rescale=time_rescale)
-    else:
-        if time_name:
-            logger.warning(f"Column '{time_name}' not found in edge table. Reading as static graph.")
-        g = df_to_graph(df=edges_df)
-
-    # Read and add node attributes if node_table is provided
-    if node_table:
-        node_query = f"SELECT * FROM {_quote_table_name(node_table)}"
-        nodes_df = _rename_columns(pd.read_sql_query(node_query, conn), {node_name: "v"})
-        add_node_attributes(df=nodes_df, g=g)
-
-    conn.close()
+        # Read and add node attributes if node_table is provided
+        if node_table:
+            node_query = f"SELECT * FROM {_quote_table_name(node_table)}"
+            nodes_df = _rename_columns(pd.read_sql_query(node_query, conn), {node_name: "v"})
+            add_node_attributes(df=nodes_df, g=g)
 
     return g
 
@@ -119,7 +120,7 @@ def write_sql(g: Graph, db_path: str | Path, edge_table: str = "edges", node_tab
     storing edges and edge attributes, as well as nodes and node attributes, respectively.
     For a [temporal graph][pathpyG.TemporalGraph], the time attribute is also included in the edges table.
     SQLite stores one value per cell, so attributes with several values per node or edge cannot be written.
-    If the file exists, the two tables are replaced and all other tables in it are kept. A message names the
+    If the file exists, the two tables are replaced and all other tables in it are kept. A warning names the
     tables that are replaced.
     To replace a table, write its name with the same upper and lower case as in the file; if only the case
     differs, SQLite refuses the new table with an error.
@@ -149,9 +150,10 @@ def write_sql(g: Graph, db_path: str | Path, edge_table: str = "edges", node_tab
         # pandas replaces a table only if its name is written in the same way
         replaced = [name for name in (edge_table, node_table) if name in names]
         if replaced:
-            logger.warning(
+            warnings.warn(
                 f"Database file {db_path} already exists. The {'tables' if len(replaced) > 1 else 'table'} "
-                f"{' and '.join(map(repr, replaced))} in it will be replaced; all other tables are kept."
+                f"{' and '.join(map(repr, replaced))} in it will be replaced; all other tables are kept.",
+                stacklevel=_stacklevel_of_caller(),
             )
 
     conn = sqlite3.connect(db_path)

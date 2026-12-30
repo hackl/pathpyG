@@ -10,6 +10,7 @@ models provably fail, which makes these graphs the natural fixtures for
 from __future__ import annotations
 
 import logging
+import warnings
 from typing import Optional
 
 import numpy as np
@@ -17,6 +18,7 @@ import torch
 from torch_geometric.data import Data
 from torch_geometric.utils import cumsum
 
+from pathpyG.core.graph import _stacklevel_of_caller
 from pathpyG.core.index_map import IndexMap
 from pathpyG.core.temporal_graph import TemporalGraph
 
@@ -146,9 +148,10 @@ def temporal_clusters(
 
     out_degree = torch.bincount(edge_sources, minlength=num_nodes)
     if bool((out_degree == 0).any()) and order > 1:
-        logger.warning(
-            "%s node(s) have no outgoing edge; walks are sampled among the nodes that do",
-            int((out_degree == 0).sum().item()),
+        warnings.warn(
+            f"{int((out_degree == 0).sum().item())} node(s) have no outgoing edge; "
+            "walks are sampled among the nodes that do",
+            stacklevel=_stacklevel_of_caller(),
         )
     row_pointer = cumsum(out_degree)
 

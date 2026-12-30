@@ -6,6 +6,7 @@ import torch
 from torch_geometric import EdgeIndex
 
 from pathpyG.algorithms.temporal import extract_time_respecting_walks
+from pathpyG.core.higher_order_graph import HigherOrderGraph
 from pathpyG.core.index_map import IndexMap
 from pathpyG.core.multi_order_model import MultiOrderModel
 from pathpyG.core.path_data import PathData
@@ -86,18 +87,24 @@ def test_temporal_graph_walk_length_validation(simple_temporal_graph):
         MultiOrderModel.from_temporal_graph(simple_temporal_graph, max_order=-1, delta=4)
 
 
-def test_temporal_graph_without_walks_of_the_requested_length(caplog):
+def test_temporal_graph_without_walks_of_the_requested_length():
     """The De Bruijn layers still describe the topology; only the statistics are empty."""
     graph = TemporalGraph.from_edge_list([("a", "b", 1), ("c", "d", 99)])
-    with caplog.at_level("WARNING"):
+    message = "no time-respecting walk of 2 events for delta=1, so no edge of the De Bruijn graphs has a weight above zero"
+    with pytest.warns(UserWarning, match=message) as caught:
         model = MultiOrderModel.from_temporal_graph(graph, delta=1, max_order=2)
-    assert "no time-respecting walk" in caplog.text
+    assert caught[0].filename == __file__
     assert model.num_observations == 0.0
     assert model.layers[0].data.edge_weight.tolist() == [0.0, 0.0, 0.0, 0.0]
     assert model.layers[1].data.edge_num_walks.tolist() == [1.0, 1.0]
 
     with pytest.raises(ValueError, match="no observations at all"):
         model.log_likelihood(max_order=1)
+
+    # the same text reaches the user of a single graph, which has no edge
+    with pytest.warns(UserWarning, match=message) as caught:
+        assert HigherOrderGraph.from_temporal_graph(graph, delta=1, order=2).m == 0
+    assert caught[0].filename == __file__
 
 
 def test_temporal_layers_keep_unrealizable_parts(simple_temporal_graph):

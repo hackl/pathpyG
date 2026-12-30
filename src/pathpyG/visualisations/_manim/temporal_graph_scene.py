@@ -5,12 +5,14 @@ evolution. Handles smooth transitions, proper edge-node boundary calculations,
 and time indicator display.
 """
 import logging
+import warnings
 from copy import deepcopy
 from typing import Any
 
 import numpy as np
 from manim import BLACK, RIGHT, UP, Arrow, Create, Dot, GrowArrow, LabeledDot, Scene, Text, Transform, Uncreate
 
+from pathpyG.core.graph import _stacklevel_of_caller
 from pathpyG.visualisations._tikz.backend import _escape_label
 from pathpyG.visualisations.layout import Layout
 
@@ -60,6 +62,14 @@ class TemporalGraphScene(Scene):
         self.data["edges"] = self.data["edges"].rename(
             columns={"color": "stroke_color", "opacity": "stroke_opacity", "size": "stroke_width"}
         )
+        # warn here and not in `construct`, which is called by manim and not by the code of the user
+        edges = self.data["edges"]
+        times = edges["start"][edges.set_index("start", append=True).index.duplicated()].unique()
+        if len(times) > 0:
+            warnings.warn(
+                f"Dropping duplicate edges at time {', '.join(map(str, sorted(times)))}.",
+                stacklevel=_stacklevel_of_caller(),
+            )
         self.config = config
         self.show_labels = show_labels
 
@@ -100,9 +110,7 @@ class TemporalGraphScene(Scene):
             # Add edges for current time step
             new_edge_df = self.data["edges"][(self.data["edges"]["start"] == t)]
             # drop duplicate edges
-            if new_edge_df.index.duplicated().any():
-                logger.warning(f"Dropping duplicate edges at time {t}.")
-                new_edge_df = new_edge_df[~new_edge_df.index.duplicated(keep='first')]
+            new_edge_df = new_edge_df[~new_edge_df.index.duplicated(keep='first')]
             new_edge_config = new_edge_df[["stroke_color", "stroke_opacity", "stroke_width"]].to_dict(orient="index")
             if not new_edge_df.empty:
                 arrows = {

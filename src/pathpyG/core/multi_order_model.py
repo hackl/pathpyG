@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import logging
+import warnings
 from typing import Optional
 
 import numpy as np
@@ -18,7 +19,7 @@ from pathpyG.algorithms.lift_order import (
 )
 from pathpyG.algorithms.temporal import walk_counts
 from pathpyG.core.event_graph import EventGraph
-from pathpyG.core.graph import Graph, _as_tensor
+from pathpyG.core.graph import Graph, _as_tensor, _stacklevel_of_caller
 from pathpyG.core.higher_order_graph import HigherOrderGraph
 from pathpyG.core.index_map import IndexMap
 from pathpyG.core.path_data import PathData
@@ -380,11 +381,10 @@ class MultiOrderModel:
         if not bool((event_realizations > 0).any()):
             # The De Bruijn layers are still well defined -- they describe the topology -- but no
             # observation realizes any of them, so every statistic is zero and no likelihood exists.
-            logger.warning(
-                "the temporal graph contains no time-respecting walk of %s events for delta=%s, "
-                "so the layers carry no observation statistics and model selection is not possible",
-                walk_length,
-                delta,
+            warnings.warn(
+                f"the temporal graph contains no time-respecting walk of {walk_length} events for delta={delta}, "
+                "so no edge of the De Bruijn graphs has a weight above zero and model selection is not possible",
+                stacklevel=_stacklevel_of_caller(),
             )
         # An observation of `walk_length` events is identified by its last event, which is preceded
         # by exactly `walk_length - 1` events.
@@ -656,11 +656,10 @@ class MultiOrderModel:
         if data is None:
             data = self
         if not in_sample and data.walk_length != self.walk_length:
-            logger.warning(
-                "scoring observations of a model built with walk_length=%s under a model built with "
-                "walk_length=%s; the two describe different observation sets",
-                data.walk_length,
-                self.walk_length,
+            warnings.warn(
+                f"scoring observations of a model built with walk_length={data.walk_length} under a model built with "
+                f"walk_length={self.walk_length}; the two describe different observation sets",
+                stacklevel=_stacklevel_of_caller(),
             )
 
         layer_zero = self._require_layer(0)

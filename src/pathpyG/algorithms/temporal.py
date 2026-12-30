@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import logging
+import warnings
 from typing import Tuple
 
 import numpy as np
@@ -12,7 +13,7 @@ from torch_geometric.data import Data
 from torch_geometric.utils import cumsum
 
 from pathpyG.core.event_graph import EventGraph
-from pathpyG.core.graph import Graph
+from pathpyG.core.graph import Graph, _stacklevel_of_caller
 from pathpyG.core.path_data import PathData
 from pathpyG.core.temporal_graph import TemporalGraph
 from pathpyG.utils import to_numpy
@@ -290,7 +291,7 @@ def extract_causal_paths(graph: TemporalGraph, delta: float | int = 1, max_lengt
     Warning:
         The number of maximal paths can grow exponentially with the branching factor of the event
         graph. Pass `max_length` to bound the work; walks that are still extendable at that length
-        are emitted as they are, and a warning is logged.
+        are emitted as they are, with a warning.
 
     Args:
         graph: The temporal graph.
@@ -321,11 +322,13 @@ def extract_causal_paths(graph: TemporalGraph, delta: float | int = 1, max_lengt
     num_expansions = 0
     while walks.size(0) > 0:
         if max_length is not None and num_expansions >= max_length - 1:
-            logger.warning(
-                "stopped expanding time-respecting paths at max_length=%s; %s paths may be extendable further",
-                max_length,
-                walks.size(0),
-            )
+            num_extendable = int((out_degree[last_event] > 0).sum())
+            if num_extendable > 0:
+                warnings.warn(
+                    f"stopped expanding time-respecting paths at max_length={max_length}; "
+                    f"{num_extendable} paths can be extended further",
+                    stacklevel=_stacklevel_of_caller(),
+                )
             completed.append(walks)
             break
         extended, new_last_event, num_extensions = _extend_walks(

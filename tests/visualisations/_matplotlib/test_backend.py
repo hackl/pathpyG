@@ -1,6 +1,8 @@
 """Unit tests for Matplotlib backend in pathpyG.visualisations."""
 
+import logging
 import tempfile
+import warnings
 from pathlib import Path
 from unittest.mock import patch
 
@@ -12,6 +14,7 @@ from pathpyG.core.graph import Graph
 from pathpyG.core.temporal_graph import TemporalGraph
 from pathpyG.visualisations._matplotlib.backend import MatplotlibBackend
 from pathpyG.visualisations.network_plot import NetworkPlot
+from pathpyG.visualisations.plot_function import plot
 from pathpyG.visualisations.temporal_network_plot import TemporalNetworkPlot
 from pathpyG.visualisations.unfolded_network_plot import TimeUnfoldedNetworkPlot
 
@@ -221,6 +224,41 @@ class TestMatplotlibBackendBezierCurves:
         
         assert len(vertices) == 2
         assert len(codes) == 2
+
+    @pytest.mark.parametrize("edges", ["ordinary", "self-loop"])
+    def test_change_to_straight_edges_is_a_log_record(self, tmp_path, edges):
+        """Test that an ordinary directed plot gives no warning, but a record of the level INFO."""
+        g = Graph.from_edge_list([(i, (i * step + 1) % 20) for i in range(20) for step in (3, 7)])
+        if edges == "self-loop":
+            g = Graph.from_edge_list([("a", "a"), ("a", "b")])
+        records = []
+        handler = logging.Handler(logging.INFO)
+        handler.emit = records.append
+        package_logger = logging.getLogger("pathpyG")
+        level = package_logger.level
+        package_logger.addHandler(handler)
+        package_logger.setLevel(logging.INFO)
+        try:
+            with warnings.catch_warnings():
+                warnings.simplefilter("error")
+                plot(g, filename=str(tmp_path / "plot.png"))
+        finally:
+            package_logger.removeHandler(handler)
+            package_logger.setLevel(level)
+        found = [record for record in records if "Arrowhead length is too long" in record.getMessage()]
+        assert [(record.levelname, record.name) for record in found] == [
+            ("INFO", "pathpyG.visualisations._matplotlib.backend")
+        ]
+
+    def test_plot_without_curved_edges_gives_no_message(self, caplog):
+        """Test that a plot that never has curved edges does not blame the length of the arrowheads."""
+        tg = TemporalGraph.from_edge_list([("a", "b", 1), ("b", "c", 2)])
+        backend = MatplotlibBackend(TimeUnfoldedNetworkPlot(tg), show_labels=False)
+        assert backend.config["curved"] is False
+        with warnings.catch_warnings(), caplog.at_level("INFO", logger="pathpyG"):
+            warnings.simplefilter("error")
+            backend.to_fig()
+        assert "Arrowhead" not in caplog.text
 
 
 class TestMatplotlibBackendArrowheads:

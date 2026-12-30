@@ -1,5 +1,7 @@
 from __future__ import annotations
 
+import warnings
+
 import numpy as np
 import pytest
 
@@ -220,12 +222,34 @@ def test_extract_causal_paths_splits_at_a_delta_gap():
     assert walk_ids(extract_causal_paths(graph, delta=1)) == [("a", "b", "c"), ("c", "d")]
 
 
-def test_extract_causal_paths_honours_max_length(caplog):
+def test_extract_causal_paths_honours_max_length():
     graph = TemporalGraph.from_edge_list([("a", "b", 1), ("b", "c", 2), ("c", "d", 3), ("d", "e", 4)])
-    with caplog.at_level("WARNING"):
+    with pytest.warns(UserWarning, match="max_length=2; 1 paths can be extended further") as caught:
         paths = extract_causal_paths(graph, delta=1, max_length=2)
     assert walk_ids(paths) == [("a", "b", "c")]
-    assert "max_length" in caplog.text
+    assert caught[0].filename == __file__
+
+
+def test_extract_causal_paths_warns_only_about_paths_that_are_cut():
+    """Of the paths a-b-c-d and x-y-z, only the first one has more than two events."""
+    graph = TemporalGraph.from_edge_list([("a", "b", 1), ("b", "c", 2), ("c", "d", 3), ("x", "y", 1), ("y", "z", 2)])
+    with pytest.warns(UserWarning, match="max_length=2; 1 paths can be extended further") as caught:
+        paths = extract_causal_paths(graph, delta=1, max_length=2)
+    assert len(caught) == 1
+    assert walk_ids(paths) == [("a", "b", "c"), ("x", "y", "z")]
+
+
+@pytest.mark.parametrize(
+    ("edges", "max_length"),
+    [([("a", "b", 1), ("b", "c", 2), ("c", "d", 9)], 2), ([("a", "b", 1), ("c", "d", 9)], 1)],
+)
+def test_extract_causal_paths_does_not_warn_if_nothing_is_cut(edges, max_length):
+    """A limit that equals the length of the longest path gives the same paths as no limit."""
+    graph = TemporalGraph.from_edge_list(edges)
+    with warnings.catch_warnings():
+        warnings.simplefilter("error")
+        paths = extract_causal_paths(graph, delta=1, max_length=max_length)
+    assert walk_ids(paths) == walk_ids(extract_causal_paths(graph, delta=1))
 
 
 def test_extract_causal_paths_on_isolated_events():

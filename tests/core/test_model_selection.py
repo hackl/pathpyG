@@ -530,12 +530,12 @@ def test_log_likelihood_is_minus_infinity_on_unseen_transitions():
     assert train.log_likelihood(max_order=2, data=test) == -math.inf
 
 
-def test_log_likelihood_warns_on_mismatched_observation_sets(caplog, long_temporal_graph):
+def test_log_likelihood_warns_on_mismatched_observation_sets(long_temporal_graph):
     from_paths = build(TOY_WALKS, [1.0, 1.0], list("abcde"), 2)
     temporal = MultiOrderModel.from_temporal_graph(long_temporal_graph, delta=10, max_order=2)
-    with caplog.at_level("WARNING"):
+    with pytest.warns(UserWarning, match="different observation sets") as caught:
         temporal.log_likelihood(max_order=1, data=from_paths)
-    assert "different observation sets" in caplog.text
+    assert caught[0].filename == __file__
 
 
 def test_log_likelihood_rejects_unalignable_node_sets():

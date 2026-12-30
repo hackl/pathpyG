@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import logging
+import warnings
 from typing import Optional, Union
 
 import numpy as np
@@ -13,7 +14,7 @@ from torch_geometric.utils import coalesce, scatter
 
 from pathpyG.algorithms.lift_order import aggregate_edge_index
 from pathpyG.core.event_graph import EventGraph
-from pathpyG.core.graph import Graph
+from pathpyG.core.graph import Graph, _stacklevel_of_caller
 from pathpyG.core.index_map import IndexMap
 from pathpyG.core.path_data import PathData
 from pathpyG.core.temporal_graph import TemporalGraph
@@ -174,7 +175,10 @@ class HigherOrderGraph(Graph):
                     f"{'use' if self.order != 1 else 'not use'} tuple IDs"
                 )
             if self.mapping.num_ids() != self.n:
-                logger.warning("mapping has %s IDs but graph has %s nodes", self.mapping.num_ids(), self.n)
+                warnings.warn(
+                    f"mapping has {self.mapping.num_ids()} IDs but graph has {self.n} nodes",
+                    stacklevel=_stacklevel_of_caller(),
+                )
 
     @property
     def order(self) -> int:

@@ -338,8 +338,11 @@ class MatplotlibBackend(PlotBackend):
         direction_P2_P1 = (P1 - P2) / distance_P2_P1
         P0_offset_dist = shorten + source_node_size
         P2_offset_dist = shorten + target_node_size + (head_length * self.data["edges"]["size"].values[:, np.newaxis])
-        if (not self.config["curved"]) or np.any(distance_P2_P1/2 < P2_offset_dist):
-            logger.warning("Arrowhead length is too long for some edges. Please reduce the edge size. Using non-curved edges instead.")
+        is_too_short = distance_P2_P1/2 < P2_offset_dist
+        if (not self.config["curved"]) or np.any(is_too_short):
+            # this happens in most ordinary plots and cannot always be avoided, so it is not a warning
+            if self.config["curved"]:
+                logger.info("Arrowhead length is too long for some edges. Using non-curved edges instead.")
             direction_P0_P2 = vec / dist
             P0 += direction_P0_P2 * P0_offset_dist
             P2 -= direction_P0_P2 * P2_offset_dist

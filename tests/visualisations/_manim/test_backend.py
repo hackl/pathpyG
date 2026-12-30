@@ -1,10 +1,13 @@
 """Unit tests for Manim backend in pathpyG.visualisations."""
 
+import os
 import tempfile
+import warnings
 from pathlib import Path
 from unittest.mock import MagicMock, patch
 
 import pytest
+from manim import config as manim_config
 
 from pathpyG.core.graph import Graph
 from pathpyG.core.temporal_graph import TemporalGraph
@@ -151,6 +154,80 @@ class TestManimBackendRendering:
             assert "-i" in call_args
             assert test_file in call_args
             assert test_file.with_suffix(".gif") in call_args
+
+    @patch("subprocess.run", side_effect=FileNotFoundError("no ffmpeg"))
+    def test_failed_gif_conversion_gives_a_warning(self, mock_subprocess):
+        """Test that the reason of a failed conversion is reported at the line of the caller."""
+        backend = ManimBackend(self.temp_plot, show_labels=False)
+        with pytest.warns(UserWarning, match="GIF conversion failed: no ffmpeg") as caught:
+            backend.convert_to_gif(Path("test.mp4"))
+        assert [warning.filename for warning in caught] == [__file__]
+
+    @patch("pathpyG.visualisations._manim.backend.TemporalGraphScene.render")
+    def test_duplicate_edges_give_a_warning(self, mock_render, tmp_path):
+        """Test that edges that are not drawn are reported at the line of the caller, which manim is not."""
+        tg = TemporalGraph.from_edge_list([("a", "b", 1), ("a", "b", 1), ("b", "c", 2), ("b", "c", 4), ("b", "c", 4)])
+        backend = ManimBackend(TemporalNetworkPlot(tg), show_labels=False)
+        with patch("pathpyG.visualisations._manim.backend.prepare_tempfile", return_value=(tmp_path, Path.cwd())):
+            with pytest.warns(UserWarning, match="Dropping duplicate edges at time 1, 4") as caught:
+                backend.render_video()
+        assert [warning.filename for warning in caught] == [__file__]
+
+    @pytest.mark.parametrize("cause", ["warning", "render"])
+    def test_failure_returns_to_the_current_folder(self, cause, tmp_path, monkeypatch):
+        """Test that neither a warning that is turned into an error nor a failure of manim leaves another folder."""
+        (tmp_path / "current").mkdir()
+        (tmp_path / "temporary").mkdir()
+        monkeypatch.chdir(tmp_path / "current")
+        monkeypatch.setattr(tempfile, "tempdir", str(tmp_path / "temporary"))
+        current_dir = os.getcwd()
+        num_copies = 2 if cause == "warning" else 1
+        tg = TemporalGraph.from_edge_list([("a", "b", 1)] * num_copies + [("b", "c", 2)])
+        backend = ManimBackend(TemporalNetworkPlot(tg), show_labels=False)
+        error = UserWarning("Dropping duplicate edges at time 1.") if cause == "warning" else OSError("manim failed")
+        with patch("pathpyG.visualisations._manim.backend.TemporalGraphScene.render", side_effect=OSError("manim failed")):
+            with warnings.catch_warnings():
+                warnings.simplefilter("error", UserWarning)
+                with pytest.raises(type(error), match=str(error)):
+                    backend.render_video()
+        assert os.getcwd() == current_dir
+        assert list((tmp_path / "temporary").iterdir()) == []
+
+    @pytest.mark.parametrize("ffmpeg", ["works", "fails", "fails with warnings as errors"])
+    def test_save_gif_removes_the_temporary_folder(self, ffmpeg, tmp_path, monkeypatch):
+        """Test that a failed conversion leaves no folder behind and ends with the same error as before."""
+        (tmp_path / "temporary").mkdir()
+        monkeypatch.setattr(tempfile, "tempdir", str(tmp_path / "temporary"))
+
+        def render(scene):
+            video = Path(manim_config.media_dir) / "videos" / "1080p60" / "default.mp4"
+            video.parent.mkdir(parents=True, exist_ok=True)
+            video.write_text("video")
+
+        def run(command, check):
+            if ffmpeg != "works":
+                raise FileNotFoundError("no ffmpeg")
+            Path(command[-1]).write_text("gif")
+
+        backend = ManimBackend(self.temp_plot, show_labels=False)
+        output = tmp_path / "output.gif"
+        with (
+            patch("pathpyG.visualisations._manim.backend.TemporalGraphScene.render", render),
+            patch("subprocess.run", side_effect=run),
+            warnings.catch_warnings(),
+        ):
+            warnings.simplefilter("error", UserWarning)
+            if ffmpeg == "works":
+                backend.save(str(output))
+            elif ffmpeg == "fails":
+                with pytest.warns(UserWarning, match="GIF conversion failed: no ffmpeg"):
+                    with pytest.raises(FileNotFoundError, match="default.gif"):
+                        backend.save(str(output))
+            else:
+                with pytest.raises(UserWarning, match="GIF conversion failed: no ffmpeg"):
+                    backend.save(str(output))
+        assert output.exists() == (ffmpeg == "works")
+        assert list((tmp_path / "temporary").iterdir()) == []
 
 
 class TestManimBackendIntegration:

@@ -84,6 +84,13 @@ def test_temporal_clusters_detects_its_own_order():
     assert model.estimate_order(method="bayesian") == 2
 
 
+def test_temporal_clusters_warns_about_nodes_without_outgoing_edges():
+    """11 edges leave at least one of 12 nodes without an outgoing edge."""
+    with pytest.warns(UserWarning, match=r"^\d+ node\(s\) have no outgoing edge") as caught:
+        temporal_clusters(num_nodes=12, num_edges=11, num_clusters=3, num_walks=0, seed=0)
+    assert caught[0].filename == __file__
+
+
 def test_temporal_clusters_validates_its_arguments():
     with pytest.raises(ValueError, match="divide num_nodes"):
         temporal_clusters(num_nodes=10, num_clusters=3)

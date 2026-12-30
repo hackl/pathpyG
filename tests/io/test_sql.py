@@ -1,6 +1,7 @@
 """Unit tests for sql.py module."""
 
 import sqlite3
+import warnings
 from contextlib import closing
 from pathlib import Path
 from unittest.mock import patch
@@ -108,13 +109,27 @@ class TestReadSql:
         pd.DataFrame(edges_data).to_sql("edges", conn, if_exists="replace", index=False)
         conn.close()
 
-        # Should return static graph even if time_name is specified but not present and log a warning
-        with patch("pathpyG.io.sql.logger") as mock_logger:
+        # Should return static graph even if time_name is specified but not present and give a warning
+        with pytest.warns(UserWarning, match="Column 'nonexistent_time' not found") as caught:
             g = read_sql(str(db_path), time_name="nonexistent_time")
-            mock_logger.warning.assert_called_once()
+        assert [warning.filename for warning in caught] == [__file__]
 
         assert isinstance(g, Graph)
         assert len(g.edges) == 2
+
+    def test_read_sql_closes_the_database_if_the_warning_is_an_error(self, tmp_path):
+        """Test that no connection stays open if the program turns warnings into errors."""
+        db_path = tmp_path / "test.db"
+        with closing(sqlite3.connect(db_path)) as conn:
+            pd.DataFrame({"source": ["A"], "target": ["B"]}).to_sql("edges", conn, index=False)
+
+        with closing(sqlite3.connect(db_path)) as conn, warnings.catch_warnings():
+            warnings.simplefilter("error", UserWarning)
+            with patch("pathpyG.io.sql.sqlite3.connect", return_value=conn):
+                with pytest.raises(UserWarning, match="Column 'time' not found"):
+                    read_sql(db_path, time_name="time")
+            with pytest.raises(sqlite3.ProgrammingError, match="closed"):
+                conn.execute("SELECT 1")
 
     def test_read_sql_index_column_is_refused(self, tmp_path):
         """Test that a column `index`, which pandas writes by default, is named in the error."""
@@ -275,7 +290,7 @@ class TestWriteSql:
         conn.close()
 
     def test_write_sql_overwrite_warning(self, tmp_path):
-        """Test that write_sql logs warning when overwriting existing database."""
+        """Test that write_sql gives a warning when overwriting existing database."""
         db_path = tmp_path / "output.db"
 
         g = Graph.from_edge_list([("A", "B")])
@@ -284,9 +299,9 @@ class TestWriteSql:
         write_sql(g, db_path)
 
         # Write again and check for warning
-        with patch("pathpyG.io.sql.logger") as mock_logger:
+        with pytest.warns(UserWarning, match="already exists") as caught:
             write_sql(g, db_path)
-            mock_logger.warning.assert_called_once()
+        assert [warning.filename for warning in caught] == [__file__]
 
     def test_write_sql_warning_names_what_is_replaced(self, tmp_path):
         """Test that only the two tables are replaced and that the warning says so."""
@@ -296,9 +311,9 @@ class TestWriteSql:
         pd.DataFrame({"x": [3]}).to_sql("my_edges", conn, index=False)
         conn.close()
 
-        with patch("pathpyG.io.sql.logger") as mock_logger:
+        with pytest.warns(UserWarning) as caught:
             write_sql(Graph.from_edge_list([("A", "B")]), db_path, edge_table="my_edges", node_table="my_nodes")
-        message = mock_logger.warning.call_args.args[0]
+        message = str(caught[0].message)
 
         assert str(db_path) in message
         assert "overwritten" not in message
@@ -312,9 +327,9 @@ class TestWriteSql:
 
     def test_write_sql_does_not_warn_for_a_new_file(self, tmp_path):
         """Test that there is no warning if there is nothing to replace."""
-        with patch("pathpyG.io.sql.logger") as mock_logger:
+        with warnings.catch_warnings():
+            warnings.simplefilter("error")
             write_sql(Graph.from_edge_list([("A", "B")]), tmp_path / "new.db")
-        mock_logger.warning.assert_not_called()
 
     @pytest.mark.parametrize("content", ["other tables", "nothing"])
     def test_write_sql_does_not_warn_if_no_table_is_replaced(self, tmp_path, content):
@@ -325,9 +340,9 @@ class TestWriteSql:
             db_path.touch()
         else:
             write_sql(g, db_path)
-        with patch("pathpyG.io.sql.logger") as mock_logger:
+        with warnings.catch_warnings():
+            warnings.simplefilter("error")
             write_sql(g, db_path, edge_table="edges2", node_table="nodes2")
-        mock_logger.warning.assert_not_called()
         assert read_sql(db_path, edge_table="edges2", source_name="v", target_name="w").m == 1
 
     def test_write_sql_does_not_announce_a_table_that_sqlite_refuses(self, tmp_path):
@@ -335,10 +350,10 @@ class TestWriteSql:
         db_path = tmp_path / "output.db"
         g = Graph.from_edge_list([("A", "B")])
         write_sql(g, db_path)
-        with patch("pathpyG.io.sql.logger") as mock_logger:
+        with warnings.catch_warnings():
+            warnings.simplefilter("error")
             with pytest.raises(sqlite3.OperationalError, match="already exists"):
                 write_sql(g, db_path, edge_table="Edges", node_table="Nodes")
-        mock_logger.warning.assert_not_called()
         assert read_sql(db_path, source_name="v", target_name="w").m == 1
 
     def test_write_sql_refuses_a_file_that_is_no_database(self, tmp_path):
