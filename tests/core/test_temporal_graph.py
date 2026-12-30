@@ -480,5 +480,20 @@ def test_values_given_to_the_constructor_follow_their_events():
     assert EventGraph.from_temporal_graph(graph, delta=1).data["weight"].tolist() == [30, 20, 10]
 
 
+def test_static_graph_of_directions_at_different_times():
+    """The static graph of an undirected graph is undirected, whatever the times of the two directions."""
+    graph = TemporalGraph.from_edge_list([("a", "b", 1), ("b", "a", 2)], is_undirected=True)
+    for static in (
+        graph.to_static_graph(),
+        graph.to_static_graph(weighted=True),
+        graph.to_static_graph(time_window=(1, 3)),
+        graph.to_static_graph(weighted=True, time_window=(1, 3)),
+    ):
+        assert static.is_undirected() and static.m == 1
+    # a window with one direction only
+    static = graph.to_static_graph(time_window=(1, 2))
+    assert static.is_directed() and static.m == 1
+
+
 def test_str(simple_temporal_graph):
     assert str(simple_temporal_graph)

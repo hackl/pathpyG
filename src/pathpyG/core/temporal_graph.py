@@ -53,6 +53,21 @@ def _select(values: Any, index: slice | torch.Tensor) -> Any:
     return values[index]
 
 
+def _has_both_directions(edge_index: torch.Tensor, num_nodes: int, time: torch.Tensor | None = None) -> bool:
+    """Return whether every edge has an opposite edge, and with `time` one at the same time.
+
+    `torch_geometric.utils.is_undirected` sorts the edges with an algorithm that is not stable, so it cannot
+    compare the times of many contacts between the same two nodes.
+    """
+    if time is not None and bool((time[1:] < time[:-1]).any()):
+        order = torch.argsort(time, stable=True)
+        edge_index, time = edge_index[:, order], time[order]
+    key, opposite_key = edge_index[0] * num_nodes + edge_index[1], edge_index[1] * num_nodes + edge_index[0]
+    key, order = torch.sort(key, stable=True)
+    opposite_key, opposite_order = torch.sort(opposite_key, stable=True)
+    return torch.equal(key, opposite_key) and (time is None or torch.equal(time[order], time[opposite_order]))
+
+
 class TemporalGraph(Graph):
     """Class representing a temporal graph with time-stamped edges.
 
@@ -338,8 +353,25 @@ class TemporalGraph(Graph):
         )
         return contact, contacts.size(1)
 
+    def _select_edges(self, index: Union[slice, torch.Tensor], timed: bool = True) -> EdgeIndex:
+        """Return the edge index of the selected events, which is undirected if it holds both directions of all contacts.
+
+        A batch can hold only one direction of a contact, and `TemporalGraph` does not check that both exist.
+
+        Args:
+            index: Positions of the events as a slice or a mask.
+            timed: Whether both directions must have the same time.
+        """
+        edge_index, time = _as_tensor(self.data.edge_index)[:, index], self.data.time[index]
+        is_undirected = self.is_undirected() and _has_both_directions(edge_index, self.n, time if timed else None)
+        return EdgeIndex(edge_index.contiguous(), sparse_size=(self.n, self.n), is_undirected=is_undirected)
+
     def to_static_graph(self, weighted: bool = False, time_window: Optional[Tuple[int, int]] = None) -> Graph:
         """Return weighted time-aggregated instance of [`Graph`][pathpyG.Graph] graph.
+
+        The static graph has all nodes of the temporal graph and their attributes, also those without an event
+        in the time window. Edge attributes are not kept. The static graph of an undirected temporal graph is
+        undirected.
 
         Args:
             weighted: whether or not to return a weighted time-aggregated graph
@@ -349,20 +381,21 @@ class TemporalGraph(Graph):
             Graph: A static graph object
         """
         if time_window is not None:
-            idx = (self.data.time >= time_window[0]).logical_and(self.data.time < time_window[1]).nonzero().ravel()
-            edge_index = self.data.edge_index[:, idx]
+            idx = (self.data.time >= time_window[0]).logical_and(self.data.time < time_window[1])
+            edge_index = self._select_edges(idx, timed=False)
         else:
-            edge_index = self.data.edge_index
+            edge_index = self._select_edges(slice(None), timed=False)
 
-        n = edge_index.max().item() + 1
-
+        data = Data(edge_index=edge_index, num_nodes=self.n)
         if weighted:
             i, w = torch_geometric.utils.coalesce(
                 edge_index.as_tensor(), torch.ones(edge_index.size(1), device=self.data.edge_index.device)
             )
-            return Graph(Data(edge_index=EdgeIndex(data=i, sparse_size=(n, n)), edge_weight=w), self.mapping)
-        else:
-            return Graph.from_edge_index(EdgeIndex(data=edge_index, sparse_size=(n, n)), self.mapping)
+            data.edge_index = EdgeIndex(i, sparse_size=(self.n, self.n), is_undirected=edge_index.is_undirected)
+            data.edge_weight = w
+        for node_attr in self.node_attrs():
+            data[node_attr] = self.data[node_attr]
+        return Graph(data, self.mapping)
 
     def to_undirected(self) -> "TemporalGraph":
         """Return an undirected version of a directed graph.

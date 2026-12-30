@@ -180,31 +180,6 @@ def _known(reason: str, measures: str, names: str = "", all_but: str | None = No
 
 KNOWN_FAILURES: KnownFailures = {
     # ---- 0.3.2: static graphs and rolling windows
-    **_known(
-        "0.3.2: to_static_graph takes the number of nodes from the edges and loses or refuses an isolated last node",
-        "static, weighted static",
-        "t_isolated_last",
-    ),
-    **_known(
-        "0.3.2: to_static_graph crashes without events (RuntimeError)",
-        "static, weighted static",
-        "t_no_events t_one_node",
-    ),
-    **_known(
-        "0.3.2: to_static_graph crashes on an empty time window (RuntimeError)",
-        "static empty window",
-        all_but="",
-    ),
-    **_known(
-        "0.3.2: to_static_graph loses or refuses the last nodes if they have no event in the time window",
-        "static window, weighted static window",
-        all_but="t_one_event t_same_time",
-    ),
-    **_known(
-        "0.3.2: RollingTimeWindow loses the last nodes, or crashes because of them or of an empty window",
-        "rolling windows, rolling windows weighted",
-        all_but="t_one_event t_same_time t_float_times t_decimal",
-    ),
     **_known("0.3.2: RollingTimeWindow is empty on a second iteration", "rolling windows twice", all_but=""),
     # ---- 0.3.2: to_undirected, sums, attributes, construction
     **_known("0.3.2: to_undirected drops node and edge attributes", "undirected attributes", all_but=""),
@@ -214,7 +189,6 @@ KNOWN_FAILURES: KnownFailures = {
         "to_undirected direction",
         all_but="",
     ),
-    **_known("0.3.2: to_static_graph drops node attributes", "static attributes", all_but=""),
     **_known(
         "0.3.2: g[attr, v, w, t] = x ignores t and changes the last event from v to w",
         "write attribute",
@@ -276,7 +250,7 @@ KNOWN_FAILURES: KnownFailures = {
     # ---- 0.3.2: the direction and the contacts of undirected temporal graphs, moving to a device
     **_known(
         "0.3.2: the result for an undirected temporal graph is directed, so its m counts every contact twice",
-        "direction after get_window, direction after weighted to_static_graph",
+        "direction after get_window",
         "t_chain_u t_toy_u t_self_loop_u",
     ),
     # ---- entries that cannot be built, so that every measure fails; must stay last
