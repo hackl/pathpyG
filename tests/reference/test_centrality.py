@@ -145,8 +145,8 @@ KNOWN_FAILURES: KnownFailures = {
     **_known("closeness", _EMPTY, "empty_d empty_u"),
     **_known("harmonic", _EMPTY, "empty_d empty_u"),
     **_known("degree", _EMPTY, "empty_d empty_u"),
-    **_known("in_degree", _EMPTY, "empty_d"),
-    **_known("out_degree", _EMPTY, "empty_d"),
+    **_known("in_degree", _EMPTY, "empty_d empty_u"),
+    **_known("out_degree", _EMPTY, "empty_d empty_u"),
     **_known("degree", _AS_DIRECTED, _UNDIRECTED_WITH_EDGES),
     **_known("laplacian", _AS_DIRECTED, "edge_u " + _UNDIRECTED_NOT_REGULAR),
     **_known("global_reaching", _AS_DIRECTED, _UNDIRECTED_NOT_REGULAR),
@@ -270,13 +270,14 @@ def test_degree(spec):
     assert_same(adapter.forwarded_node_centrality(spec, "degree_centrality"), oracle.degree(spec))
 
 
-@pytest.mark.parametrize("spec", known_cases("in_degree", zoo.static(directed=True)))
+@pytest.mark.parametrize("spec", known_cases("in_degree", zoo.static()))
 def test_in_degree(spec):
+    # networkx refuses undirected graphs here and in the next test; pathpyG gives the value of the directed form
     value = adapter.forwarded_node_centrality(spec, "in_degree_centrality")
     assert_same(value, oracle.degree(spec, "in"))
 
 
-@pytest.mark.parametrize("spec", known_cases("out_degree", zoo.static(directed=True)))
+@pytest.mark.parametrize("spec", known_cases("out_degree", zoo.static()))
 def test_out_degree(spec):
     value = adapter.forwarded_node_centrality(spec, "out_degree_centrality")
     assert_same(value, oracle.degree(spec, "out"))

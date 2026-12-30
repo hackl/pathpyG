@@ -116,9 +116,12 @@ def degree(spec: GraphSpec, mode: str = "total", counted: bool = False) -> dict[
 
     The total degree of a directed graph is the in-degree plus the out-degree. The only node of a
     graph has the value 1. A self-loop adds 2 to the total degree.
+    networkx has no in- and out-degree for undirected graphs, so these are taken from the directed
+    form: an undirected edge becomes one edge in each direction and an undirected self-loop one edge.
     """
     functions = {"total": nx.degree_centrality, "in": nx.in_degree_centrality, "out": nx.out_degree_centrality}
-    return functions[mode](_graph(spec, counted))
+    graph = _graph(spec, counted)
+    return functions[mode](graph if mode == "total" else graph.to_directed())
 
 
 def katz(spec: GraphSpec, alpha: float, counted: bool = False) -> dict[Any, float]:
