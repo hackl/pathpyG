@@ -616,11 +616,18 @@ class Graph:
         """Return Laplacian matrix for a given graph.
 
         This wrapper method will use [`torch_geometric.utils.get_laplacian`][torch_geometric.utils.get_laplacian]
-        to return a Laplcian matrix representation of a given graph.
+        to return a Laplacian matrix representation of a given graph. The matrix has one row and one column
+        for every node.
+
+        Self-loops are ignored. If `normalization` is "sym" or "rw", a node without outgoing edges has 1 on the
+        diagonal. The normalized matrix of `networkx` differs in both points: it keeps self-loops and has 0 on the
+        diagonal of such a node. Without normalization, a self-loop does not change the matrix.
+        The number of zero eigenvalues of an undirected graph equals its number of connected components only
+        for `normalization=None`.
 
         Args:
             normalization: normalization parameter passed to pyG `get_laplacian`
-                function
+                function: None, "sym" or "rw"
             edge_attr: optinal name of numerical edge attribute that shall
                 be passed to pyG `get_laplacian` function as edge weight
 
@@ -629,16 +636,17 @@ class Graph:
         """
         if edge_attr is None:
             index, weight = torch_geometric.utils.get_laplacian(
-                self.data.edge_index.as_tensor(), normalization=normalization
+                self.data.edge_index.as_tensor(), normalization=normalization, num_nodes=self.n
             )
-            return torch_geometric.utils.to_scipy_sparse_matrix(index, weight)
+            return torch_geometric.utils.to_scipy_sparse_matrix(index, weight, num_nodes=self.n)
         else:
             index, weight = torch_geometric.utils.get_laplacian(
                 self.data.edge_index.as_tensor(),
                 normalization=normalization,
                 edge_weight=self.data[edge_attr],
+                num_nodes=self.n,
             )
-            return torch_geometric.utils.to_scipy_sparse_matrix(index, weight)
+            return torch_geometric.utils.to_scipy_sparse_matrix(index, weight, num_nodes=self.n)
 
     def __getitem__(self, key: Union[tuple, str]) -> Any:
         """Return node, edge, or graph attribute.
