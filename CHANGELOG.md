@@ -116,6 +116,8 @@ final release.
 - The annotations of `pp.plot`, `pp.layout`, `write_csv`, `write_sql`, `graph_to_df`,
   `add_node_attributes` and `add_edge_attributes` name `BaseGraph` for the graph, and the annotation of
   `to()` also accepts the name of a device, such as `"cpu"`. Nothing changes when the code runs.
+- The test dependencies include `pytest-xdist`. `pytest -n auto` runs the tests on all cores of the
+  machine, and CI runs them this way. A plain `pytest` runs them on one core, as before.
 
 ### Fixed
 
@@ -170,6 +172,14 @@ final release.
   the subclass cannot be called with the entries alone. The result is then a copy of the object with
   the entries of the new edges. It raised an error if the constructor needs more arguments, and lost
   the entries if the constructor takes its first argument for something else.
+- A temporal plot no longer changes the window of the layout for the plots that follow. The first
+  temporal plot of a session that computed a layout wrote the length of its graph into the default of
+  `layout_window_size`, which means "all time steps". Later plots took that length as their window: a
+  graph with twelve nodes and eleven time steps had one position for each node when it was plotted
+  first, and nine positions for each node, between which the nodes move, when it was plotted after a
+  graph with three time steps. A list given as `layout_window_size` with a negative entry was changed
+  in the same way, and a tuple with a negative entry raised a `TypeError`. Now the default and the list
+  stay as they are, a tuple is accepted, and the window of a plot does not depend on the plots before it.
 
 ## [0.3.2] - 2026-12-30
 
