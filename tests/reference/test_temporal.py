@@ -310,11 +310,6 @@ KNOWN_FAILURES: KnownFailures = {
         "direction after get_window, direction after weighted to_static_graph",
         "t_chain_u t_toy_u t_self_loop_u",
     ),
-    **_known(
-        "0.3.2: shuffle_time gives the two directions of an undirected contact different times",
-        "shuffled contacts",
-        "t_chain_u t_toy_u t_self_loop_u",
-    ),
     # ---- entries that cannot be built, so that every measure fails; must stay last
     # left out: measures that fail for a reason of a later release even if the entry can be built
     **_known(

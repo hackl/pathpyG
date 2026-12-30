@@ -10,6 +10,7 @@ import torch_geometric
 import torch_geometric.utils
 from torch_geometric import EdgeIndex
 from torch_geometric.data import Data
+from torch_geometric.utils import cumsum
 
 from pathpyG import Graph
 from pathpyG.core.graph import _as_tensor, infer_mapping
@@ -217,10 +218,39 @@ class TemporalGraph(Graph):
         return self.data.time.max().item()
 
     def shuffle_time(self) -> None:
-        """Randomly shuffle the temporal order of edges by randomly permuting timestamps."""
-        self.data.time = self.data.time[torch.randperm(len(self.data.time))]
-        # The mapping refers to the timestamps before the permutation.
+        """Randomly shuffle the temporal order of edges by randomly permuting timestamps.
+
+        Every event keeps its nodes and its attributes and gets a new timestamp. In an undirected graph, the
+        contacts exchange their timestamps, so both directions of a contact keep a common one.
+        """
+        time = self.data.time
+        if self.is_undirected():
+            contact, num_contacts = self._contacts()
+            contact_time = time.new_empty(num_contacts)
+            contact_time[contact] = time
+            self.data.time = contact_time[torch.randperm(num_contacts)][contact]
+        else:
+            self.data.time = time[torch.randperm(len(time))]
+        # The mapping refers to the previous timestamps.
         self.__dict__.pop("tedge_to_index", None)
+
+    def _contacts(self) -> Tuple[torch.Tensor, int]:
+        """Return the contact that each event belongs to, and the number of contacts.
+
+        The k-th event `(u, v, t)` and the k-th event `(v, u, t)` are the two directions of one contact.
+        A self-loop, or an event whose opposite direction is missing, is a contact on its own.
+        """
+        source, target = _as_tensor(self.data.edge_index)
+        time = torch.unique(self.data.time, return_inverse=True)[1]
+        # number the events with the same nodes, direction and time
+        _, group, group_size = unique_rows(torch.stack([source, target, time]), dim=1)
+        order = torch.argsort(group, stable=True)
+        repetition = torch.empty_like(group)
+        repetition[order] = torch.arange(len(group), device=group.device) - cumsum(group_size)[group[order]]
+        contacts, contact, _ = unique_rows(
+            torch.stack([torch.minimum(source, target), torch.maximum(source, target), time, repetition]), dim=1
+        )
+        return contact, contacts.size(1)
 
     def to_static_graph(self, weighted: bool = False, time_window: Optional[Tuple[int, int]] = None) -> Graph:
         """Return weighted time-aggregated instance of [`Graph`][pathpyG.Graph] graph.

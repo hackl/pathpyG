@@ -105,6 +105,27 @@ def test_shuffle_time(long_temporal_graph):
     assert g_2.m == g_2.m
 
 
+def test_shuffle_time_of_undirected_graph_with_repeated_contacts():
+    """Each of two equal contacts gets a time of its own, and a graph without events stays empty."""
+    events = [("a", "b", 1), ("a", "b", 1), ("b", "a", 1), ("b", "a", 1), ("b", "b", 2), ("b", "c", 3), ("c", "b", 3)]
+    pairs_of_repeated_contact = set()
+    for seed in range(20):
+        graph = TemporalGraph.from_edge_list(events, is_undirected=True)
+        torch.manual_seed(seed)
+        graph.shuffle_time()
+        found = graph.temporal_edges
+        assert graph.is_undirected()
+        assert sorted((w, v, t) for v, w, t in found) == sorted(found)
+        assert sorted(t for v, w, t in found if v <= w) == [1, 1, 2, 3]
+        pairs_of_repeated_contact.add(tuple(sorted(t for v, w, t in found if (v, w) == ("a", "b"))))
+    assert pairs_of_repeated_contact == {(1, 1), (1, 2), (1, 3), (2, 3)}
+
+    edge_index = EdgeIndex(torch.empty((2, 0), dtype=torch.long), sparse_size=(3, 3), is_undirected=True)
+    graph = TemporalGraph(Data(edge_index=edge_index, time=torch.empty(0, dtype=torch.long), num_nodes=3))
+    graph.shuffle_time()
+    assert graph.m == 0
+
+
 def test_set_edge_attr_of_undirected_graph():
     """A new value reaches both directions of a contact and no other contact."""
     graph = TemporalGraph.from_edge_list(
@@ -299,6 +320,14 @@ def test_static_graph_keeps_times_of_nodes():
     """The attribute `time` of a static graph can hold one value per node, also with as many edges as nodes."""
     data = Data(edge_index=torch.tensor([[2, 0, 1], [0, 1, 2]]), time=torch.tensor([10, 11, 12]), num_nodes=3)
     assert Graph(data)["time"].tolist() == [10, 11, 12]
+
+
+def test_shuffle_time_of_an_array():
+    """Timestamps that were assigned as a numpy array can be shuffled."""
+    graph = TemporalGraph.from_edge_list([("a", "b", 1), ("b", "c", 2), ("c", "d", 3)])
+    graph["time"] = np.array([4, 5, 6])
+    graph.shuffle_time()
+    assert sorted(graph["time"].tolist()) == [4, 5, 6]
 
 
 def test_sum_of_static_graphs_keeps_times_of_nodes():
