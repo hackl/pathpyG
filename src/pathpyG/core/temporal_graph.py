@@ -1,6 +1,7 @@
 """Temporal Graph class for handling time-stamped edges."""
 
 import warnings
+from collections import Counter
 from copy import copy
 from functools import cached_property
 from typing import Any, Iterable, Optional, Tuple, Union
@@ -117,6 +118,10 @@ class TemporalGraph(BaseGraph):
         tedge_to_index (dict): Mapping from temporal edge tuples to their indices.
     """
 
+    # Whether the graph is undirected and every event had its reverse event at the same time when the times were set.
+    # A graph that was pickled by an earlier version does not know it and has this value of the class.
+    _has_paired_events: bool = False
+
     def __init__(self, data: Data, mapping: IndexMap | None = None) -> None:
         """Creates an instance of a temporal graph from a `TemporalData` object.
 
@@ -156,6 +161,7 @@ class TemporalGraph(BaseGraph):
         # looks at the last dimension if the name contains "index"
         self._constructed_event_attrs = self.data.edge_attrs()
         self._sort_events([*self._constructed_event_attrs, *self._event_attrs()])
+        self._has_paired_events = self._are_events_paired()
 
     def _check_name_of_timestamps(self) -> None:
         """Raise a ValueError unless the data has the timestamps in `edge_time` and no attribute `time`."""
@@ -524,6 +530,7 @@ class TemporalGraph(BaseGraph):
         # The mappings refer to the previous timestamps.
         self.__dict__.pop("tedge_to_index", None)
         self.__dict__.pop("_tedge_to_indices", None)
+        self._has_paired_events = self._are_events_paired()
 
     def _contacts(self) -> Tuple[torch.Tensor, int]:
         """Return the contact that each event belongs to, and the number of contacts.
@@ -542,6 +549,65 @@ class TemporalGraph(BaseGraph):
             torch.stack([torch.minimum(source, target), torch.maximum(source, target), time, repetition]), dim=1
         )
         return contact, contacts.size(1)
+
+    def _are_events_paired(self) -> bool:
+        """Return whether the graph is undirected and every event has its reverse event at the same time.
+
+        The time of an event can be unknown (NaN), so such an event only needs a reverse event at any time.
+        """
+        if not self.is_undirected():
+            return False
+        edge_index, time = _as_tensor(self.data.edge_index), self.data.edge_time
+        is_known = ~time.isnan()
+        if not _has_both_directions(edge_index[:, is_known], self.n, time[is_known]):
+            return False
+        return bool(is_known.all()) or _has_both_directions(edge_index, self.n)
+
+    def _check_times_of_contacts(self, time: torch.Tensor) -> None:
+        """Raise a ValueError if the two events of a contact of an undirected graph would get different times.
+
+        The contacts are those of the stored times. If the new times were written into the stored tensor before, they
+        have already split such a contact, so the result is checked as well. This is done only if every event had its
+        reverse event at the same time before, because the graph has no other contacts that a write could split.
+
+        Args:
+            time: New timestamps in the order of the stored events. Two times that are NaN count as equal.
+        """
+        if not self.is_undirected():
+            return
+        contact, num_contacts = self._contacts()
+        time_of_contact = time.new_empty(num_contacts)
+        time_of_contact[contact] = time
+        other_time = time_of_contact[contact]
+        is_split = (time != other_time) & ~(time.isnan() & other_time.isnan())
+        if bool(is_split.any()):
+            first, second = (contact == contact[is_split][0]).nonzero().ravel().tolist()
+            v, w, t = self.temporal_edges[first]
+            raise ValueError(
+                f"the values of `edge_time` split a contact of the undirected graph: the event from {v!r} to {w!r} at "
+                f"time {t} and its reverse event would get the times {time[first].item()} and "
+                f"{time[second].item()}. Give both events of a contact the same time, in the order of `temporal_edges`."
+            )
+        if not self._has_paired_events:
+            return
+        # an event whose time is or was unknown has no reverse event that the times could tell
+        is_known = ~(time.isnan() | self.data.edge_time.isnan())
+        known_edge_index, known_time = _as_tensor(self.data.edge_index)[:, is_known], time[is_known]
+        if _has_both_directions(known_edge_index, self.n, known_time):
+            return
+        # an unknown time can leave the other event of its contact without a counterpart, whose time is then free
+        if _has_both_directions(known_edge_index, self.n):
+            source, target = known_edge_index.tolist()
+            events = list(zip(source, target, known_time.tolist()))
+            number = Counter(events)
+            v, w, t = next((v, w, t) for v, w, t in events if number[v, w, t] > number[w, v, t])
+            raise ValueError(
+                f"the values of `edge_time` split a contact of the undirected graph: the event from "
+                f"{self.mapping.to_id(v)!r} to {self.mapping.to_id(w)!r} at time {t} would have no reverse event at the "
+                "same time. Give both events of a contact the same time, in the order of `temporal_edges`. If the values "
+                'were changed in the tensor that t["edge_time"] returns, start from t["edge_time"].clone() instead, '
+                "because a write into this tensor changes the graph."
+            )
 
     def _select_edges(self, index: Union[slice, torch.Tensor], timed: bool = True) -> EdgeIndex:
         """Return the edge index of the selected events, which is undirected if it holds both directions of all contacts.
@@ -784,7 +850,9 @@ class TemporalGraph(BaseGraph):
         """Store node, edge, temporal edge, or graph attribute.
 
         Timestamps assigned to `edge_time` refer to the events in the order of `temporal_edges`. They are a tensor,
-        a numpy array or a list. They can be assigned only for all events at once.
+        a numpy array or a list. They can be assigned only for all events at once. In an undirected graph, both events
+        of a contact need the same time. `t["edge_time"]` returns the stored tensor, so clone it before you change it:
+        `times = t["edge_time"].clone()`.
 
         The key `(attribute, v, w, t)` sets the value of the event from `v` to `w` at time `t`. Equal events
         cannot be told apart, so all of them get the value. In an undirected graph, the event from `w` to `v`
@@ -800,7 +868,8 @@ class TemporalGraph(BaseGraph):
         Raises:
             KeyError: If there is no event from `v` to `w` at time `t`, or if the name of the attribute is `time`.
             ValueError: If the number of values of a node or of an edge attribute is wrong, or if the values of
-                `edge_time` are not one-dimensional. Also if the key asks for the timestamp of a single event.
+                `edge_time` are not one-dimensional. Also if the key asks for the timestamp of a single event, or
+                if the two events of a contact of an undirected graph would get different times.
         """
         self._check_name_in_key(key)
         if isinstance(key, tuple) and key[:1] == ("edge_time",):
@@ -835,11 +904,13 @@ class TemporalGraph(BaseGraph):
             return
         if key == "edge_time":
             val = self._as_timestamps(val)
+            self._check_times_of_contacts(val)
         super().__setitem__(key, val)
         if key == "edge_time":
             # The mappings refer to the previous timestamps.
             self.__dict__.pop("tedge_to_index", None)
             self.__dict__.pop("_tedge_to_indices", None)
+            self._has_paired_events = self._are_events_paired()
 
     def __add__(self, other: "TemporalGraph", *, reduce: str = "sum") -> "TemporalGraph":
         """Return a temporal graph with the events of this graph and of `other` in the order of time.

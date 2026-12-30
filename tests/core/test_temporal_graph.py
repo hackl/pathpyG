@@ -283,13 +283,13 @@ def test_set_edge_attr_of_undirected_graph():
 
 
 def test_set_edge_attr_of_one_contact_in_any_order():
-    """Both directions of the same contact change if new timestamps leave the events unsorted."""
+    """Both directions of the same contact change after new timestamps have put the contacts into another order."""
     events = [("a", "b", 1), ("b", "a", 1), ("a", "b", 2), ("b", "a", 2)]
     graph = TemporalGraph.from_edge_list(events, is_undirected=True)
     graph["edge_x"] = torch.zeros(4)
-    graph["edge_time"] = torch.tensor([1, 5, 5, 1])
+    graph["edge_time"] = torch.tensor([5, 5, 1, 1])
     graph["edge_x", "a", "b"] = 9.0
-    assert graph["edge_x"].tolist() == [0.0, 9.0, 9.0, 0.0]
+    assert graph["edge_x"].tolist() == [0.0, 0.0, 9.0, 9.0]
 
 
 @pytest.mark.parametrize("dtype", [torch.int64, torch.float32, torch.float64])
@@ -617,7 +617,7 @@ def test_direction_of_parts_of_an_undirected_graph():
         batch = graph.get_batch(start, end)
         assert (batch.is_undirected(), batch.num_events) == expected
 
-    graph["edge_time"] = torch.tensor([5, 4, 4, 5, 3])
+    graph["edge_time"] = torch.tensor([5, 5, 4, 4, 3])
     # two contacts, which are four events
     for part in (graph.get_window(4, 6), graph.get_batch(1, 5)):
         assert (part.is_undirected(), part.num_events) == (True, 4)
@@ -1793,6 +1793,177 @@ def test_time_of_a_single_event_can_be_read():
     for key in [("b", "a"), ("a", "b", 2)]:
         with pytest.raises(KeyError):
             graph[("edge_time", *key)]
+
+
+@pytest.mark.parametrize(
+    "times, split",
+    [
+        ([1, 1, 2, 3, 3, 4], "'a' to 'b' at time 1 .* times 2 and 3"),
+        ([5, 5, 6, 6, 7, 8], "'b' to 'c' at time 2 .* times 7 and 8"),
+        # every event would have a reverse event, but of another contact
+        ([5, 6, 6, 5, 7, 7], "'a' to 'b' at time 1 .* times 5 and 6"),
+        ([5.0, float("nan"), 6.0, 6.0, 7.0, 7.0], "'a' to 'b' at time 1 .* times 5.0 and nan"),
+    ],
+)
+def test_two_times_for_one_contact_are_refused(times, split):
+    """The contacts are those of the graph before the assignment, and nothing is changed."""
+    events = [("a", "b", 1), ("a", "b", 1), ("b", "a", 1), ("b", "a", 1), ("b", "c", 2), ("c", "b", 2)]
+    # the first event from a to b and the first one from b to a are one contact
+    times = [times[i] for i in (0, 2, 1, 3, 4, 5)]
+    graph = TemporalGraph.from_edge_list(events, is_undirected=True)
+    graph["edge_x"] = torch.arange(6)
+    before = graph.data.edge_time
+    with pytest.raises(ValueError, match=f"`edge_time` split a contact.*{split}"):
+        graph["edge_time"] = times
+    assert graph.data.edge_time is before and graph["edge_x"].tolist() == list(range(6))
+    # a directed graph has no contacts
+    graph = TemporalGraph.from_edge_list(events)
+    graph["edge_time"] = times
+    assert graph.num_events == 6
+
+
+def test_one_time_for_both_events_of_a_contact():
+    """Unknown times count as equal. A self-loop, or an event without a reverse event, is a contact of its own."""
+    events = [("a", "b", 1.0), ("b", "a", 1.0), ("c", "c", 2.0), ("b", "c", 3.0)]
+    graph = TemporalGraph.from_edge_list(events, is_undirected=True)
+    graph["edge_time"] = [2.0, 2.0, 3.0, 4.0]
+    assert [time for _, _, time in graph.temporal_edges] == [2.0, 2.0, 3.0, 4.0]
+    graph["edge_time"] = [5.0, 5.0, 6.0, float("nan")]
+    assert graph["edge_time"][:3].tolist() == [5.0, 5.0, 6.0]
+    graph = TemporalGraph.from_edge_list(events[:3], is_undirected=True)
+    graph["edge_time"] = [float("nan"), float("nan"), 6.0]
+    assert sorted(graph["edge_time"].isnan().tolist()) == [False, True, True]
+
+
+@pytest.mark.parametrize("position, event", [(0, "'a' to 'b' at time 7"), (1, "'a' to 'b' at time 1")])
+def test_times_changed_in_the_stored_tensor_do_not_split_a_contact(position, event):
+    """The write has already changed the time that tells which events are a contact, so the result is checked."""
+    events = [("a", "b", 1), ("b", "a", 1), ("b", "c", 2), ("c", "b", 2), ("c", "c", 3)]
+    graph = TemporalGraph.from_edge_list(events, is_undirected=True)
+    times = graph["edge_time"]
+    times[position] = 7
+    split = rf"`edge_time` split a contact.* from {event} .*no reverse event.*\.clone\(\)"
+    with pytest.raises(ValueError, match=split):
+        graph["edge_time"] = times
+    # the same change for both events is right, and so is a changed copy
+    times[:2] = 7
+    graph["edge_time"] = times
+    assert Counter(graph.temporal_edges) == Counter([("a", "b", 7), ("b", "a", 7), *events[2:]])
+    graph = TemporalGraph.from_edge_list(events, is_undirected=True)
+    times = graph["edge_time"].clone()
+    times[position] = 7
+    with pytest.raises(ValueError, match="`edge_time` split a contact.* times "):
+        graph["edge_time"] = times
+    assert graph.temporal_edges == events
+
+
+def test_times_in_the_stored_tensor_without_a_reverse_event_or_unknown():
+    """The result is not checked where an event has no reverse event or where a time is unknown."""
+    events = [("a", "b", 1.0), ("b", "a", 1.0), ("b", "c", 2.0)]
+    graph = TemporalGraph.from_edge_list(events, is_undirected=True)
+    times = graph["edge_time"]
+    times[0] = 0.5
+    graph["edge_time"] = times
+    assert graph.temporal_edges == [("a", "b", 0.5), *events[1:]]
+    # an unknown time leaves one event of its contact without a counterpart
+    graph = TemporalGraph.from_edge_list(events[:2], is_undirected=True)
+    times = graph["edge_time"]
+    times[1] = float("nan")
+    graph["edge_time"] = times
+    assert graph["edge_time"].isnan().tolist() == [False, True]
+    # it does not hide the other contacts
+    events = [("a", "b", 1.0), ("b", "a", 1.0), ("b", "c", 2.0), ("c", "b", 2.0)]
+    graph = TemporalGraph.from_edge_list(events, is_undirected=True)
+    times = graph["edge_time"]
+    times[2:] = float("nan")
+    times[0] = 0.5
+    with pytest.raises(ValueError, match="`edge_time` split a contact.* from 'a' to 'b' at time 0.5"):
+        graph["edge_time"] = times
+
+
+UNPAIRED_EVENTS = {
+    "other times": [("a", "b", 1), ("b", "a", 2), ("b", "c", 3), ("c", "b", 4)],
+    "one contact and two events": [("a", "b", 1), ("b", "a", 1), ("b", "c", 3), ("c", "b", 4)],
+    "event without a reverse event": [("a", "b", 1), ("b", "a", 2), ("b", "c", 3)],
+}
+
+
+@pytest.mark.parametrize("change", ["same", "shift", "other", "in place", "shuffle"])
+@pytest.mark.parametrize("events", UNPAIRED_EVENTS.values(), ids=UNPAIRED_EVENTS)
+def test_new_times_of_an_undirected_graph_whose_events_are_not_paired(events, change):
+    """The events never had a reverse event at the same time, so new times cannot take it from them."""
+    graph = TemporalGraph.from_edge_list(events, is_undirected=True)
+    times = graph["edge_time"].clone()
+    if change == "shuffle":
+        torch.manual_seed(1)
+        graph.shuffle_time()
+        assert sorted((v, w) for v, w, _ in graph.temporal_edges) == sorted((v, w) for v, w, _ in events)
+        assert set(graph["edge_time"].tolist()) <= set(times.tolist())
+    else:
+        if change == "shift":
+            times += 10
+        elif change == "other":
+            times = torch.tensor([5, 5, 7, 8]) if events[1][2] == 1 else torch.tensor([8, 7, 6, 5])[: len(events)]
+        elif change == "in place":
+            times = graph["edge_time"]
+            times[0] = 9
+        expected = [(v, w, t) for (v, w, _), t in zip(events, times.tolist())]
+        graph["edge_time"] = times
+        assert graph.temporal_edges == expected
+    assert graph.is_undirected()
+
+
+def test_events_are_paired_by_new_times():
+    """The times that were set last tell whether the graph has contacts that a changed tensor can split."""
+
+    def change_in_place(graph):
+        times = graph["edge_time"]
+        times[0] = 9
+        graph["edge_time"] = times
+
+    events = UNPAIRED_EVENTS["other times"]
+    for times in ([1, 1, 2, 2], [2, 2, 1, 1]):
+        graph = TemporalGraph.from_edge_list(events, is_undirected=True)
+        graph["edge_time"] = times
+        for same in (graph, copy.copy(graph), copy.deepcopy(graph), graph.get_window(0, 9), graph.to_undirected()):
+            with pytest.raises(ValueError, match="would have no reverse event at the same time"):
+                change_in_place(copy.deepcopy(same))
+    # a graph that was pickled by an earlier version does not know it until its times are set
+    del graph._has_paired_events
+    change_in_place(graph)
+    assert graph.temporal_edges == [("a", "b", 9), ("b", "a", 2), ("b", "c", 1), ("c", "b", 1)]
+    graph["edge_time"] = [2, 2, 1, 1]
+    with pytest.raises(ValueError, match="would have no reverse event at the same time"):
+        change_in_place(graph)
+
+
+def test_contact_whose_stored_time_is_unknown_gets_any_times():
+    """Two unknown times do not tell that the events are one contact, also if the graph has other contacts."""
+    nan = float("nan")
+    events = [("a", "b", 1.0), ("b", "a", 1.0), ("b", "c", nan), ("c", "b", nan)]
+    graph = TemporalGraph.from_edge_list(events, is_undirected=True)
+    # a write into the stored tensor is still found
+    times = graph["edge_time"]
+    times[0] = 0.5
+    with pytest.raises(ValueError, match="from 'a' to 'b' at time 0.5 would have no reverse event"):
+        graph["edge_time"] = times
+    graph = TemporalGraph.from_edge_list(events, is_undirected=True)
+    graph["edge_time"] = [1.0, 1.0, 3.0, 2.0]
+    assert graph.temporal_edges == [("a", "b", 1.0), ("b", "a", 1.0), ("b", "c", 3.0), ("c", "b", 2.0)]
+
+
+def test_unknown_time_of_the_only_event_without_a_reverse_event():
+    """The other events have a reverse event, but not at the same time, and the graph as a whole is not paired."""
+    graph = TemporalGraph.from_edge_list([("a", "b", 1.0), ("b", "a", 2.0), ("b", "c", 3.0)], is_undirected=True)
+    graph["edge_time"] = [1.0, 2.0, float("nan")]
+    assert graph.temporal_edges[:2] == [("a", "b", 1.0), ("b", "a", 2.0)]
+    # the time was unknown before
+    events = [("a", "b", 1.0), ("b", "a", 1.0), ("b", "c", float("nan"))]
+    graph = TemporalGraph.from_edge_list(events, is_undirected=True)
+    times = graph["edge_time"]
+    times[1] = 2.0
+    graph["edge_time"] = times
+    assert graph.temporal_edges[:2] == [("a", "b", 1.0), ("b", "a", 2.0)]
 
 
 def test_static_graph_can_have_an_attribute_time():
