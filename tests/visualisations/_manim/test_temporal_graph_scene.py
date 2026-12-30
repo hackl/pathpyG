@@ -16,6 +16,13 @@ needs_latex = pytest.mark.skipif(
 )
 
 
+@pytest.fixture(autouse=True)
+def media_folder(tmp_path):
+    """Let manim write its files into a temporary folder and not into the current one."""
+    with tempconfig({"media_dir": str(tmp_path)}):
+        yield tmp_path
+
+
 class TestTemporalGraphSceneInitialization:
     """Test TemporalGraphScene initialization."""
 
@@ -340,12 +347,6 @@ def drawn_labels(names):
 
 class TestTemporalGraphSceneLabels:
     """Test that the ID of a node is shown and never read as LaTeX."""
-
-    @pytest.fixture(autouse=True)
-    def media_folder(self, tmp_path):
-        """Let manim write its files into a temporary folder."""
-        with tempconfig({"media_dir": str(tmp_path)}):
-            yield tmp_path
 
     @pytest.mark.parametrize("node", ["a", "Berlin", "42", 7, "a-b", "-1", "1.5", "dot", ""])
     def test_labels_of_plain_names_do_not_change(self, node):
