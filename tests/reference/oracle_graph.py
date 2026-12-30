@@ -138,19 +138,18 @@ def laplacian(
     spec: GraphSpec,
     normalization: str | None,
     values: Sequence[float] | None = None,
-    sink_diagonal: float = 1.0,
 ) -> dict[Any, dict[Any, float]]:
     """Return the Laplacian matrix. Origin: the formulas in the documentation of PyG's `get_laplacian`.
 
     None: L = D - A. "sym": L = I - D^(-1/2) A D^(-1/2). "rw": L = I - D^(-1) A. D holds the row sums
     of A, which are the out-degrees of a directed graph. The matrix has one row for every node.
 
-    NOT DECIDED: two conventions that the formulas leave open. The defaults are what PyG and pathpyG
-    do today, so in these two cases the values are recorded behaviour and not an independent answer:
+    The formulas leave two conventions open. pathpyG follows PyG in both, so in these two cases the
+    values are a decision and not an independent answer:
     - Self-loops are removed from A first. This changes "sym" and "rw", but not D - A. networkx keeps
       them.
-    - `sink_diagonal` is the diagonal entry of a node without outgoing edges in "sym" and "rw". PyG
-      has 1 (1/0 counts as 0), networkx has 0.
+    - The diagonal entry of a node without outgoing edges is 1 in "sym" and "rw" (1/0 counts as 0).
+      networkx has 0.
     Where neither case occurs, the values are equal to networkx.laplacian_matrix and
     networkx.normalized_laplacian_matrix.
     """
@@ -164,7 +163,7 @@ def laplacian(
         scaled = np.sqrt(inverse)[:, None] * matrix * np.sqrt(inverse)[None, :]
     else:
         scaled = inverse[:, None] * matrix
-    return _keyed(spec, np.diag([1.0 if d > 0 else sink_diagonal for d in degree]) - scaled)
+    return _keyed(spec, np.eye(len(degree)) - scaled)
 
 
 def transition_probabilities(spec: GraphSpec, values: Sequence[float] | None = None) -> list[tuple[Any, Any, float]]:

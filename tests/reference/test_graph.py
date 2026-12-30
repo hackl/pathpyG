@@ -21,8 +21,8 @@ EMPTY_MEASURES = (
 )
 
 EDGELESS = ("one_node_d", "one_node_u", "two_isolated_d", "two_isolated_u")
-#: graphs whose last nodes are isolated
-LAST_ISOLATED = (*EDGELESS, "isolated_last_d", "isolated_last_u")
+#: graphs whose last nodes are isolated or have only a self-loop
+LAST_ISOLATED = (*EDGELESS, "isolated_last_d", "isolated_last_u", "loop_last_d", "loop_last_u")
 ALL_WITH_EDGES = [spec.name for spec in zoo.static(min_edges=1)]
 ACYCLIC = (
     *("edge_d", "path3_d", "star_d", "diamond_d", "complete4_d", "isolated_last_d", "isolated_first_d"),
@@ -33,6 +33,12 @@ NOT_CONNECTED = (
     *ACYCLIC,
     *("self_loop_d", "toy_d", "bidirectional_d", "cycle_tail_d"),
     *("isolated_last_u", "isolated_first_u", "two_components_u"),
+)
+
+
+#: The only edge of the last node is a self-loop, which the Laplacian ignores.
+LOOP_LAST = tuple(
+    zoo.GraphSpec(f"loop_last_{kind}", tuple("abc"), (("a", "b"), ("c", "c")), kind == "d") for kind in "du"
 )
 
 
@@ -235,10 +241,8 @@ def test_constructor_leaves_the_data_of_the_caller_unchanged(spec):
 
 @pytest.mark.parametrize("spec", known_cases("unprefixed_values", [zoo.by_name("path3_d"), zoo.by_name("toy_d")]))
 def test_edge_values_without_prefix_stay_on_their_edges(spec):
-    # a ValueError that refuses the name is right as well
     value = adapter_graph.unprefixed_edge_values(spec, edge_values(spec))
-    if value is not None:
-        assert_same(value, oracle_graph.valued_entries(spec, edge_values(spec)))
+    assert_same(value, oracle_graph.valued_entries(spec, edge_values(spec)))
 
 
 ########################################################################################
@@ -284,26 +288,19 @@ def test_weighted_adjacency(spec):
     assert_same(adapter_graph.adjacency_matrix(spec, values), oracle_graph.adjacency(spec, values))
 
 
-def accepted_laplacians(spec, normalization, values=None):
-    # not decided: a node without outgoing edges has 1 (PyG) or 0 (networkx) on the diagonal of a normalised
-    # Laplacian. Where pathpyG drops such nodes today, both are right; elsewhere its value of today is kept.
-    diagonals = (1.0, 0.0) if spec.name in LAST_ISOLATED else (1.0,)
-    return [oracle_graph.laplacian(spec, normalization, values, sink_diagonal=diagonal) for diagonal in diagonals]
-
-
 @pytest.mark.parametrize("normalization", [None, "sym", "rw"])
-@pytest.mark.parametrize("spec", known_cases("laplacian", zoo.static()))
+@pytest.mark.parametrize("spec", known_cases("laplacian", [*zoo.static(), *LOOP_LAST]))
 def test_laplacian(spec, normalization):
     value = adapter_graph.laplacian_matrix(spec, normalization)
-    assert_same_as_one_of(value, accepted_laplacians(spec, normalization), SINGLE)
+    assert_same(value, oracle_graph.laplacian(spec, normalization), SINGLE)
 
 
 @pytest.mark.parametrize("normalization", [None, "sym", "rw"])
-@pytest.mark.parametrize("spec", known_cases("weighted_laplacian", zoo.static()))
+@pytest.mark.parametrize("spec", known_cases("weighted_laplacian", [*zoo.static(), *LOOP_LAST]))
 def test_weighted_laplacian(spec, normalization):
     values = edge_values(spec)
     value = adapter_graph.laplacian_matrix(spec, normalization, values)
-    assert_same_as_one_of(value, accepted_laplacians(spec, normalization, values), SINGLE)
+    assert_same(value, oracle_graph.laplacian(spec, normalization, values), SINGLE)
 
 
 def test_laplacian_refuses_an_unknown_normalization():
@@ -352,12 +349,12 @@ def test_sum_keeps_directedness_and_adds_edge_counts(spec):
 
 @pytest.mark.parametrize("spec", known_cases("sum_of_different_kinds", zoo.static(directed=True, min_edges=1)))
 def test_sum_of_a_directed_and_an_undirected_graph(spec):
-    # refusing the sum is right as well, but it must not lose edges or invent the opposite direction of one
+    # the sum must not lose edges or invent the opposite direction of one
     other = replace(partner(spec), directed=False)
     for first, second in ((spec, other), (other, spec)):
-        value = adapter_graph.sum_of_different_kinds(first, second)
-        if value is not None:
-            assert_same(value, oracle_graph.sum_of_different_kinds(first, second))
+        assert_same(
+            adapter_graph.sum_of_different_kinds(first, second), oracle_graph.sum_of_different_kinds(first, second)
+        )
 
 
 @pytest.mark.parametrize("reduce", ["sum", "mean", "mul", "min", "max"])
