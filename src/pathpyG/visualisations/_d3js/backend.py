@@ -43,6 +43,23 @@ _CDN_URL = "https://cdn.jsdelivr.net/npm/d3@7/+esm"
 _MARIMO_IFRAME_MARGIN = 60
 
 
+def _dump_json_for_script(value: dict) -> str:
+    """Serialize a value to JSON text that can be placed inside an HTML script element.
+
+    An HTML reader looks for `</script>` and `<!--` in a script element without regard to
+    JavaScript strings. In JSON text, `<`, `>` and `&` occur only inside strings, where the
+    escaped form has the same meaning.
+
+    Args:
+        value: The dictionary to serialize
+
+    Returns:
+        str: JSON text without the characters `<`, `>` and `&`
+    """
+    text = json.dumps(value)
+    return text.replace("<", "\\u003c").replace(">", "\\u003e").replace("&", "\\u0026")
+
+
 class D3jsBackend(PlotBackend):
     """D3.js backend for interactive web visualization with template system.
 
@@ -235,10 +252,13 @@ class D3jsBackend(PlotBackend):
         !!! tip "Template Integration"
             JSON strings are injected directly into JavaScript templates
             as `const data = {...}` and `const config = {...}` declarations.
+            The characters `<`, `>` and `&` are written in their escaped form, so
+            that no text of the graph can end the script element. The JSON value
+            is the same.
         """
         data_dict = self._prepare_data()
         config_dict = self._prepare_config()
-        return json.dumps(data_dict), json.dumps(config_dict)
+        return _dump_json_for_script(data_dict), _dump_json_for_script(config_dict)
 
     def to_html(self) -> str:
         """Generate complete standalone HTML visualization.

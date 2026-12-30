@@ -2,7 +2,9 @@
 
 import json
 import os
+import re
 import tempfile
+from html.parser import HTMLParser
 from pathlib import Path
 from unittest.mock import patch
 
@@ -10,6 +12,9 @@ import pytest
 
 from pathpyG import config
 from pathpyG.core.graph import Graph
+from pathpyG.core.index_map import IndexMap
+from pathpyG.core.multi_order_model import MultiOrderModel
+from pathpyG.core.path_data import PathData
 from pathpyG.core.temporal_graph import TemporalGraph
 from pathpyG.visualisations._d3js.backend import D3jsBackend
 from pathpyG.visualisations.network_plot import NetworkPlot
@@ -250,6 +255,106 @@ class TestD3jsBackendJSONSerialization:
         assert "node" in config
         assert "edge" in config
         assert "show_labels" in config
+
+
+HOSTILE_TEXTS = [
+    "</script><script>window.MARK=1</script>",
+    "</SCRIPT ><img src=x onerror=window.MARK=1>",
+    "<!--<script>",
+    "--><b>x</b>",
+    "\\</script>",
+]
+HONEST_TEXTS = ["R&D", "&amp;", "a->b", "<b>x</b>", 'say "hi"', "it's", "C:\\new\\u0041", "J\u00fcrgen \u6771\u4eac", "\u2028"]
+
+
+class _PageReader(HTMLParser):
+    """Collect the elements of a page and the text of its script elements."""
+
+    def __init__(self, html: str):
+        super().__init__()
+        self.tags: list[str] = []
+        self.scripts: list[str] = []
+        self.feed(html)
+        self.close()
+
+    def handle_starttag(self, tag, attrs):
+        self.tags.append(tag)
+        if tag == "script":
+            self.scripts.append("")
+
+    def handle_data(self, data):
+        if self.tags and self.tags[-1] == "script":
+            self.scripts[-1] += data
+
+
+def _read_page(html: str) -> tuple[dict, dict]:
+    """Return data and configuration of a page and check that the page has only its own elements."""
+    page = _PageReader(html)
+    assert page.tags[:3] == ["style", "div", "script"]
+    assert set(page.tags[3:]) == {"script"}
+    assert len(page.tags) in (4, 5)  # one script with the address of d3, or two with the bundled copy
+    data = re.search(r"^const data = (.*)$", page.scripts[0], flags=re.MULTILINE)
+    config = re.search(r"^const config = (.*)$", page.scripts[0], flags=re.MULTILINE)
+    assert data is not None and config is not None
+    for text in (data.group(1), config.group(1)):
+        assert not set("<>&") & set(text)
+    assert page.scripts[0].rstrip().endswith("//END of Render Function")
+    return json.loads(data.group(1)), json.loads(config.group(1))
+
+
+class TestD3jsBackendEscaping:
+    """Text from the graph stays inside the script element and keeps its value."""
+
+    @pytest.mark.parametrize("text", HOSTILE_TEXTS + HONEST_TEXTS)
+    @pytest.mark.parametrize("show_labels", [True, False])
+    def test_node_id_static(self, text, show_labels):
+        g = Graph.from_edge_list([(text, "b"), ("b", "c")])
+        data, _ = _read_page(D3jsBackend(NetworkPlot(g, layout=None), show_labels=show_labels).to_html())
+        assert {node["uid"] for node in data["nodes"]} == {text, "b", "c"}
+        assert {(edge["source"], edge["target"]) for edge in data["edges"]} == {(text, "b"), ("b", "c")}
+
+    @pytest.mark.parametrize("text", HOSTILE_TEXTS + HONEST_TEXTS)
+    def test_node_id_temporal_and_unfolded(self, text):
+        tg = TemporalGraph.from_edge_list([(text, "b", 1), ("b", "c", 2)])
+        data, _ = _read_page(D3jsBackend(TemporalNetworkPlot(tg, layout=None), show_labels=True).to_html())
+        assert text in {node["uid"] for node in data["nodes"]}
+        data, _ = _read_page(D3jsBackend(TimeUnfoldedNetworkPlot(tg), show_labels=True).to_html())
+        assert f"({text},0)" in {node["uid"] for node in data["nodes"]}
+
+    @pytest.mark.parametrize("text", HOSTILE_TEXTS)
+    def test_node_id_higher_order(self, text):
+        paths = PathData(IndexMap([text, "b", "c"]))
+        paths.append_walk((text, "b", "c"), weight=1.0)
+        g = MultiOrderModel.from_path_data(paths, max_order=2).layers[2]
+        data, _ = _read_page(D3jsBackend(NetworkPlot(g, layout=None), show_labels=True).to_html())
+        assert [node["uid"] for node in data["nodes"]] == [f"{text}->b", "b->c"]
+
+    @pytest.mark.parametrize("text", HOSTILE_TEXTS)
+    def test_attributes_and_configuration(self, text):
+        g = Graph.from_edge_list([("a", "b"), ("b", "c")])
+        plot = NetworkPlot(
+            g,
+            layout=None,
+            node_color="#" + text,
+            edge_color="#" + text,
+            node_size=[text, "1", "2"],
+            edge_opacity=text,
+            node_image="data:" + text,
+            separator=text,
+            foo={text: [text]},
+        )
+        data, config_dict = _read_page(D3jsBackend(plot, show_labels=True).to_html())
+        assert data["nodes"][0]["color"] == data["edges"][0]["color"] == "#" + text
+        assert data["nodes"][0]["size"] == data["edges"][0]["opacity"] == text
+        assert data["nodes"][0]["image"] == "data:" + text
+        assert config_dict["separator"] == text
+        assert config_dict["foo"] == {text: [text]}
+
+    def test_saved_file_with_bundled_library(self, tmp_path):
+        g = Graph.from_edge_list([(HOSTILE_TEXTS[0], "b")])
+        D3jsBackend(NetworkPlot(g, layout=None), show_labels=True).save(str(tmp_path / "plot.html"))
+        data, _ = _read_page((tmp_path / "plot.html").read_text(encoding="utf-8"))
+        assert data["nodes"][0]["uid"] == HOSTILE_TEXTS[0]
 
 
 class TestD3jsBackendTemplateSystem:
