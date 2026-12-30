@@ -43,6 +43,9 @@ class TemporalGraph(Graph):
                 node attributes, so a write into such a tensor reaches both.
             mapping: Optional mapping from node IDs to indices.
 
+        Raises:
+            ValueError: If the number of timestamps differs from the number of events.
+
         Example:
             ```py
             from pytorch_geometric.data import TemporalData
@@ -59,6 +62,8 @@ class TemporalGraph(Graph):
             self.data.edge_index = EdgeIndex(
                 data=self.data.edge_index.contiguous(), sparse_size=(self.data.num_nodes, self.data.num_nodes)
             )
+
+        self._check_number_of_timestamps(self.data.time)
 
         # reorder temporal data
         # Note that we do not use `torch_geometric.self.data.Data.sort_by_time` because it cannot sort numpy arrays`
@@ -79,6 +84,12 @@ class TemporalGraph(Graph):
             self.mapping = mapping
         else:
             self.mapping = IndexMap()
+
+    def _check_number_of_timestamps(self, time: torch.Tensor) -> None:
+        """Raise a ValueError unless there is one timestamp per stored event."""
+        num_events = self.data.edge_index.size(1)
+        if len(time) != num_events:
+            raise ValueError(f"there must be one timestamp per event, got {len(time)} for {num_events} events")
 
     @cached_property
     def tedge_to_index(self) -> dict[tuple, int]:
@@ -359,6 +370,20 @@ class TemporalGraph(Graph):
                 ]
         else:
             raise KeyError(key[0] + " is not a node or edge attribute")
+
+    def __setitem__(self, key: str, val: torch.Tensor) -> None:
+        """Store node, edge, or graph attribute.
+
+        Args:
+            key: name of attribute to be stored
+            val: value of attribute
+
+        Raises:
+            ValueError: If the number of values of `time`, of a node or of an edge attribute is wrong.
+        """
+        if key == "time":
+            self._check_number_of_timestamps(val)
+        super().__setitem__(key, val)
 
     def _summary(self) -> str:
         """Return a one-line summary of the temporal graph."""

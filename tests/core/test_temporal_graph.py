@@ -116,6 +116,18 @@ def test_set_edge_attr_of_undirected_graph():
     assert graph["edge_x"].tolist() == [1.0, 1.0, 0.0, 0.0, 2.0]
 
 
+@pytest.mark.parametrize("times", [[], [3, 1], [3, 1, 2, 4]])
+def test_number_of_timestamps_must_match(times):
+    """A graph needs one timestamp per event, when it is constructed and when new ones are assigned."""
+    edge_index = torch.tensor([[0, 1, 2], [1, 2, 0]])
+    with pytest.raises(ValueError, match="one timestamp per event"):
+        TemporalGraph(Data(edge_index=edge_index, time=torch.tensor(times), num_nodes=3))
+    graph = TemporalGraph(Data(edge_index=edge_index, time=torch.tensor([1, 2, 3]), num_nodes=3))
+    with pytest.raises(ValueError, match="one timestamp per event"):
+        graph["time"] = torch.tensor(times)
+    assert graph["time"].tolist() == [1, 2, 3]
+
+
 @pytest.mark.parametrize(
     "graph",
     [

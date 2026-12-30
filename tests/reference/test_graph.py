@@ -53,7 +53,6 @@ KNOWN_FAILURES: KnownFailures = {
     ("from_edge_list_no_ids", "empty_u"): "0.3.2: without edges, is_undirected is lost",
     ("invalid_mode", "path3_d"): "0.3.2: an unknown mode is taken for the out-degree",
     ("unprefixed_values", "toy_d"): "0.3.2: edge values without the prefix edge_ end up on the wrong edges",
-    ("temporal_time_length", "t_chain"): "0.3.2: any number of time stamps is accepted",
     # ---- wait for 0.3.3
     **{(measure, name): EMPTY for measure in EMPTY_MEASURES for name in ("empty_d", "empty_u")},
     ("from_edge_list", "empty_u"): f"{EMPTY}; it hides that is_undirected is lost (0.3.2)",
