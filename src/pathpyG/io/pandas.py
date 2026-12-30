@@ -828,6 +828,10 @@ def read_csv_graph(
     `Graph` object. To read a temporal graph, the csv file must have
     a header with column `t` containing time stamps of edges
 
+    Node IDs that look like numbers are read as numbers if all IDs in their column do. IDs that differ only in
+    leading zeros, such as 01 and 1, then become the same node. To keep them apart, read the file with
+    `pandas.read_csv(..., dtype={"v": str, "w": str})` and pass the table to `df_to_graph`.
+
     Args:
         filename: The path to the csv file containing the graph data.
         sep: character separating columns in the csv file
@@ -874,6 +878,13 @@ def read_csv_temporal_graph(
     message. This includes events that become equal only when their time stamps are converted or rescaled.
     Use `multiedges=True` to keep all events.
 
+    Node IDs that look like numbers are read as numbers if all IDs in their column do. IDs that differ only in
+    leading zeros, such as 01 and 1, then become the same node. To keep them apart, read the file with
+    `pandas.read_csv(..., dtype={"v": str, "w": str})` and pass the table to `df_to_temporal_graph`.
+
+    The graph is always directed. The file of an undirected temporal graph, as `write_csv` writes it, has one
+    row for each direction of a contact, and each of these rows becomes a directed event.
+
     Args:
         filename: The path to the csv file containing the temporal graph data.
         sep: character separating columns in the csv file
@@ -915,6 +926,9 @@ def write_csv(
     are not included. To facilitate the import into network analysis tools that only
     support integer node identifiers, node uids can be replaced by a consecutive,
     zero-based index.
+
+    The file does not say whether the graph is undirected. An undirected graph is written with one row for
+    each direction of an edge. `read_csv_temporal_graph` reads such a file as a directed temporal graph.
 
     Args:
         graph: The graph to export as pandas DataFrame
