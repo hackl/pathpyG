@@ -182,16 +182,6 @@ KNOWN_FAILURES: KnownFailures = {
     # ---- 0.3.2: static graphs and rolling windows
     **_known("0.3.2: RollingTimeWindow is empty on a second iteration", "rolling windows twice", all_but=""),
     # ---- 0.3.2: to_undirected, sums, attributes, construction
-    **_known(
-        "0.3.2: g[attr, v, w, t] = x ignores t and changes the last event from v to w",
-        "write attribute",
-        "t_revisit t_toy t_dense",
-    ),
-    **_known(
-        "0.3.2: g[attr, v, w, t] = x ignores t and does not raise for a time without event",
-        "write attribute at unknown time",
-        "t_chain",
-    ),
     **_known("0.3.2: 2.5 becomes 2 because the first time stamp is an integer", "events", "t_int_ids_mixed_times"),
     # ---- 0.3.2: shortest paths and centralities
     **_known(

@@ -169,6 +169,7 @@ class TemporalGraph(Graph):
         # The mappings refer to the positions of the events before sorting.
         self.__dict__.pop("edge_to_index", None)
         self.__dict__.pop("tedge_to_index", None)
+        self.__dict__.pop("_tedge_to_indices", None)
 
     def _in_time_order(self, weight: str | None = None) -> "TemporalGraph":
         """Return this graph if its events are stored in time order, and otherwise a sorted copy.
@@ -195,6 +196,37 @@ class TemporalGraph(Graph):
         """Mapping from temporal edge tuples to their indices, created on first use."""
         source, target = to_numpy(self.data.edge_index).tolist()
         return {edge: i for i, edge in enumerate(zip(source, target, self.data.time.tolist()))}
+
+    @cached_property
+    def _tedge_to_indices(self) -> dict[tuple, list[int]]:
+        """Mapping from temporal edge tuples to the indices of all equal events, created on first use."""
+        source, target = to_numpy(self.data.edge_index).tolist()
+        indices: dict[tuple, list[int]] = {}
+        for i, edge in enumerate(zip(source, target, self.data.time.tolist())):
+            indices.setdefault(edge, []).append(i)
+        return indices
+
+    def _events_at(self, event: tuple) -> list[int]:
+        """Return the positions of all events equal to `event`, which holds two node indices and a time.
+
+        The mapping of the events is created on first use, and timestamps can be written into `data` past
+        the graph afterwards. Its answer is therefore compared with the stored events, and the mapping is
+        created again if a position is at another time or if the event is missing. An event that became
+        equal to a known one only by such a write is not noticed.
+        """
+        v, w, t = event
+        indices = self._tedge_to_indices.get(event, [])
+        if indices:
+            is_current = all(self.data.time[i].item() == t for i in indices)
+        else:
+            source, target = _as_tensor(self.data.edge_index)
+            between = (source == v) & (target == w)
+            # Python compares the times exactly and with numbers of any size, as the mapping does
+            is_current = not isinstance(between, torch.Tensor) or t not in self.data.time[between].tolist()
+        if not is_current:
+            del self.__dict__["_tedge_to_indices"]
+            indices = self._tedge_to_indices.get(event, [])
+        return indices
 
     @staticmethod
     def from_edge_list(  # type: ignore[override]  # temporal edges carry a timestamp, unlike those of `Graph`
@@ -332,8 +364,9 @@ class TemporalGraph(Graph):
             self.data.time = contact_time[torch.randperm(num_contacts)][contact]
         else:
             self.data.time = time[torch.randperm(len(time))]
-        # The mapping refers to the previous timestamps.
+        # The mappings refer to the previous timestamps.
         self.__dict__.pop("tedge_to_index", None)
+        self.__dict__.pop("_tedge_to_indices", None)
 
     def _contacts(self) -> Tuple[torch.Tensor, int]:
         """Return the contact that each event belongs to, and the number of contacts.
@@ -561,30 +594,66 @@ class TemporalGraph(Graph):
             if len(key) == 3:
                 return self.data[key[0]][self.edge_to_index[self.mapping.to_idx(key[1]), self.mapping.to_idx(key[2])]]
             else:
-                return self.data[key[0]][
-                    self.tedge_to_index[self.mapping.to_idx(key[1]), self.mapping.to_idx(key[2]), key[3]]
-                ]
+                t = key[3].item() if isinstance(key[3], torch.Tensor) else key[3]
+                event = self.mapping.to_idx(key[1]), self.mapping.to_idx(key[2]), t
+                indices = self._events_at(event)
+                if not indices:
+                    raise KeyError(event)
+                return self.data[key[0]][indices[-1]]
         else:
             raise KeyError(key[0] + " is not a node or edge attribute")
 
     def __setitem__(self, key: str, val: torch.Tensor) -> None:
-        """Store node, edge, or graph attribute.
+        """Store node, edge, temporal edge, or graph attribute.
 
         Timestamps assigned to `time` refer to the events in the order of `temporal_edges`.
+
+        The key `(attribute, v, w, t)` sets the value of the event from `v` to `w` at time `t`. Equal events
+        cannot be told apart, so all of them get the value. In an undirected graph, the event from `w` to `v`
+        at time `t` gets it as well.
+
+        The key `(attribute, v, w)` sets the value of the last stored event from `v` to `w`. In an undirected
+        graph, the event from `w` to `v` at the same time gets it as well.
 
         Args:
             key: name of attribute to be stored
             val: value of attribute
 
         Raises:
+            KeyError: If there is no event from `v` to `w` at time `t`.
             ValueError: If the number of values of `time`, of a node or of an edge attribute is wrong.
         """
+        if isinstance(key, tuple) and len(key) > 3 and key[0] in self.edge_attrs():
+            v, w, t = self.mapping.to_idx(key[1]), self.mapping.to_idx(key[2]), key[3]
+            if isinstance(t, torch.Tensor):
+                t = t.item()
+            if self.data.time.is_floating_point():
+                # round the time in the same way as the stored timestamps
+                t = torch.tensor(t, dtype=self.data.time.dtype).item()
+            indices = self._events_at((v, w, t))
+            if not indices:
+                raise KeyError(f"There is no event from {key[1]!r} to {key[2]!r} at time {key[3]!r}")
+            if self.is_undirected() and v != w:
+                indices = indices + self._events_at((w, v, t))
+            for i in indices:
+                self.data[key[0]][i] = val
+            return
+        if isinstance(key, tuple) and len(key) == 3 and key[0] in self.edge_attrs() and self.is_undirected():
+            v, w = self.mapping.to_idx(key[1]), self.mapping.to_idx(key[2])
+            last = self.edge_to_index[v, w]
+            self.data[key[0]][last] = val
+            # the last event from `w` to `v` can belong to another contact if the events are not sorted by time
+            opposite = self._events_at((w, v, self.data.time[last].item()))
+            if opposite:
+                self.data[key[0]][opposite[-1]] = val
+            return
         if key == "time":
             self._check_number_of_timestamps(val)
         super().__setitem__(key, val)
         if key == "time":
-            # The mapping refers to the previous timestamps.
+            # The mappings refer to the previous timestamps.
             self.__dict__.pop("tedge_to_index", None)
+            self.__dict__.pop("_tedge_to_indices", None)
 
     def _summary(self) -> str:
         """Return a one-line summary of the temporal graph."""

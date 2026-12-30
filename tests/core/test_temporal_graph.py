@@ -204,6 +204,30 @@ def test_set_edge_attr_of_undirected_graph():
     assert graph["edge_x"].tolist() == [1.0, 1.0, 0.0, 0.0, 2.0]
 
 
+def test_set_edge_attr_of_one_contact_in_any_order():
+    """Both directions of the same contact change if new timestamps leave the events unsorted."""
+    events = [("a", "b", 1), ("b", "a", 1), ("a", "b", 2), ("b", "a", 2)]
+    graph = TemporalGraph.from_edge_list(events, is_undirected=True)
+    graph["edge_x"] = torch.zeros(4)
+    graph["time"] = torch.tensor([1, 5, 5, 1])
+    graph["edge_x", "a", "b"] = 9.0
+    assert graph["edge_x"].tolist() == [0.0, 9.0, 9.0, 0.0]
+
+
+@pytest.mark.parametrize("dtype", [torch.int64, torch.float32, torch.float64])
+def test_set_attribute_at_a_stored_time(dtype):
+    """The time can be an element of the timestamps, or the number that a rounded timestamp was made from."""
+    times = [1, 2] if dtype == torch.int64 else [0.1, 0.2]
+    data = Data(edge_index=torch.tensor([[0, 1], [1, 2]]), time=torch.tensor(times, dtype=dtype), num_nodes=3)
+    graph = TemporalGraph(data)
+    graph["edge_x"] = torch.zeros(2)
+    graph["edge_x", 0, 1, graph["time"][0]] = 1.0
+    graph["edge_x", 1, 2, times[1]] = 2.0
+    assert graph["edge_x"].tolist() == [1.0, 2.0]
+    with pytest.raises(KeyError, match="at time 1.5"):
+        graph["edge_x", 0, 1, 1.5] = 3.0
+
+
 @pytest.mark.parametrize("times", [[], [3, 1], [3, 1, 2, 4]])
 def test_number_of_timestamps_must_match(times):
     """A graph needs one timestamp per event, when it is constructed and when new ones are assigned."""
@@ -214,6 +238,30 @@ def test_number_of_timestamps_must_match(times):
     with pytest.raises(ValueError, match="one timestamp per event"):
         graph["time"] = torch.tensor(times)
     assert graph["time"].tolist() == [1, 2, 3]
+
+
+def test_set_attribute_of_an_event():
+    """A new value reaches all equal events and, in an undirected graph, their opposite direction."""
+    events = [("a", "b", 1), ("a", "b", 2), ("b", "a", 2), ("a", "b", 2), ("b", "a", 3), ("c", "c", 3)]
+    for is_undirected in (False, True):
+        graph = TemporalGraph.from_edge_list(events, is_undirected=is_undirected)
+        graph["edge_x"] = torch.zeros(6)
+        graph["edge_x", "a", "b", 2] = 5.0
+        graph["edge_x", "c", "c", 3] = 7.0
+        assert graph["edge_x"].tolist() == [0.0, 5.0, 5.0 if is_undirected else 0.0, 5.0, 0.0, 7.0]
+        with pytest.raises(KeyError, match="from 'a' to 'b' at time 4"):
+            graph["edge_x", "a", "b", 4] = 1.0
+
+        # the time stamps that count are the current ones
+        graph["time"] = torch.tensor([4, 5, 5, 6, 7, 8])
+        graph["edge_x", "a", "b", 4] = 9.0
+        assert graph["edge_x", "a", "b", 4] == 9.0
+        with pytest.raises(KeyError):
+            graph["edge_x", "a", "b", 2] = 1.0
+        graph.shuffle_time()
+        for source, target, time in graph.temporal_edges:
+            graph["edge_x", source, target, time] = time
+        assert graph["edge_x"].tolist() == graph["time"].tolist()
 
 
 @pytest.mark.parametrize(
@@ -837,6 +885,122 @@ def test_to_undirected_drops_graph_attributes(is_undirected):
         # the copy does not share the values of the events
         undirected["edge_x", "a", "b", 1] = 9
         assert graph["edge_x"].tolist() == [0, 1, 2, 3, 4, 5]
+
+
+@pytest.mark.parametrize("in_place", [False, True])
+def test_set_attribute_after_changes_past_the_graph(in_place):
+    """Single values are written at the current timestamps, also if these were written into `data` past the graph."""
+
+    def set_time(graph, time):
+        if in_place:
+            graph.data.time[:] = torch.tensor(time)
+        else:
+            graph.data.time = torch.tensor(time)
+
+    events = [("a", "b", 1), ("b", "a", 1), ("b", "c", 2), ("c", "b", 2)]
+    graph = TemporalGraph.from_edge_list(events, is_undirected=True)
+    graph["edge_x"] = torch.zeros(4)
+    graph["edge_x", "a", "b"] = 1
+    set_time(graph, [5, 5, 6, 6])
+    graph["edge_x", "a", "b"] = 7
+    assert graph["edge_x"].tolist() == [7, 7, 0, 0]
+
+    # the value does not reach the other contact of the two nodes
+    events = [("a", "b", 1), ("b", "a", 1), ("a", "b", 2), ("b", "a", 2)]
+    graph = TemporalGraph.from_edge_list(events, is_undirected=True)
+    graph["edge_x"] = torch.zeros(4)
+    graph["edge_x", "a", "b"] = 1
+    set_time(graph, [2, 2, 1, 1])
+    graph["edge_x", "a", "b"] = 9
+    assert graph["edge_x"].tolist() == [0, 0, 9, 9]
+
+    # nor the other self-loop of a node
+    graph = TemporalGraph.from_edge_list([("a", "a", 1), ("a", "a", 2)], is_undirected=True)
+    graph["edge_x"] = torch.zeros(2)
+    graph["edge_x", "a", "a"] = 1
+    set_time(graph, [2, 1])
+    graph["edge_x", "a", "a"] = 9
+    assert graph["edge_x"].tolist() == [0, 9]
+
+
+@pytest.mark.parametrize("duplicate", [lambda graph: graph, copy.deepcopy])
+def test_events_at_changed_times(duplicate):
+    """The key with a time finds the events at the current timestamps for reading and for writing."""
+    graph = TemporalGraph.from_edge_list([("a", "b", 1), ("a", "b", 2)])
+    graph["edge_x"] = torch.zeros(2)
+    graph["edge_x", "a", "b", 1] = 3
+    assert graph["edge_x", "a", "b", 1] == 3
+    graph = duplicate(graph)
+    graph.data.time = torch.tensor([5, 6])
+    assert graph["edge_x", "a", "b", 5] == 3
+    graph["edge_x", "a", "b", 5] = 7
+    assert graph["edge_x"].tolist() == [7, 0]
+    graph.data.time[0] = 8
+    assert graph["edge_x", "a", "b", 8] == 7
+    for time in (1, 5):
+        with pytest.raises(KeyError):
+            graph["edge_x", "a", "b", time]
+        with pytest.raises(KeyError):
+            graph["edge_x", "a", "b", time] = 1
+    # the two events exchange their timestamps
+    graph.data.time = torch.tensor([6, 8])
+    graph["edge_x", "a", "b", 8] = 4
+    assert graph["edge_x"].tolist() == [7, 4]
+    assert graph["edge_x", "a", "b", 6] == 7
+    # an edge index that is a tensor of PyTorch can be read as well
+    graph.data.edge_index = torch.tensor([[1, 0], [0, 1]])
+    assert graph["edge_x", "b", "a", 6] == 7
+
+
+def test_equal_events_at_changed_times():
+    """Reading takes the last of several equal events, and each position is compared with its current time."""
+    graph = TemporalGraph.from_edge_list([("a", "b", 1), ("a", "b", 1)])
+    graph["edge_x"] = torch.tensor([10, 20])
+    assert graph["edge_x", "a", "b", 1] == 20
+    # one of the two events moves to another time
+    graph.data.time[1] = 9
+    assert graph["edge_x", "a", "b", 1] == 10
+    graph["edge_x", "a", "b", 1] = 5
+    assert graph["edge_x"].tolist() == [5, 20]
+    assert graph["edge_x", "a", "b", graph.data.time[1]] == 20
+
+
+def test_assignment_keeps_the_mapping_of_the_events():
+    """The positions of the opposite direction are not added to those that the mapping holds."""
+    graph = TemporalGraph.from_edge_list([("a", "b", 1), ("b", "a", 1)], is_undirected=True)
+    graph["edge_x"] = torch.zeros(2)
+    graph["edge_x", "a", "b", 1] = 5
+    graph["edge_x"] = torch.tensor([10, 20])
+    assert graph["edge_x", "a", "b", 1] == 10
+    assert graph["edge_x", "b", "a", 1] == 20
+
+
+@pytest.mark.parametrize("time", [10**20, -(10**20), 2**64, 2.5, float("nan")])
+@pytest.mark.parametrize("times", [[1, 2], [1.0, 2.0]], ids=["integers", "decimals"])
+def test_event_at_a_time_without_event(times, time):
+    """A time that no event has raises a KeyError, also if no tensor can hold it."""
+    graph = TemporalGraph.from_edge_list([("a", "b", times[0]), ("b", "c", times[1])])
+    graph["edge_x"] = torch.zeros(2)
+    with pytest.raises(KeyError) as error:
+        graph["edge_x", "a", "b", time]
+    assert error.value.args[0][:2] == (0, 1)
+    with pytest.raises(KeyError, match="There is no event from 'a' to 'b' at time"):
+        graph["edge_x", "a", "b", time] = 1.0
+    assert graph["edge_x"].tolist() == [0, 0]
+
+
+def test_single_events_in_inference_mode():
+    """Events are found and missed in the inference mode as outside of it, also after their times changed."""
+    graph = TemporalGraph.from_edge_list([("a", "b", 1), ("b", "c", 2)])
+    graph["edge_x"] = torch.tensor([10, 20])
+    with torch.inference_mode():
+        assert graph["edge_x", "a", "b", 1] == 10
+        with pytest.raises(KeyError):
+            graph["edge_x", "a", "b", 5]
+        graph.data.time = torch.tensor([5, 6])
+        assert graph["edge_x", "a", "b", 5] == 10
+        with pytest.raises(KeyError):
+            graph["edge_x", "a", "b", 1]
 
 
 def test_sum_of_static_graphs_keeps_times_of_nodes():
