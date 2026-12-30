@@ -123,6 +123,10 @@ def adamic_adar_index(graph: Graph, v: str | int, w: str | int) -> float:
     $$
 
     where $\mathcal{N}(v)$ and $\mathcal{N}(w)$ are the sets of neighbors of nodes $v$ and $w$, respectively.
+    Parallel edges lead to the same neighbor and count once.
+
+    Warning:
+        The index is infinite if a common neighbor has only one neighbor itself, because $\log(1) = 0$.
 
     ??? reference
         Proposed by Adamic and Adar in "Friends and neighbors on the web"[^1].
@@ -141,7 +145,7 @@ def adamic_adar_index(graph: Graph, v: str | int, w: str | int) -> float:
     N_v = set([x for x in graph.successors(v)])
     N_w = set([x for x in graph.successors(w)])
     for u in N_v.intersection(N_w):
-        A += 1 / _np.log(graph.out_degrees[u])
+        A += 1 / _np.log(len(set(graph.successors(u))))
     return A
 
 

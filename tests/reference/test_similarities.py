@@ -53,7 +53,6 @@ KNOWN_FAILURES: KnownFailures = {
         "two_components_u self_loop_d self_loop_u parallel_u toy_d toy_u int_ids_u bidirectional_d cycle_tail_d",
         "0.3.2: a number or a RuntimeError (singular matrix) for a beta of 1 / spectral radius",
     ),
-    ("adamic_adar", "parallel_u"): "0.3.2: log of the number of edges at the common neighbour, not of |N(u)|",
     **_known(
         "overlap_no_neighbours",
         "one_node_d one_node_u two_isolated_d two_isolated_u edge_d path3_d star_d diamond_d complete4_d "
