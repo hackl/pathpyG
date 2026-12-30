@@ -656,7 +656,11 @@ class Graph:
                     "Attribute does not yet exist. Setting the value of a specific node attribute"
                     + "requires that the attribute already exists."
                 )
-            self.data[key[0]][self.edge_to_index[self.mapping.to_idx(key[1]), self.mapping.to_idx(key[2])]] = val
+            v, w = self.mapping.to_idx(key[1]), self.mapping.to_idx(key[2])
+            self.data[key[0]][self.edge_to_index[v, w]] = val
+            # an undirected edge is stored in both directions, which share the value
+            if self.is_undirected() and (w, v) in self.edge_to_index:
+                self.data[key[0]][self.edge_to_index[w, v]] = val
         else:
             raise KeyError("node and edge specific attributes should be prefixed with 'node_' or 'edge_'")
 

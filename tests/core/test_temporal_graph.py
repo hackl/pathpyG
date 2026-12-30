@@ -100,6 +100,17 @@ def test_shuffle_time(long_temporal_graph):
     assert g_2.m == g_2.m
 
 
+def test_set_edge_attr_of_undirected_graph():
+    """A new value reaches both directions of a contact and no other contact."""
+    graph = TemporalGraph.from_edge_list(
+        [("a", "b", 1), ("b", "a", 1), ("b", "c", 2), ("c", "b", 2), ("c", "c", 3)], is_undirected=True
+    )
+    graph["edge_x"] = torch.zeros(5)
+    graph["edge_x", "b", "a"] = 1.0
+    graph["edge_x", "c", "c"] = 2.0
+    assert graph["edge_x"].tolist() == [1.0, 1.0, 0.0, 0.0, 2.0]
+
+
 def test_edge_mappings(long_temporal_graph):
     """The mappings hold the index of the last occurrence of each edge and follow a permutation of the timestamps."""
     graph = long_temporal_graph

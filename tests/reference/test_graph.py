@@ -56,11 +56,6 @@ KNOWN_FAILURES: KnownFailures = {
     **failing("merged_edges", UNDIRECTED_WITH_EDGES, "0.3.2: to_weighted_graph() raises an IndexError if undirected"),
     **failing("merged_directedness", ("one_node_u", "two_isolated_u"), "0.3.2: to_weighted_graph() is directed"),
     **failing("merged_directedness", UNDIRECTED_WITH_EDGES, "0.3.2: to_weighted_graph() is directed (or crashes)"),
-    **failing(
-        "set_edge_value",
-        [name for name in UNDIRECTED_WITH_EDGES if name != "parallel_u"],
-        "0.3.2: only one direction of an undirected edge changes",
-    ),
     **failing("from_edge_list", EDGELESS, "0.3.2: without edges, the given nodes and is_undirected are lost"),
     ("from_edge_list_no_ids", "empty_u"): "0.3.2: without edges, is_undirected is lost",
     ("invalid_mode", "path3_d"): "0.3.2: an unknown mode is taken for the out-degree",
