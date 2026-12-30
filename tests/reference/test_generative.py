@@ -25,7 +25,6 @@ NO_NODES = "0.3.3 block 2: a graph without nodes cannot be constructed, IndexMap
 NO_NODES_NO_EDGE = "0.3.3 block 3: division by zero possible edges, once IndexMap([]) no longer raises IndexError"
 EDGELESS = "0.3.2: a graph without edges, or in Molloy-Reed a node without edges, loses its nodes"
 MULTI_EDGES = "0.3.2: multi_edges=True collapses parallel edges, so that edges are missing"
-P_TO_THE_N = "0.3.2: the likelihood uses p**n instead of p**m"
 LOG10 = "0.3.2: the log-likelihood uses log10 instead of the natural logarithm"
 GRAPHIC = "0.3.2: is_graphic_erdos_gallai accepts [2] and negative degrees; Molloy-Reed then never ends or ignores them"
 NODE_ORDER = "0.3.2: Molloy-Reed sorts the nodes instead of keeping the given order"
@@ -64,9 +63,6 @@ KNOWN_FAILURES: KnownFailures = {
         (EDGELESS, "k_regular", "k_0"),
         (MULTI_EDGES, "gnm", "multi_d multi_u multi_loops_d multi_loops_u"),
         (MULTI_EDGES, "gnm_randomize_multi", "toy_d toy_u"),
-        # the entries of the zoo that are missing here have as many nodes as edges
-        (P_TO_THE_N, "gnp_likelihood", "one_node_u two_isolated_u edge_u path3_u star_u complete4_u"),
-        (P_TO_THE_N, "gnp_likelihood", "isolated_last_u isolated_first_u two_components_u toy_u"),
         (LOG10, "gnp_log_likelihood", "two_isolated_u edge_u path3_u triangle_u star_u diamond_u complete4_u"),
         (LOG10, "gnp_log_likelihood", "isolated_last_u isolated_first_u two_components_u toy_u int_ids_u"),
         (LOG_NAN, "gnp_log_likelihood_certain", "two_isolated_u edge_u"),

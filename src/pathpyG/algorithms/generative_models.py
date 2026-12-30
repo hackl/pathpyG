@@ -223,7 +223,7 @@ def erdos_renyi_gnp_likelihood(p: float, graph: Graph) -> float:
     if graph.is_directed():
         logger.error("erdos_renyi_gnp_likelihood does not support directed graphs")
         raise NotImplementedError("erdos_renyi_gnp_likelihood does not support directed graphs")
-    return p**graph.n * (1 - p) ** (scipy.special.binom(graph.n, 2) - graph.m)
+    return p**graph.m * (1 - p) ** (scipy.special.binom(graph.n, 2) - graph.m)
 
 
 def erdos_renyi_gnp_log_likelihood(p: float, graph: Graph) -> float:
