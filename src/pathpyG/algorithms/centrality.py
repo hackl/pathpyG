@@ -93,6 +93,8 @@ def betweenness_centrality(graph: Graph, sources: list[str] | None = None) -> di
     every path from a source then counts as half, as in `networkx.betweenness_centrality_subset`. The results for
     separate groups of sources therefore add up, and all nodes as sources give the same result as no sources.
 
+    The result has a value for every node, which is 0 for a node that no shortest path passes.
+
     [^1]: *U. Brandes: A faster algorithm for betweenness centrality, The Journal of Mathematical Sociology, 2001*
     
     Args:
@@ -107,7 +109,7 @@ def betweenness_centrality(graph: Graph, sources: list[str] | None = None) -> di
         bw = pp.algorithms.betweenness_centrality(graph)
         ```
     """
-    bw: dict[str, float] = defaultdict(lambda: 0.0)
+    bw: dict[str, float] = dict.fromkeys(graph.nodes, 0.0)
 
     if sources is None:
         sources = graph.nodes
