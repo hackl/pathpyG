@@ -59,6 +59,12 @@ KNOWN_FAILURES: KnownFailures = {
         "two_components_u self_loop_d self_loop_u parallel_u toy_d toy_u int_ids_u bidirectional_d cycle_tail_d",
         "0.3.2: returns a number for a beta above 1 / spectral radius, where the series diverges",
     ),
+    **_known(
+        "katz_at_limit",
+        "edge_u path3_u triangle_d triangle_u star_u diamond_u complete4_u isolated_last_u isolated_first_u "
+        "two_components_u self_loop_d self_loop_u parallel_u toy_d toy_u int_ids_u bidirectional_d cycle_tail_d",
+        "0.3.2: a number or a RuntimeError (singular matrix) for a beta of 1 / spectral radius",
+    ),
     ("adamic_adar", "parallel_u"): "0.3.2: log of the number of edges at the common neighbour, not of |N(u)|",
     **_known(
         "overlap_no_neighbours",
@@ -80,8 +86,9 @@ KNOWN_FAILURES: KnownFailures = {
     **_known("leicht_holme_newman_directed", "triangle_d self_loop_d bidirectional_d", _TOO_SMALL),
     **_known(
         "leicht_holme_newman_divergent",
-        "star_u diamond_u two_components_u toy_u int_ids_u",
-        "0.3.3 block 3: returns a number for an alpha above 1, where the series diverges",
+        "edge_u path3_u triangle_d triangle_u star_u diamond_u complete4_u isolated_last_u isolated_first_u "
+        "two_components_u self_loop_d self_loop_u parallel_u toy_d toy_u int_ids_u bidirectional_d cycle_tail_d",
+        "0.3.2: a number or a crash for an alpha of 1 or more, where the series diverges",
     ),
     **_known(
         "leicht_holme_newman_acyclic",
@@ -90,7 +97,8 @@ KNOWN_FAILURES: KnownFailures = {
     ),
     **_known(
         "leicht_holme_newman_acyclic",
-        "edge_d path3_d isolated_last_d isolated_first_d parallel_d two_sources_d",
+        "one_node_d one_node_u two_isolated_d two_isolated_u edge_d path3_d isolated_last_d isolated_first_d "
+        "parallel_d two_sources_d",
         "0.3.2: crash without a clear error; the check that stops the random numbers of larger graphs removes it",
     ),
 }
@@ -149,13 +157,6 @@ def _assert_one_of(value, alternatives, tol=1e-9):
     raise AssertionError("no defensible result agrees: " + "; ".join(messages))
 
 
-def _assert_no_number_for_a_divergent_series(value, expected, tol):
-    """Require the exact sum, which is infinite if the series diverges, or else nan or a refusal."""
-    assert math.inf in expected.values()
-    for pair, number in expected.items():
-        _assert_one_of(value[pair], (number, math.nan, REFUSED), tol)
-
-
 def _other_pairs(spec, pairs):
     """Return the pairs of nodes that are not in `pairs`."""
     return [pair for pair in oracle.all_pairs(spec) if pair not in set(pairs)]
@@ -181,14 +182,12 @@ SPECS = {
     "katz_near_limit": CYCLIC,
     "katz_acyclic": ACYCLIC,
     "katz_divergent": CYCLIC,
+    "katz_at_limit": CYCLIC,
     "leicht_holme_newman": [spec for spec in LEICHT_HOLME_NEWMAN if not spec.directed],
     "leicht_holme_newman_directed": [spec for spec in LEICHT_HOLME_NEWMAN if spec.directed],
-    # The undirected graphs on which pathpyG returns the index for a valid alpha today.
-    "leicht_holme_newman_divergent": [
-        zoo.by_name(name) for name in ("star_u", "diamond_u", "two_components_u", "toy_u", "int_ids_u")
-    ],
+    "leicht_holme_newman_divergent": CYCLIC,
     # The index is not defined without a closed walk.
-    "leicht_holme_newman_acyclic": [spec for spec in ACYCLIC if spec.edges],
+    "leicht_holme_newman_acyclic": ACYCLIC,
 }
 
 
@@ -274,13 +273,11 @@ def test_cosine(spec):
 
 @_specs("cosine_no_neighbours")
 def test_cosine_of_a_node_without_neighbours(spec):
-    # 0 / 0 is not decided. Accepted: 0, nan or a ValueError, but the same outcome for every row of
-    # zeros, whether or not the node has incoming edges. The pair of isolated nodes is the reference.
+    # The definition is 0 / 0. The value is 0 by the convention in *Networks* by Newman, whether or
+    # not the node has incoming edges.
     pairs = _other_pairs(spec, oracle.pairs_with_neighbours(spec))
     value = _outcomes(adapter_similarities.similarity_cosine, spec, pairs)
-    isolated = _outcomes(adapter_similarities.similarity_cosine, zoo.by_name("two_isolated_d"), [("a", "b")])
-    value["isolated nodes"] = isolated["a", "b"]
-    _assert_one_of(value, [dict.fromkeys(value, outcome) for outcome in (0.0, math.nan, REFUSED)])
+    assert_same(value, dict.fromkeys(pairs, 0.0))
 
 
 @_specs("katz")
@@ -303,11 +300,18 @@ def test_katz_without_closed_walks_allows_every_beta(spec):
 
 @_specs("katz_divergent")
 def test_katz_refuses_beta_for_which_the_series_diverges(spec):
-    # How to refuse is not decided. Accepted for a pair whose series diverges: a ValueError, nan or
-    # infinity, but no number. For the other pairs, the right value is accepted as well.
+    # The parameter belongs to the whole graph, so also the pairs whose own series converges are refused.
     pairs, beta = oracle.all_pairs(spec), 2 / oracle.spectral_radius(spec)
     value = _outcomes(adapter_similarities.similarity_katz, spec, pairs, beta=beta)
-    _assert_no_number_for_a_divergent_series(value, oracle.katz(spec, pairs, beta), SINGLE)
+    assert math.inf in oracle.katz(spec, pairs, beta).values()
+    assert_same(value, dict.fromkeys(pairs, REFUSED))
+
+
+@_specs("katz_at_limit")
+def test_katz_refuses_the_smallest_beta_for_which_the_series_diverges(spec):
+    pairs, beta = oracle.all_pairs(spec), 1 / oracle.spectral_radius(spec)
+    value = _outcomes(adapter_similarities.similarity_katz, spec, pairs, beta=beta)
+    assert_same(value, dict.fromkeys(pairs, REFUSED))
 
 
 @_specs("leicht_holme_newman")
@@ -335,17 +339,17 @@ def test_leicht_holme_newman_of_a_directed_graph(spec):
 
 @_specs("leicht_holme_newman_divergent")
 def test_leicht_holme_newman_refuses_alpha_for_which_the_series_diverges(spec):
-    # The same choices as for the Katz index. The paper derives the index from the series; pathpyG
-    # documents only the inverse matrix and no range of alpha.
-    pairs, alpha = oracle.pairs_with_edges(spec), 1.5
-    value = _outcomes(adapter_similarities.similarity_leicht_holme_newman, spec, pairs, alpha=alpha)
-    expected = oracle.leicht_holme_newman(spec, pairs, alpha)
-    _assert_no_number_for_a_divergent_series(value, expected, SINGLE_EIGENVALUE)
+    # The paper derives the index from the series and allows only an alpha below 1. As for the Katz
+    # index, every pair of the graph is refused.
+    pairs = oracle.all_pairs(spec)
+    for alpha in (1.0, 1.5):
+        value = _outcomes(adapter_similarities.similarity_leicht_holme_newman, spec, pairs, alpha=alpha)
+        assert_same(value, dict.fromkeys(pairs, REFUSED))
 
 
 @_specs("leicht_holme_newman_acyclic")
 def test_leicht_holme_newman_refuses_a_graph_without_closed_walks(spec):
-    pairs = oracle.pairs_with_edges(spec)
+    pairs = oracle.all_pairs(spec)
     value = _outcomes(adapter_similarities.similarity_leicht_holme_newman, spec, pairs, alpha=0.5)
     assert_same(value, dict.fromkeys(pairs, REFUSED))
 
