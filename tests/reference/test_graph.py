@@ -51,7 +51,6 @@ KNOWN_FAILURES: KnownFailures = {
     **failing("largest_strong", EDGELESS, "0.3.2: a component of one isolated node becomes an empty graph"),
     **failing("largest_strong", ACYCLIC, "0.3.2: an acyclic directed graph gives an empty graph"),
     **failing("largest_values", ALL_WITH_EDGES, "0.3.2: node and edge attributes are dropped"),
-    ("unprefixed_values", "toy_d"): "0.3.2: edge values without the prefix edge_ end up on the wrong edges",
     # ---- wait for 0.3.3
     **{(measure, name): EMPTY for measure in EMPTY_MEASURES for name in ("empty_d", "empty_u")},
     **failing(

@@ -3,6 +3,8 @@
 from __future__ import annotations
 
 import logging
+import sys
+import warnings
 from copy import copy
 from functools import cached_property
 from pprint import pformat
@@ -22,12 +24,18 @@ import torch_geometric
 import torch_geometric.utils
 from torch_geometric import EdgeIndex
 from torch_geometric.data import Data
+from torch_geometric.data.storage import N_KEYS
+from torch_geometric.typing import TensorFrame
 from torch_geometric.utils import scatter, to_undirected
 
 from pathpyG.core.index_map import IndexMap
 from pathpyG.utils import to_numpy
 
 logger = logging.getLogger("root")
+
+# Names that PyG gives to node attributes: the keys it knows as such, the targets of `Data`, and the masks
+# of `torch_geometric.transforms.RandomNodeSplit`, for which PyG has no list.
+_PYG_NODE_ATTRS = frozenset(N_KEYS) | {"y", "train_mask", "val_mask", "test_mask"}
 
 
 def infer_mapping(edge_array: np.ndarray) -> IndexMap:
@@ -76,6 +84,36 @@ def _to_device(value: Any, device: torch.device) -> Any:
     return value
 
 
+def _stacklevel_of_caller() -> int:
+    """Return the `stacklevel` for a warning, so that it points at the line outside of pathpyG that caused it.
+
+    A user can reach the code that warns directly or through other functions of pathpyG, for example through the
+    constructor of a subclass. The number is valid in the function that calls this one.
+    """
+    level, frame = 1, sys._getframe(1)
+    while frame.f_back is not None and frame.f_globals.get("__name__", "").partition(".")[0] == "pathpyG":
+        level, frame = level + 1, frame.f_back
+    return level
+
+
+def _take(values: Any, index: torch.Tensor, dim: int = 0) -> Any:
+    """Return the values at the given positions of a tensor, an array, a list or a tuple.
+
+    Args:
+        values: values of an attribute
+        index: positions of the values to return, in this order
+        dim: dimension of a tensor or an array that `index` refers to
+    """
+    if isinstance(values, (list, tuple)):
+        return type(values)(values[i] for i in index.tolist())
+    if isinstance(values, np.ndarray):
+        return np.take(values, to_numpy(index), axis=dim)
+    if isinstance(values, torch.Tensor):
+        return values.index_select(dim, index)
+    # any other container that PyG accepts, such as a `TensorFrame`, has one row per value
+    return values[index]
+
+
 class Graph:
     """A graph object storing nodes, edges, and attributes.
 
@@ -113,6 +151,18 @@ class Graph:
         optional node-, edge- or graph-level attributes. An optional mapping can be used to transparently map
         node indices to string identifiers.
 
+        The names of edge attributes should start with `edge_` and those of node attributes with `node_`.
+        If the edges have to be sorted, the edge attributes are reordered with them. An attribute without a
+        prefix is treated as follows:
+
+        - It is reordered if it has one value per stored edge, where an undirected edge is stored in both
+          directions, and a warning recommends the prefix. This also happens to an attribute of the whole graph
+          that has this length by coincidence.
+        - If the graph has as many nodes as stored edges, the length does not tell nodes and edges apart. The
+          attribute is then taken for a node attribute and left as it is, with a warning unless PyG uses the
+          name for node attributes, such as `x` or `train_mask`. It is still reordered if its name contains `edge`.
+        - `e_id` is always an edge attribute if it has one value per stored edge.
+
         Args:
             data: A pyG Data object containing an EdgeIndex and additional attributes. The object itself is
                 not changed. The graph sorts the edges in a copy. Attributes set on `data` afterwards do not
@@ -133,7 +183,8 @@ class Graph:
             ```
 
         Raises:
-            ValueError: If `data` carries a `node_sequence`, i.e. describes a higher-order graph.
+            ValueError: If `data` carries a `node_sequence`, i.e. describes a higher-order graph, or if the edges
+                have to be sorted and an edge attribute does not have one value per stored edge.
         """
         if "node_sequence" in data and "node_sequence" not in self._internal_node_attrs:
             logger.error("A Graph is a first-order graph and cannot carry a node_sequence")
@@ -172,13 +223,64 @@ class Graph:
         data.edge_index, sorted_idx = data.edge_index.sort_by("row")
         # an edge index that is already sorted is returned without a permutation
         if sorted_idx is not None:
-            for edge_attr in self.edge_attrs():
-                data[edge_attr] = self.data[edge_attr][sorted_idx]
+            self._reorder_edge_attrs(sorted_idx)
 
         data.edge_index.validate()
 
         ((self.row_ptr, self.col), _) = self.data.edge_index.get_csr()
         ((self.col_ptr, self.row), _) = self.data.edge_index.get_csc()
+
+    def _reorder_edge_attrs(self, sorted_idx: torch.Tensor) -> None:
+        """Reorder all attributes with one value per edge in the same way as the edges.
+
+        Args:
+            sorted_idx: previous position of each edge
+        """
+        is_reordered = not torch.equal(sorted_idx, torch.arange(len(sorted_idx), device=sorted_idx.device))
+        # PyG returns the names in an arbitrary order
+        for name in sorted(self.data.keys()):
+            if name == "edge_index" or name.startswith("node_"):
+                continue
+            # The loaders of PyG add an `e_id`. A `time` is no such name, because it can hold the times of nodes.
+            is_edge_name = name.startswith("edge_") or name == "e_id"
+            if not is_edge_name and not is_reordered:
+                continue
+            dim = self._edge_dim(name)
+            if dim is None:
+                self._check_edge_attr_size(name)
+                continue
+            if not is_edge_name:
+                if self.data.num_nodes == len(sorted_idx) and "edge" not in name:
+                    if name not in _PYG_NODE_ATTRS:
+                        warnings.warn(
+                            f"The attribute '{name}' was taken for a node attribute and not sorted with the edges, because "
+                            "the graph has as many nodes as stored edges. The prefix 'edge_' makes it an edge attribute.",
+                            stacklevel=_stacklevel_of_caller(),
+                        )
+                    continue
+                warnings.warn(
+                    f"The attribute '{name}' was reordered together with the edges, because it has one value per edge. "
+                    "Use the prefix 'edge_' for the names of edge attributes.",
+                    stacklevel=_stacklevel_of_caller(),
+                )
+            self.data[name] = _take(self.data[name], sorted_idx, dim)
+
+    def _check_edge_attr_size(self, name: str) -> None:
+        """Refuse an attribute with the prefix `edge_` that has a wrong number of values.
+
+        Single values are accepted, and so are the names that PyG uses for pairs of nodes which are no edges
+        of the graph, i.e. `edge_label` and names that contain `index`.
+        """
+        value = self.data[name]
+        if not name.startswith("edge_") or name == "edge_label" or "index" in name:
+            return
+        is_array = isinstance(value, (torch.Tensor, np.ndarray)) and value.ndim > 0
+        if is_array or type(value) in (list, tuple):
+            num_edges = self.data.edge_index.size(1)
+            raise ValueError(
+                f"the edge attribute '{name}' must have one value for each of the {num_edges} stored edges, "
+                f"got {len(value)}; an undirected edge is stored in both directions"
+            )
 
     @cached_property
     def edge_to_index(self) -> dict[tuple, int]:
@@ -409,6 +511,29 @@ class Graph:
             if k != "edge_index" and k.startswith("edge_"):
                 attrs.append(k)
         return attrs
+
+    def _edge_dim(self, name: str) -> int | None:
+        """Return the dimension in which an attribute has one entry per stored edge, or None if it has none.
+
+        The size decides, as in PyG, so that this is also a dimension for a node attribute if the graph has
+        as many nodes as stored edges.
+        """
+        value = self.data[name]
+        # not `data.num_edges`, because `data` can hold an attribute of this name with another number
+        num_edges = self.data.edge_index.size(1)
+        if isinstance(value, (torch.Tensor, np.ndarray)) and value.ndim > 0:
+            dim = self.data.__cat_dim__(name, value)
+            if isinstance(dim, int) and value.shape[dim] == num_edges:
+                return dim
+            # PyG looks at the last dimension if the name contains "index". The rows of `edge_label_index` are
+            # the sources and the targets of node pairs, also if the graph has two edges.
+            if name.startswith("edge_") and name != "edge_label_index" and value.shape[0] == num_edges:
+                return 0
+        # other kinds of tuples, such as a named tuple or a `torch.Size`, are a single value
+        elif type(value) in (list, tuple) or isinstance(value, TensorFrame):
+            if len(value) == num_edges:
+                return 0
+        return None
 
     @property
     def nodes(self) -> list:
@@ -826,15 +951,17 @@ class Graph:
             {'Edge Attributes': {}, 'Graph Attributes': {'num_nodes': "<class 'int'>"}, 'Node Attributes': {}}
         """
         data, mapping = self._add_data(other, reduce)
-        if "time" in data and torch.is_tensor(data.time) and data.time.size()[:1] == (data.edge_index.size(1),):
-            # The sum of temporal graphs has one timestamp per edge. The constructor cannot tell timestamps of
-            # edges from values of nodes with the same name, so the edges are sorted here.
-            data.edge_index, sorted_idx = data.edge_index.sort_by("row")
-            if sorted_idx is not None:
-                for attr in data.keys():
-                    if attr == "time" or (attr.startswith("edge_") and attr != "edge_index"):
-                        data[attr] = data[attr][sorted_idx]
-        return Graph(data, mapping=mapping)
+        if "time" not in data or not torch.is_tensor(data.time) or data.time.size()[:1] != (data.edge_index.size(1),):
+            return Graph(data, mapping=mapping)
+        # The sum of temporal graphs has one timestamp per edge. The constructor cannot tell timestamps of edges
+        # from values of nodes with the same name, so it gets them under the name of an edge attribute.
+        event_time = "edge_time of the sum"
+        data[event_time] = data.time
+        del data["time"]
+        graph = Graph(data, mapping=mapping)
+        graph.data.time = graph.data[event_time]
+        del graph.data[event_time]
+        return graph
 
     def _add_data(self, other: Graph, reduce: str = "sum") -> tuple[Data, IndexMap]:
         """Combine the data of this graph with that of `other`, remapping node indices to a joint mapping.

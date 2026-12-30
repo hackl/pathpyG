@@ -114,21 +114,6 @@ KNOWN_FAILURES: KnownFailures = {
         "two_parameters special_characters",
     ),
     **_known(
-        "0.3.2: a text attribute of a graph with a single edge is stored as a bare string, not as an array",
-        ("df_to_graph", "df_to_graph, no multi-edges", "read_csv_graph", "read_sql"),
-        "edge_d edge_u",
-    ),
-    **_known(
-        "0.3.2: a text attribute of a graph with a single edge is stored as a bare string, not as an array",
-        ("through a table", "through CSV", "through SQL"),
-        "edge_d",
-    ),
-    **_known(
-        "0.3.2: a text attribute of a graph with a single edge is stored as a bare string, not as an array",
-        "through SQL, time column not named",
-        "t_one_event",
-    ),
-    **_known(
         "0.3.2: a table that names one edge twice and misses another is accepted",
         "refused edge table",
         "one_edge_twice temporal_one_event_twice",

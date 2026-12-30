@@ -3,6 +3,12 @@
 
 from __future__ import annotations
 
+import linecache
+import warnings
+from collections import namedtuple
+from contextlib import contextmanager
+
+import numpy as np
 import pytest
 import scipy.sparse as s
 import torch
@@ -10,7 +16,7 @@ from torch_geometric.data import Data
 from torch_geometric.edge_index import EdgeIndex
 from torch_geometric.testing import get_random_edge_index
 
-from pathpyG import Graph, IndexMap, MultiOrderModel
+from pathpyG import Graph, HigherOrderGraph, IndexMap, MultiOrderModel, TemporalGraph
 
 
 def test_init():
@@ -53,9 +59,231 @@ def test_init_with_presorted_edge_index_keeps_edge_attrs():
     assert torch.equal(g.data.edge_weight, edge_weight)
 
 
+def unsorted_data(num_nodes, **attributes):
+    """Return the edges 2 -> 0, 0 -> 1, 1 -> 2 and 0 -> 2, which are sorted by moving them to the places 3, 0, 2, 1."""
+    return Data(edge_index=torch.tensor([[2, 0, 1, 0], [0, 1, 2, 2]]), num_nodes=num_nodes, **attributes)
+
+
+@contextmanager
+def no_warning():
+    with warnings.catch_warnings():
+        warnings.simplefilter("error")
+        yield
+
+
+def test_init_reorders_edge_attrs_without_prefix():
+    negative_edges = torch.tensor([[2, 1, 1, 0], [2, 1, 0, 0]])
+    with pytest.warns(UserWarning, match="was reordered") as record:
+        g = Graph(unsorted_data(3, weight=torch.tensor([20, 1, 12, 2]), neg_edge_index=negative_edges))
+    assert list(zip(g.edges, g["weight"].tolist())) == [((0, 1), 1), ((0, 2), 2), ((1, 2), 12), ((2, 0), 20)]
+    # PyG concatenates an index along its second dimension
+    assert g["neg_edge_index"].tolist() == [[1, 0, 1, 2], [1, 0, 0, 2]]
+    messages = [str(warning.message) for warning in record]
+    assert len(messages) == 2
+    for name, message in zip(("neg_edge_index", "weight"), messages):
+        assert f"'{name}' was reordered" in message
+        assert "prefix 'edge_'" in message
+
+
+def test_init_reorders_edge_attrs_that_are_no_tensors():
+    values = ["20", "01", "12", "02"]
+    with no_warning():
+        g = Graph(unsorted_data(3, edge_list=values, edge_tuple=tuple(values), edge_array=np.array(values)))
+    with pytest.warns(UserWarning, match="was reordered") as record:
+        g_unprefixed = Graph(unsorted_data(3, names=values, array=np.array(values)))
+    assert g["edge_list"] == g_unprefixed["names"] == ["01", "02", "12", "20"]
+    assert g["edge_tuple"] == ("01", "02", "12", "20")
+    assert g["edge_array"].tolist() == g_unprefixed["array"].tolist() == ["01", "02", "12", "20"]
+    assert len(record) == 2
+
+
+Box = namedtuple("Box", "left right top bottom")
+
+
+@pytest.mark.parametrize(
+    "values",
+    [torch.tensor([20, 1, 12]), torch.arange(5), np.arange(3), ["20", "01"]],
+    ids=["short", "long", "array", "list"],
+)
+def test_init_refuses_edge_attr_with_wrong_number_of_values(values):
+    # the values cannot be sorted with the four edges
+    with pytest.raises(ValueError, match="'edge_weight' must have one value for each of the 4 stored edges"):
+        Graph(unsorted_data(3, edge_weight=values))
+
+
+def test_init_ignores_stored_number_of_edges():
+    # the number of edges that a data object carries can differ from that of the stored edges
+    g = Graph(unsorted_data(3, edge_weight=torch.tensor([20, 1, 12, 2]), num_edges=3))
+    assert g["edge_weight"].tolist() == [1, 2, 12, 20]
+
+
+def test_init_leaves_labelled_pairs_of_a_graph_with_two_edges():
+    # the two rows are sources and targets and do not belong to the two edges
+    pairs = torch.tensor([[0, 1, 2], [2, 2, 0]])
+    g = Graph(Data(edge_index=torch.tensor([[1, 0], [2, 1]]), num_nodes=3, edge_label_index=pairs))
+    assert g["edge_label_index"] is pairs
+
+
+def test_init_leaves_attrs_without_one_value_per_edge():
+    attributes = {
+        "edge_label": torch.tensor([1, 0]),
+        "edge_label_index": torch.tensor([[0, 1], [2, 2]]),
+        "edge_scale": torch.tensor(2.0),
+        "edge_unit": "metres",
+        # a tuple with field names is one record and not one value per edge, and so is a shape
+        "edge_box": Box(1, 2, 3, 4),
+        "box": Box(1, 2, 3, 4),
+        "shape": torch.Size([1, 2, 3, 4]),
+    }
+    with no_warning():
+        g = Graph(unsorted_data(3, **attributes))
+    for name, value in attributes.items():
+        assert g[name] is value
+
+
+def test_init_reorders_rows_of_prefixed_attr_with_index_in_its_name():
+    g = Graph(unsorted_data(3, edge_index_triple=torch.tensor([[20, 0, 0], [1, 0, 0], [12, 0, 0], [2, 0, 0]])))
+    assert g["edge_index_triple"][:, 0].tolist() == [1, 2, 12, 20]
+
+
+def test_init_with_as_many_nodes_as_edges():
+    # the length does not tell node and edge attributes apart, so the name decides
+    values = torch.tensor([20, 1, 12, 2])
+    by_edge = {"edge_weight": values, "e_id": values}
+    by_node = {name: values for name in ("x", "y", "pos", "train_mask", "batch", "node_value")}
+    by_node["node_list"] = list("abcd")
+    with no_warning():
+        g = Graph(unsorted_data(4, **by_edge, **by_node))
+    with pytest.warns(UserWarning) as record:
+        g_ambiguous = Graph(unsorted_data(4, weight=values, names=list("abcd"), my_edge_value=values, time=values))
+    for name in by_edge:
+        assert g[name].tolist() == [1, 2, 12, 20]
+    for name, value in by_node.items():
+        assert g[name] is value
+
+    assert g_ambiguous["weight"].tolist() == [20, 1, 12, 2]
+    assert g_ambiguous["names"] == list("abcd")
+    # a static graph can have a time for each node
+    assert g_ambiguous["time"] is values
+    assert g_ambiguous["my_edge_value"].tolist() == [1, 2, 12, 20]
+    messages = [str(warning.message) for warning in record]
+    assert len(messages) == 4
+    assert "'my_edge_value' was reordered" in messages[0]
+    for name, message in zip(("names", "time", "weight"), messages[1:]):
+        assert f"'{name}' was taken for a node attribute" in message
+        assert "prefix 'edge_'" in message
+
+
+def test_init_reorders_graph_vector_that_has_the_length_of_the_edges():
+    # the size cannot tell that these four values describe the graph and not its four edges
+    with pytest.warns(UserWarning, match="'graph_vector' was reordered"):
+        g = Graph(unsorted_data(3, graph_vector=torch.tensor([1, 0, 1, 2])))
+    assert g["graph_vector"].tolist() == [0, 2, 1, 1]
+
+
 def test_degrees_ignore_the_mode_of_an_undirected_graph():
     g = Graph.from_edge_list([("a", "b"), ("b", "c")]).to_undirected()
     assert g.degrees("total") == g.degrees("in") == {"a": 1, "b": 2, "c": 1}
+
+
+def test_init_with_sorted_edges_leaves_attrs_without_prefix():
+    values = torch.tensor([1, 2, 12, 20])
+    for num_nodes in (3, 4):
+        data = Data(edge_index=torch.tensor([[0, 0, 1, 2], [1, 2, 2, 0]]), num_nodes=num_nodes, weight=values)
+        with no_warning():
+            g = Graph(data)
+        assert g["weight"] is values
+
+
+def test_sum_of_temporal_graphs_keeps_times_with_edges():
+    # the sum has three nodes and three edges
+    t1 = TemporalGraph.from_edge_list([("c", "a", 1), ("a", "b", 2)])
+    t2 = TemporalGraph.from_edge_list([("b", "c", 3)])
+    with no_warning():
+        g = t1 + t2
+    assert list(zip(g.edges, g["time"].tolist())) == [(("a", "b"), 2), (("b", "c"), 3), (("c", "a"), 1)]
+
+
+def unsorted_temporal_graph(events, **attributes):
+    source, target, time = zip(*events)
+    data = Data(edge_index=torch.tensor([source, target]), time=torch.tensor(time), num_nodes=3, **attributes)
+    return TemporalGraph(data, mapping=IndexMap(["a", "b", "c"]))
+
+
+@pytest.mark.parametrize("last", [[], [(0, 1, 5)]], ids=["as many nodes as edges", "more edges than nodes"])
+def test_sum_of_temporal_graphs_reorders_all_attrs_once(last):
+    t1 = unsorted_temporal_graph([(2, 0, 1), (0, 1, 2)], edge_list=["1", "2"], edge_x=torch.tensor([10, 20]))
+    second = [(1, 2, 3), *last]
+    times = [time for _, _, time in second]
+    t2 = unsorted_temporal_graph(second, edge_list=[str(t) for t in times], edge_x=10 * torch.tensor(times))
+    with no_warning():
+        g = t1 + t2
+    times = dict(zip([1, 2, 3, 5], [("c", "a"), ("a", "b"), ("b", "c"), ("a", "b")]))
+    assert g.edges == [times[t] for t in g["time"].tolist()]
+    assert g["edge_x"].tolist() == [10 * t for t in g["time"].tolist()]
+    assert g["edge_list"] == [str(t) for t in g["time"].tolist()]
+    assert set(g.data.keys()) == {"edge_index", "num_nodes", "time", "edge_list", "edge_x"}
+
+
+def test_sum_of_temporal_graphs_reorders_attrs_without_prefix():
+    t1 = unsorted_temporal_graph([(2, 0, 1), (0, 1, 2)], weight=torch.tensor([10, 20]))
+    t2 = unsorted_temporal_graph([(1, 2, 3), (0, 1, 5)], weight=torch.tensor([30, 50]))
+    with pytest.warns(UserWarning, match="'weight' was reordered") as record:
+        g = t1 + t2
+    assert len(record) == 1
+    assert g["weight"].tolist() == [10 * t for t in g["time"].tolist()]
+    assert g.edges == [("a", "b"), ("a", "b"), ("b", "c"), ("c", "a")]
+
+
+def test_sum_keeps_times_in_a_column_with_edges():
+    # the sum has three nodes and three edges
+    g1 = Graph(Data(edge_index=torch.tensor([[1, 2], [2, 0]]), num_nodes=3, time=torch.tensor([[1], [2]])))
+    g2 = Graph(Data(edge_index=torch.tensor([[0], [1]]), num_nodes=3, time=torch.tensor([[3]])))
+    with no_warning():
+        g = g1 + g2
+    assert g.edges == [(0, 1), (1, 2), (2, 0)]
+    assert g["time"].tolist() == [[3], [1], [2]]
+
+
+def test_sum_of_static_graphs_with_a_list_as_time():
+    g1 = Graph.from_edge_list([("a", "b")])
+    g2 = Graph.from_edge_list([("b", "a")])
+    g1.data["time"], g2.data["time"] = [1, 2], [3, 4]
+    assert (g1 + g2)["time"] == [1, 2, 3, 4]
+
+
+@pytest.mark.parametrize("num_nodes, message", [(3, "was reordered"), (4, "was taken for a node attribute")])
+@pytest.mark.parametrize("graph_class", [Graph, HigherOrderGraph])
+def test_warning_about_attr_without_prefix_points_at_the_call(graph_class, num_nodes, message):
+    # the constructor of a subclass calls that of `Graph`, and the warning leaves both
+    with pytest.warns(UserWarning, match=message) as record:
+        graph_class(unsorted_data(num_nodes, weight=torch.tensor([20, 1, 12, 2])))
+    [warning] = record
+    assert warning.filename == __file__
+    assert "graph_class(unsorted_data(" in linecache.getline(__file__, warning.lineno)
+    with no_warning():
+        graph_class(unsorted_data(num_nodes, edge_weight=torch.tensor([20, 1, 12, 2])))
+
+
+def test_init_leaves_the_data_object_with_its_attrs_unchanged():
+    values = ["20", "01", "12", "02"]
+    attributes = {
+        "edge_tensor": torch.tensor([20, 1, 12, 2]),
+        "edge_array": np.array(values),
+        "edge_list": values,
+        "edge_tuple": tuple(values),
+        "weight": torch.tensor([20, 1, 12, 2]),
+    }
+    data = unsorted_data(3, **attributes)
+    edge_index = data.edge_index
+    g = Graph(data)
+    assert g.edges == [(0, 1), (0, 2), (1, 2), (2, 0)]
+    for name, value in attributes.items():
+        assert [int(x) for x in g[name]] == [1, 2, 12, 20]
+        assert data[name] is value
+        assert [int(x) for x in value] == [20, 1, 12, 2]
+    assert data.edge_index is edge_index
+    assert edge_index.tolist() == [[2, 0, 1, 0], [0, 1, 2, 2]]
 
 
 def test_init_with_mapping():
