@@ -174,8 +174,9 @@ def mean_neighbor_degree(graph: Graph, mode: str = "total", exclude_backlink: bo
     Returns:
         float: The mean neighbor degree of the graph
     """
-    in_degree = degree_sequence(graph, mode="in")
-    degree_seq = degree_sequence(graph, mode=mode)
+    # the product of two degrees may not fit into the 32 bits of the degree sequence
+    in_degree = degree_sequence(graph, mode="in").long()
+    degree_seq = degree_sequence(graph, mode=mode).long()
     if exclude_backlink:
         degree_seq = degree_seq - 1
     return torch.sum(in_degree * degree_seq).item() / (2 * graph.m if graph.is_undirected() else graph.m)

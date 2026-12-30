@@ -24,7 +24,6 @@ OUT_OF_RANGE = "0.3.2: the formula for undirected graphs is applied to a directe
 NO_VARIANCE = "0.3.2: ZeroDivisionError instead of nan if the degrees at one end are all equal or there is no edge"
 SINGLE_PRECISION = "0.3.2: sums in single precision cancel, 0.0320 instead of 0.0129"
 NO_EDGE = "0.3.3 block 3: ZeroDivisionError for a graph without edges (the result is to be decided)"
-OVERFLOW = "0.3.2: the product of two degrees overflows 32 bits, -17949.2 instead of 25000.5"
 NO_BACKLINK = "0.3.2: 1 is subtracted from the out-degree for every edge, also if no edge leads back (results below 0)"
 BACKLINK_DEFINITION = (
     "0.3.3 block 3: the modes follow different readings of 'exclude the backlink' (one reading for all modes is needed)"
@@ -68,12 +67,6 @@ KNOWN_FAILURES: KnownFailures = {
         "neighbor degree in, neighbor degree out, neighbor degree total, neighbor degree without backlink in, "
         "neighbor degree without backlink out, neighbor degree without backlink total",
         "one_node_d one_node_u two_isolated_d two_isolated_u",
-    ),
-    **known(
-        OVERFLOW,
-        "neighbor degree in, neighbor degree out, neighbor degree total, neighbor degree without backlink in, "
-        "neighbor degree without backlink out, neighbor degree without backlink total",
-        "large_hub_u",
     ),
     **known(
         NO_BACKLINK,
