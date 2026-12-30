@@ -138,8 +138,8 @@ def betweenness_centrality(graph: Graph, sources: list[str] | None = None) -> di
             w = S.pop()
             for v in P[w]:
                 delta[v] = delta[v] + sigma[v] / sigma[w] * (1 + delta[w])
-                if v != w:
-                    bw[w] = bw[w] + delta[w]
+            if w != s:
+                bw[w] = bw[w] + delta[w]
 
     if graph.is_undirected():
         # every path of an undirected graph is found from both of its ends
