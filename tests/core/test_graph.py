@@ -576,6 +576,33 @@ def test_add_operator_partial_overlap():
     assert torch.equal(g.data.edge_index, torch.tensor([[0, 0, 1, 1, 1, 1], [1, 1, 2, 3, 4, 5]]))
 
 
+@pytest.mark.parametrize("graph_class, time", [(Graph, ()), (TemporalGraph, (1,))])
+def test_add_directed_and_undirected_graph_warns(graph_class, time):
+    d = graph_class.from_edge_list([("a", "b", *time), ("b", "c", *time)])
+    u = graph_class.from_edge_list([("a", "b", *time), ("b", "a", *time)], is_undirected=True)
+    with no_warning():
+        assert (d + d).is_directed()
+        assert (u + u).is_undirected()
+    for first, second in ((d, u), (u, d)):
+        with pytest.warns(UserWarning, match="is directed, and each undirected edge .* in both directions") as record:
+            g = first + second
+        assert g.is_directed()
+        assert sorted(g.edges) == [("a", "b"), ("a", "b"), ("b", "a"), ("b", "c")]
+        [warning] = record
+        assert warning.filename == __file__
+        assert "g = first + second" in linecache.getline(__file__, warning.lineno)
+
+
+def test_warning_points_at_a_module_whose_name_starts_like_the_package():
+    # `pathpyG_tools` is code of a user and not a part of pathpyG
+    namespace = {"__name__": "pathpyG_tools"}
+    exec(compile("def add(first, second):\n    return first + second\n", "pathpyG_tools.py", "exec"), namespace)
+    d = Graph.from_edge_list([("a", "b")])
+    with pytest.warns(UserWarning, match="in both directions") as record:
+        namespace["add"](d, d.to_undirected())
+    assert [(warning.filename, warning.lineno) for warning in record] == [("pathpyG_tools.py", 2)]
+
+
 def test_add_with_node_attrs():
     g1 = Graph.from_edge_index(
         torch.IntTensor([[0, 1, 1], [1, 2, 3]]), mapping=IndexMap(["a", "b", "c", "d"])

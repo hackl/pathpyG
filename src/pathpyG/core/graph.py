@@ -909,7 +909,8 @@ class Graph:
 
         Node IDs of graphs to be combined can be disjoint, partly overlapping or non-overlapping.
 
-        The sum of two undirected graphs is undirected.
+        The sum of two undirected graphs is undirected. The sum of a directed and an undirected graph is directed
+        and has each undirected edge in both directions; a warning says so.
 
         Args:
             other: Other graph to be combined with this graph
@@ -950,6 +951,12 @@ class Graph:
             Directed graph with 5 nodes and 4 edges
             {'Edge Attributes': {}, 'Graph Attributes': {'num_nodes': "<class 'int'>"}, 'Node Attributes': {}}
         """
+        if self.is_directed() != other.is_directed():
+            warnings.warn(
+                "The sum of a directed and an undirected graph is directed, and each undirected edge appears in it "
+                "in both directions.",
+                stacklevel=_stacklevel_of_caller(),
+            )
         data, mapping = self._add_data(other, reduce)
         if "time" not in data or not torch.is_tensor(data.time) or data.time.size()[:1] != (data.edge_index.size(1),):
             return Graph(data, mapping=mapping)
