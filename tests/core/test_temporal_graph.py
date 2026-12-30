@@ -1774,6 +1774,27 @@ def test_name_time_is_refused(key):
     assert "time" not in graph.data and graph["edge_time"].tolist() == [1, 2, 3]
 
 
+@pytest.mark.parametrize("key", [("edge_time", "a", "b"), ("edge_time", "a", "b", 1), ("edge_time", "a", "c", 9)])
+@pytest.mark.parametrize("is_undirected", [False, True])
+def test_time_of_a_single_event_cannot_be_assigned(key, is_undirected):
+    graph = TemporalGraph.from_edge_list([("a", "b", 1), ("b", "a", 1), ("a", "a", 2)], is_undirected=is_undirected)
+    with pytest.raises(ValueError, match=r'only as a whole.*t\["edge_time"\] = values'):
+        graph[key] = 5
+    assert graph.temporal_edges == [("a", "b", 1), ("b", "a", 1), ("a", "a", 2)]
+
+
+def test_time_of_a_single_event_can_be_read():
+    """The time is read like the value of every other edge attribute."""
+    graph = TemporalGraph.from_edge_list([("a", "b", 1), ("a", "b", 3), ("b", "c", 2)])
+    graph["edge_x"] = graph["edge_time"].clone()
+    for key in [("a", "b"), ("b", "c"), ("a", "b", 1), ("a", "b", 3)]:
+        assert graph[("edge_time", *key)] == graph[("edge_x", *key)]
+    assert graph["edge_time", "a", "b", 1] == 1 and graph["edge_time", "b", "c"] == 2
+    for key in [("b", "a"), ("a", "b", 2)]:
+        with pytest.raises(KeyError):
+            graph[("edge_time", *key)]
+
+
 def test_static_graph_can_have_an_attribute_time():
     graph = Graph.from_edge_list([("a", "b"), ("b", "c")])
     graph["time"] = torch.tensor([5, 6])

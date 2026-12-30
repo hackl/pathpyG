@@ -784,7 +784,7 @@ class TemporalGraph(BaseGraph):
         """Store node, edge, temporal edge, or graph attribute.
 
         Timestamps assigned to `edge_time` refer to the events in the order of `temporal_edges`. They are a tensor,
-        a numpy array or a list.
+        a numpy array or a list. They can be assigned only for all events at once.
 
         The key `(attribute, v, w, t)` sets the value of the event from `v` to `w` at time `t`. Equal events
         cannot be told apart, so all of them get the value. In an undirected graph, the event from `w` to `v`
@@ -800,9 +800,14 @@ class TemporalGraph(BaseGraph):
         Raises:
             KeyError: If there is no event from `v` to `w` at time `t`, or if the name of the attribute is `time`.
             ValueError: If the number of values of a node or of an edge attribute is wrong, or if the values of
-                `edge_time` are not one-dimensional.
+                `edge_time` are not one-dimensional. Also if the key asks for the timestamp of a single event.
         """
         self._check_name_in_key(key)
+        if isinstance(key, tuple) and key[:1] == ("edge_time",):
+            raise ValueError(
+                "the timestamps of a TemporalGraph can be assigned only as a whole, because they define the order of the "
+                'events. Use t["edge_time"] = values with one timestamp per event, in the order of `t.temporal_edges`.'
+            )
         if isinstance(key, tuple) and len(key) > 3 and key[0] in self.edge_attrs():
             v, w, t = self.mapping.to_idx(key[1]), self.mapping.to_idx(key[2]), key[3]
             if isinstance(t, torch.Tensor):
