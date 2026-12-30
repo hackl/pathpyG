@@ -309,7 +309,9 @@ class MultiOrderModel:
                 maximum order. Required for every model-selection method. The layers of order 0 and
                 1 are always kept.
             event_graph: Precomputed event graph edge index for the given delta, to avoid computing
-                the same event graph twice.
+                the same event graph twice. It must be the result of `EventGraph.build_edge_index(graph, delta)`,
+                which numbers the events as `graph` stores them. An `EventGraph` numbers them by time, so use
+                `MultiOrderModel.from_event_graph` for it.
 
         Returns:
             MultiOrderModel: A multi-order model where each layer is a De Bruijn graph of order k.
@@ -330,7 +332,12 @@ class MultiOrderModel:
             logger.error("walk_length %s is smaller than max(max_order, 1) = %s", walk_length, max(max_order, 1))
             raise ValueError(f"walk_length ({walk_length}) must be at least max_order ({max_order}) and at least one")
 
-        data = graph.data if graph.data.is_sorted_by_time() else graph.data.sort_by_time()
+        if event_graph is None:
+            graph = graph._in_time_order(weight)
+            event_graph = EventGraph.build_edge_index(graph, delta)
+        # A given event graph refers to the events in the order in which the graph stores them.
+        event_graph = _as_tensor(event_graph)
+        data = graph.data
         edge_index = _as_tensor(data.edge_index)
         num_events = edge_index.size(1)
         device = edge_index.device
@@ -341,10 +348,6 @@ class MultiOrderModel:
             num_walks_per_event = data[weight]
         else:
             num_walks_per_event = torch.ones(num_events, device=device)
-
-        if event_graph is None:
-            event_graph = EventGraph.build_edge_index(graph, delta)
-        event_graph = _as_tensor(event_graph)
 
         num_following = walk_counts(event_graph, num_events, walk_length)
         num_preceding = walk_counts(event_graph, num_events, walk_length, reverse=True)
@@ -485,7 +488,7 @@ class MultiOrderModel:
             max_order=max_order,
             walk_length=walk_length,
             cached=cached,
-            event_graph=_as_tensor(event_graph.data.edge_index),
+            event_graph=event_graph._edge_index_in_time_order(),
         )
 
     # ------------------------------------------------------------------ statistics

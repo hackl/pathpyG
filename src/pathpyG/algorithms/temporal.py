@@ -8,6 +8,7 @@ from typing import Tuple
 import numpy as np
 import torch
 from scipy.sparse.csgraph import dijkstra
+from torch_geometric.data import Data
 from torch_geometric.utils import cumsum
 
 from pathpyG.core.event_graph import EventGraph
@@ -37,8 +38,15 @@ def temporal_shortest_paths(
     assert temporal_graph is None or event_graph is None, "Only one of temporal_graph or event_graph can be provided"
     if temporal_graph is None:
         assert event_graph is not None, "If temporal_graph is None, event_graph must be provided"
-        edge_index = event_graph.data.edge_index
-        temporal_graph = event_graph.to_temporal_graph()
+        edge_index = event_graph._edge_index_in_time_order()
+        # `to_temporal_graph` returns an object that the caller can change, so take the events of the event graph
+        temporal_graph = TemporalGraph(
+            Data(
+                edge_index=event_graph.data.node_sequence.t(),
+                time=event_graph.data.node_time,
+                num_nodes=event_graph.n_first_order,
+            )
+        )
     else:
         # generate temporal event DAG
         edge_index = EventGraph.build_edge_index(temporal_graph, delta)
@@ -217,8 +225,8 @@ def _initial_walks(
     graph: TemporalGraph, delta: float | int
 ) -> Tuple[torch.Tensor, torch.Tensor, torch.Tensor, torch.Tensor, torch.Tensor, torch.Tensor]:
     """Build the one-event walks of a temporal graph together with a CSR view of its event graph."""
-    data = graph.data if graph.data.is_sorted_by_time() else graph.data.sort_by_time()
-    edge_index = data.edge_index
+    graph = graph._in_time_order()
+    edge_index = graph.data.edge_index
     flat_edge_index = edge_index.as_tensor() if hasattr(edge_index, "as_tensor") else edge_index
     num_events = flat_edge_index.size(1)
     event_graph = EventGraph.build_edge_index(graph, delta)

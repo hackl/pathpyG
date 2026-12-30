@@ -142,8 +142,8 @@ class EventGraph(Graph):
         continuation = by_source_and_time[block_start[event] + offset]
 
         if bool((rank[1:] < rank[:-1]).any()):
-            # The events are not stored in temporal order, for example after
-            # `TemporalGraph.shuffle_time`, so neither are the pairs found above.
+            # The events are not stored in temporal order, for example after new timestamps
+            # were assigned, so neither are the pairs found above.
             position = torch.empty_like(rank)
             position[torch.argsort(rank, stable=True)] = torch.arange(num_events, device=device)
             order = torch.argsort(continuation, stable=True)
@@ -192,8 +192,14 @@ class EventGraph(Graph):
         """Build an EventGraph from a temporal graph by lifting its edges into events.
 
         Attributes of the temporal graph are propagated to the event graph as described in
-        [`lift_attrs`][pathpyG.core.event_graph.EventGraph.lift_attrs].
+        [`lift_attrs`][pathpyG.core.event_graph.EventGraph.lift_attrs]. The events are numbered in
+        the order of their timestamps. This differs from the order in which `temporal_graph` stores them after
+        `shuffle_time` or after new timestamps were assigned. Values with one entry per event follow their
+        events: attributes with the prefix `edge_`, and attributes that the constructor of the temporal graph
+        took for values of the events, such as `weight`. Any other attribute without a prefix belongs to
+        the graph and is copied unchanged.
         """
+        temporal_graph = temporal_graph._in_time_order()
         ho_index = cls.build_edge_index(temporal_graph, delta)
         m = temporal_graph.data.time.size(0)  # number of events (== number of first-order edges)
         node_sequence = temporal_graph.data.edge_index.as_tensor().t().contiguous()  # [m, 2]
@@ -262,6 +268,18 @@ class EventGraph(Graph):
                 mapping=self.first_order_mapping,
             )
         return self._temporal_graph
+
+    def _edge_index_in_time_order(self) -> torch.Tensor:
+        """Return the edge index for the events as `to_temporal_graph` numbers them, by their timestamps.
+
+        The events of an event graph that is constructed from a `Data` object can have any order.
+        """
+        edge_index, time = self.data.edge_index.as_tensor(), self.data.node_time
+        if bool((time[:-1] <= time[1:]).all()):
+            return edge_index
+        position = edge_index.new_empty(self.n)
+        position[torch.argsort(time, stable=True)] = torch.arange(self.n, device=position.device)
+        return position[edge_index]
 
     @property
     def n_first_order(self) -> int:

@@ -20,7 +20,6 @@ from .checks import KnownFailures, assert_no_stale_entries, assert_same, cases
 # Known failures
 ########################################################################################
 
-_SHUFFLED = "0.3.2: after shuffle_time() the model combines the wrong events"
 _EVENT_WEIGHT = "0.3.3 block 2: the `weight` of the events is ignored"
 _NO_EVENTS = "0.3.3 block 2: the model of a temporal graph without events crashes (RuntimeError)"
 _NO_EVENTS_EVENT_GRAPH = (
@@ -38,22 +37,6 @@ _NEVER_REJECTED = (
 )
 
 KNOWN_FAILURES: KnownFailures = {
-    # The time stamps were shuffled. Entries that are not listed are right today, for example because the
-    # events are not sorted again if there are as many of them as nodes.
-    **{
-        ("shuffled", name): _SHUFFLED
-        for name in (
-            "t_chain", "t_revisit", "t_unsorted", "t_toy", "t_dense", "t_chain_u", "t_toy_u", "t_int_ids",
-            "t_isolated_first",
-        )
-    },
-    **{
-        ("shuffled, from event graph", name): _SHUFFLED
-        for name in (
-            "t_chain", "t_same_time", "t_branch", "t_revisit", "t_self_loop", "t_float_times", "t_unsorted", "t_toy",
-            "t_dense", "t_chain_u", "t_toy_u", "t_int_ids", "t_isolated_first",
-        )
-    },
     # the weights of the events
     **{
         ("event weights, order 1", name): _EVENT_WEIGHT

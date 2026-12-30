@@ -18,6 +18,41 @@ from pathpyG.core.index_map import IndexMap
 from pathpyG.utils import to_numpy, unique_rows
 
 
+def _has_entry_per_event(values: Any, num_events: int) -> bool:
+    """Return whether there are as many entries as events. A text is a single value, whatever its length."""
+    if isinstance(values, (str, bytes, dict, set, frozenset)):
+        return False
+    if isinstance(values, torch.Tensor):
+        return values.dim() > 0 and values.size(0) == num_events
+    if hasattr(values, "shape"):
+        return tuple(values.shape[:1]) == (num_events,)
+    return hasattr(values, "__len__") and len(values) == num_events
+
+
+def _has_value_per_event(values: Any, num_events: int) -> bool:
+    """Return whether `values` is a dense tensor, an array, a list or a tuple with one entry per event.
+
+    These are the values that can be sorted, cut and repeated like the events.
+    """
+    if isinstance(values, torch.Tensor):
+        is_supported = values.layout == torch.strided and not values.is_nested
+    else:
+        is_supported = isinstance(values, np.ndarray) or type(values) in (list, tuple)
+    return is_supported and _has_entry_per_event(values, num_events)
+
+
+def _select(values: Any, index: slice | torch.Tensor) -> Any:
+    """Return the values at the given positions, which are a slice, a tensor of indices or a mask."""
+    if isinstance(index, torch.Tensor):
+        if type(values) in (list, tuple):
+            positions = index.nonzero().ravel() if index.dtype == torch.bool else index
+            return type(values)(values[i] for i in positions.tolist())
+        if isinstance(values, np.ndarray):
+            # numpy takes a tensor with a single element for an integer and would return a scalar
+            return values[to_numpy(index)]
+    return values[index]
+
+
 class TemporalGraph(Graph):
     """Class representing a temporal graph with time-stamped edges.
 
@@ -65,21 +100,10 @@ class TemporalGraph(Graph):
             )
 
         self._check_number_of_timestamps(self.data.time)
-
-        # reorder temporal data
-        # Note that we do not use `torch_geometric.self.data.Data.sort_by_time` because it cannot sort numpy arrays`
-        sorted_idx = torch.argsort(self.data.time, stable=True)
-        # slicing an EdgeIndex discards its metadata and fails in `torch.inference_mode`, so slice the tensor inside it
-        is_undirected = self.is_undirected()
-        for edge_attr in set(self.data.edge_attrs()).union(set(["time"])):
-            if edge_attr == "edge_index":
-                self.data.edge_index = EdgeIndex(
-                    data=_as_tensor(self.data.edge_index)[:, sorted_idx].contiguous(),
-                    sparse_size=(self.data.num_nodes, self.data.num_nodes),
-                    is_undirected=is_undirected,
-                )
-            else:
-                self.data[edge_attr] = self.data[edge_attr][sorted_idx]
+        # PyG recognises the values of the events by their number, whatever the name of the attribute, but it
+        # looks at the last dimension if the name contains "index"
+        self._constructed_event_attrs = self.data.edge_attrs()
+        self._sort_events([*self._constructed_event_attrs, *self._event_attrs()])
 
         if mapping is not None:
             self.mapping = mapping
@@ -91,6 +115,65 @@ class TemporalGraph(Graph):
         num_events = self.data.edge_index.size(1)
         if len(time) != num_events:
             raise ValueError(f"there must be one timestamp per event, got {len(time)} for {num_events} events")
+
+    def _event_attrs(self) -> list[str]:
+        """Return the attributes that hold one value per stored event.
+
+        These are attributes with the prefix `edge_`, and others that the constructor found to belong to the
+        events. Any other attribute without the prefix belongs to the graph.
+        """
+        num_events = self.data.edge_index.size(1)
+        # a graph that was pickled by an earlier version does not have these names
+        constructed_event_attrs = self.__dict__.get("_constructed_event_attrs", [])
+        attrs = []
+        for edge_attr in {*self.edge_attrs(), *constructed_event_attrs} - {"edge_index", "time"}:
+            if edge_attr not in self.data:
+                continue
+            if _has_value_per_event(self.data[edge_attr], num_events):
+                attrs.append(edge_attr)
+        return attrs
+
+    def _sort_events(self, edge_attrs: list[str]) -> None:
+        """Sort the stored events and the given attributes by time, keeping the order of simultaneous events."""
+        # Note that we do not use `torch_geometric.self.data.Data.sort_by_time` because it cannot sort numpy arrays`
+        sorted_idx = torch.argsort(self.data.time, stable=True)
+        # slicing an EdgeIndex discards its metadata and fails in `torch.inference_mode`, so slice the tensor inside it
+        is_undirected = self.is_undirected()
+        for edge_attr in {*edge_attrs, "edge_index", "time"}:
+            if edge_attr.startswith("node_"):
+                # PyG takes a list for an edge attribute if there are as many events as nodes
+                continue
+            if edge_attr == "edge_index":
+                self.data.edge_index = EdgeIndex(
+                    data=_as_tensor(self.data.edge_index)[:, sorted_idx].contiguous(),
+                    sparse_size=(self.data.num_nodes, self.data.num_nodes),
+                    is_undirected=is_undirected,
+                )
+            else:
+                self.data[edge_attr] = _select(self.data[edge_attr], sorted_idx)
+        # The mappings refer to the positions of the events before sorting.
+        self.__dict__.pop("edge_to_index", None)
+        self.__dict__.pop("tedge_to_index", None)
+
+    def _in_time_order(self, weight: str | None = None) -> "TemporalGraph":
+        """Return this graph if its events are stored in time order, and otherwise a sorted copy.
+
+        Timestamps that are assigned by the user belong to the stored events one by one, so the
+        assignment leaves the events where they are. Code that needs the order of time takes the
+        edge index, the timestamps and the event graph from the graph returned here.
+
+        Args:
+            weight: Name of an attribute that holds one value per event although it has no prefix `edge_`.
+        """
+        if self.data.is_sorted_by_time():
+            return self
+        graph = copy(self)
+        graph.data = copy(self.data)
+        event_attrs = self._event_attrs()
+        if weight is not None and weight in self.data and weight not in event_attrs:
+            event_attrs.append(weight)
+        graph._sort_events(event_attrs)
+        return graph
 
     @cached_property
     def tedge_to_index(self) -> dict[tuple, int]:
@@ -222,6 +305,9 @@ class TemporalGraph(Graph):
 
         Every event keeps its nodes and its attributes and gets a new timestamp. In an undirected graph, the
         contacts exchange their timestamps, so both directions of a contact keep a common one.
+
+        The events stay where they are stored, so their new timestamps are not in the order of time. Methods
+        and functions that need this order, such as `get_batch`, sort a copy of the events on every call.
         """
         time = self.data.time
         if self.is_undirected():
@@ -324,15 +410,17 @@ class TemporalGraph(Graph):
             >>> print(batch.temporal_edges)
             [('a', 'b', 1), ('b', 'c', 2)]
         """
+        graph = self._in_time_order()
+        index = slice(start_idx, end_idx)
         # Create new Data object with the selected batch of edges and times
-        data = Data(edge_index=self.data.edge_index[:, start_idx:end_idx], time=self.data.time[start_idx:end_idx])
+        data = Data(edge_index=graph.data.edge_index[:, index], time=graph.data.time[index])
 
         # Copy all node attributes
         for node_attr in self.node_attrs():
-            data[node_attr] = self.data[node_attr]
+            data[node_attr] = graph.data[node_attr]
         # Copy only edge attributes for the selected batch
         for edge_attr in self.edge_attrs():
-            data[edge_attr] = self.data[edge_attr][start_idx:end_idx]
+            data[edge_attr] = graph.data[edge_attr][index]
 
         return TemporalGraph(
             data=data,
@@ -404,6 +492,8 @@ class TemporalGraph(Graph):
     def __setitem__(self, key: str, val: torch.Tensor) -> None:
         """Store node, edge, or graph attribute.
 
+        Timestamps assigned to `time` refer to the events in the order of `temporal_edges`.
+
         Args:
             key: name of attribute to be stored
             val: value of attribute
@@ -414,6 +504,9 @@ class TemporalGraph(Graph):
         if key == "time":
             self._check_number_of_timestamps(val)
         super().__setitem__(key, val)
+        if key == "time":
+            # The mapping refers to the previous timestamps.
+            self.__dict__.pop("tedge_to_index", None)
 
     def _summary(self) -> str:
         """Return a one-line summary of the temporal graph."""

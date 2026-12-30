@@ -118,13 +118,8 @@ KNOWN_FAILURES: KnownFailures = {
     ),
     **_known(
         "0.3.2: a text attribute of a graph with a single edge is stored as a bare string, not as an array",
-        ("df_to_temporal_graph", "df_to_temporal_graph, no multi-edges", "read_csv_temporal_graph"),
-        "t_one_event",
-    ),
-    **_known(
-        "0.3.2: a text attribute of a graph with a single edge is stored as a bare string, not as an array",
         ("through a table", "through CSV", "through SQL"),
-        "edge_d t_one_event",
+        "edge_d",
     ),
     **_known(
         "0.3.2: a text attribute of a graph with a single edge is stored as a bare string, not as an array",

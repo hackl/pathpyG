@@ -116,8 +116,8 @@ class TemporalNetworkPlot(NetworkPlot):
         # add end time step with the start the node appears the next time or max time step + 1
         nodes["end"] = nodes.groupby("uid")["start"].shift(-1)
         max_node_time = nodes["start"].max() + 1
-        if self.network.data.time.size(0) > 0 and max_node_time < self.network.data.time[-1].item() + 1:
-            max_node_time = self.network.data.time[-1].item() + 1
+        if self.network.data.time.size(0) > 0 and max_node_time < self.network.end_time + 1:
+            max_node_time = self.network.end_time + 1
         nodes["end"] = nodes["end"].fillna(max_node_time).astype(int)
         self.data["nodes"] = nodes
 

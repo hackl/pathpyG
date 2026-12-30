@@ -233,37 +233,6 @@ KNOWN_FAILURES: KnownFailures = {
         "t_chain t_gap t_branch t_revisit t_self_loop t_duplicate t_isolated_last t_unsorted t_isolated_first"
         " t_int_ids t_decimal t_loop_back t_loop_middle",
     ),
-    # ---- 0.3.2: after shuffle_time()
-    **_known(
-        "0.3.2: after shuffle_time, extracted walks combine the events of two different orders",
-        "shuffled walks, shuffled causal paths",
-        "t_chain t_revisit t_unsorted t_toy t_dense t_decimal t_long t_chain_u t_toy_u t_self_loop_u",
-    ),
-    **_known(
-        "0.3.2: after g['time'] = times, extracted walks combine the events of two different orders",
-        "walks after writing time",
-        "t_long",
-    ),
-    **_known(
-        "0.3.2: after shuffle_time, the second-order model combines the events of two different orders",
-        "shuffled second-order edges",
-        "t_long t_dense",
-    ),
-    **_known(
-        "0.3.2: after shuffle_time, get_batch does not follow the order of time",
-        "shuffled batch",
-        "t_chain t_revisit t_self_loop t_float_times t_unsorted t_decimal t_loop_back t_loop_middle t_long",
-    ),
-    **_known(
-        "0.3.2: after shuffle_time, an event graph and its temporal graph have different orders",
-        "shuffled event graph order",
-        all_but="t_one_event",
-    ),
-    **_known(
-        "0.3.2: after shuffle_time, an event graph and its temporal graph have different orders",
-        "shuffled distances from event graph",
-        "t_chain t_revisit t_self_loop t_float_times t_unsorted t_decimal t_loop_back t_long",
-    ),
     # ---- 0.3.3
     # wrong and silent, but the repair changes the return type of `+`
     **_known(

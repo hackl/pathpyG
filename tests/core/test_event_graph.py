@@ -446,6 +446,33 @@ def test_build_edge_index_matches_enumeration(start, step, deltas, shuffled):
             assert edge_index.tolist() == _enumerated_edge_index(graph, times, Decimal(delta)), (trial, delta)
 
 
+def test_event_graph_with_events_in_any_order():
+    """Models and shortest paths do not depend on the order in which an event graph stores its events."""
+    graph = TemporalGraph.from_edge_list([("a", "b", 1), ("b", "c", 2), ("c", "d", 3), ("d", "b", 4), ("b", "a", 5)])
+    by_time = EventGraph.from_temporal_graph(graph, delta=2)
+    stored = torch.tensor([3, 0, 4, 1, 2])
+    event_graph = EventGraph(
+        Data(
+            edge_index=torch.argsort(stored)[by_time.data.edge_index.as_tensor()],
+            num_nodes=5,
+            node_sequence=by_time.data.node_sequence[stored],
+            node_time=by_time.data.node_time[stored],
+        ),
+        delta=2,
+        first_order_mapping=graph.mapping,
+    )
+    for found, expected in ((event_graph, by_time), (event_graph.reduce_delta(1), by_time.reduce_delta(1))):
+        assert (found.shortest_paths()[0] == expected.shortest_paths()[0]).all()
+        layers, expected_layers = (
+            [
+                sorted(zip(layer.edges, layer["edge_weight"].tolist()))
+                for layer in (HigherOrderGraph.from_event_graph(each, order=order) for order in (1, 2, 3))
+            ]
+            for each in (found, expected)
+        )
+        assert layers == expected_layers
+
+
 def test_build_edge_index_with_large_timestamps_and_decimal_delta():
     """Events that are further apart than a decimal `delta` are not connected at the scale of Unix time."""
     graph = TemporalGraph.from_edge_list([("a", "b", 1_400_000_000), ("b", "c", 1_400_000_001), ("b", "d", 1_400_000_050)])
@@ -501,3 +528,16 @@ def test_construction_leaves_the_data_object_unchanged():
     assert event_graph["edge_x"].tolist() == [20, 10]
     assert data.to_dict().keys() == before.keys()
     assert all(data[key] is value for key, value in before.items())
+
+
+def test_shortest_paths_do_not_depend_on_the_returned_temporal_graph():
+    """The distances follow the events of the event graph, also after its temporal graph was shuffled."""
+    graph = TemporalGraph.from_edge_list([("a", "b", 1), ("b", "c", 2), ("c", "d", 3)])
+    event_graph = EventGraph.from_temporal_graph(graph, delta=1)
+    distances, predecessors = event_graph.shortest_paths()
+    torch.manual_seed(0)
+    event_graph.to_temporal_graph().shuffle_time()
+    assert event_graph.to_temporal_graph().temporal_edges != graph.temporal_edges
+    shuffled_distances, shuffled_predecessors = event_graph.shortest_paths()
+    assert shuffled_distances.tolist() == distances.tolist()
+    assert shuffled_predecessors.tolist() == predecessors.tolist()

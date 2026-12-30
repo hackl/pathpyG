@@ -54,6 +54,12 @@ class TestTemporalNetworkPlot:
         assert plot.config["directed"] is True
         assert plot.config["curved"] is False
 
+    def test_nodes_last_until_the_last_event(self):
+        """Test that nodes stay until the last time stamp, also if it does not belong to the last stored event."""
+        self.tg["time"] = torch.tensor([3, 1, 2, 0])
+        plot = TemporalNetworkPlot(self.tg, layout=None)
+        assert plot.data["nodes"]["end"].max() == 4
+
     def test_node_lifetime_tracking(self):
         """Test that node start and end times are computed correctly."""
         plot = TemporalNetworkPlot(self.tg)
