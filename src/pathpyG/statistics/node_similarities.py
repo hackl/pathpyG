@@ -195,6 +195,8 @@ def katz_index(graph: Graph, v: str | int, w: str | int, beta: float) -> float:
 
     where $A$ is the adjacency matrix of the graph, $I$ is the identity matrix, and $\beta$ is a parameter controlling the weight of longer paths.
     To get $S_{Katz}(v, w)$, the entry corresponding to nodes $v$ and $w$ is selected from the matrix $S_{Katz}$.
+    For $\beta > 0$, the series converges for all pairs only if $\beta < 1 / \lambda_1$, where $\lambda_1$ is the largest eigenvalue of $A$.
+    In a graph without a closed walk, such as a directed acyclic graph, $\lambda_1$ is 0 and every $\beta$ is allowed.
 
     ??? reference
         While the Katz index was originally proposed by Leo Katz in 1953[^1] as a measure of social influence of a node (centrality),
@@ -206,12 +208,26 @@ def katz_index(graph: Graph, v: str | int, w: str | int, beta: float) -> float:
         graph: The input graph.
         v: The first node given the node label (or index if no label is provided).
         w: The second node given the node label (or index if no label is provided).
-        beta: Parameter controlling the weight of longer paths.
+        beta: Parameter controlling the weight of longer paths. Must be smaller than $1 / \lambda_1$.
 
     Returns:
         The Katz index between nodes `v` and `w`.
+
+    Raises:
+        ValueError: If `beta` is $1 / \lambda_1$ or more, also for pairs whose own series converges. A `beta`
+            that is smaller by a relative difference of at most $10^{-9}$ counts as equal to the limit.
     """
-    A = graph.sparse_adj_matrix()
+    A = graph.sparse_adj_matrix().tocsr().astype(_np.float64)
+    # The tolerance covers the rounding of the eigenvalue and of a beta such as 1 / 3.
+    # The largest eigenvalue is at most the largest row sum and the largest column sum. Computing it takes long for
+    # a large graph and is only needed for a beta that is not small enough for these limits.
+    if beta > 0 and beta * min(A.sum(axis=0).max(), A.sum(axis=1).max()) >= 1 - 1e-9:
+        lambda_1 = _largest_eigenvalue(A)
+        if beta * lambda_1 >= 1 - 1e-9:
+            raise ValueError(
+                f"beta must be smaller than 1 / (largest eigenvalue of the adjacency matrix) = {1 / lambda_1:.6g}, "
+                f"got {beta}: the series of the Katz index diverges otherwise."
+            )
     I = _sp.sparse.identity(graph.n)  # noqa: E741
     S = _sp.sparse.linalg.inv(I - beta * A) - I
     return S[graph.mapping.to_idx(v), graph.mapping.to_idx(w)]

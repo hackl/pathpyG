@@ -1,6 +1,7 @@
 from __future__ import annotations
 
 import numpy as _np
+import pytest
 
 from pathpyG.core.graph import Graph
 from pathpyG.statistics.node_similarities import (
@@ -56,3 +57,23 @@ def test_LeichtHolmeNewman_index_of_a_single_node():
 def test_katz_index(toy_example_graph):
     assert _np.isclose(katz_index(toy_example_graph, "e", "g", beta=0.02), 0.0008178287973506426)
     assert _np.isclose(katz_index(toy_example_graph, "e", "g", beta=0.2), 0.12958435772871946)
+
+
+def test_katz_index_close_to_the_limit():
+    # In the complete graph of four nodes the largest eigenvalue is 3 and the others are -1, so the
+    # index of two different nodes is (1 / (1 - 3 * beta) - 1 / (1 + beta)) / 4.
+    graph = Graph.from_edge_list([("a", "b"), ("a", "c"), ("a", "d"), ("b", "c"), ("b", "d"), ("c", "d")])
+    graph = graph.to_undirected()
+    for beta in (1 / 3, (1 - 1e-10) / 3, 0.34):
+        with pytest.raises(ValueError, match="= 0.333333, got"):
+            katz_index(graph, "a", "b", beta=beta)
+    beta = (1 - 1e-6) / 3
+    assert _np.isclose(katz_index(graph, "a", "b", beta=beta), (1 / (1 - 3 * beta) - 1 / (1 + beta)) / 4)
+
+
+def test_katz_index_refuses_all_pairs_of_a_graph():
+    # The limit is 1 / 2 because of the triangle, also for x and y, whose own series converges.
+    graph = Graph.from_edge_list([("a", "b"), ("b", "c"), ("a", "c"), ("x", "y")]).to_undirected()
+    assert _np.isclose(katz_index(graph, "x", "y", beta=0.49), 0.49 / (1 - 0.49**2))
+    with pytest.raises(ValueError, match="= 0.5, got 0.7"):
+        katz_index(graph, "x", "y", beta=0.7)

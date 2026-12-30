@@ -40,18 +40,6 @@ KNOWN_FAILURES: KnownFailures = {
         "0.3.3 block 3: infinite (1 / log 1) if a common neighbour has one neighbour; the right value is not decided",
     ),
     **_known(
-        "katz_divergent",
-        "edge_u path3_u triangle_d triangle_u star_u diamond_u complete4_u isolated_last_u isolated_first_u "
-        "two_components_u self_loop_d self_loop_u parallel_u toy_d toy_u int_ids_u bidirectional_d cycle_tail_d",
-        "0.3.2: returns a number for a beta above 1 / spectral radius, where the series diverges",
-    ),
-    **_known(
-        "katz_at_limit",
-        "edge_u path3_u triangle_d triangle_u star_u diamond_u complete4_u isolated_last_u isolated_first_u "
-        "two_components_u self_loop_d self_loop_u parallel_u toy_d toy_u int_ids_u bidirectional_d cycle_tail_d",
-        "0.3.2: a number or a RuntimeError (singular matrix) for a beta of 1 / spectral radius",
-    ),
-    **_known(
         "overlap_no_neighbours",
         "one_node_d one_node_u two_isolated_d two_isolated_u edge_d path3_d star_d diamond_d complete4_d "
         "isolated_last_d isolated_last_u isolated_first_d isolated_first_u two_components_d self_loop_d parallel_d "
@@ -65,7 +53,7 @@ KNOWN_FAILURES: KnownFailures = {
     ),
 }
 
-#: Tolerance for the measures that pathpyG derives from its adjacency matrix in single precision.
+#: Tolerance for the cosine similarity, which pathpyG computes in single precision.
 SINGLE = 1e-5
 
 EMPTY = [spec for spec in zoo.static() if not spec.nodes]
@@ -237,19 +225,19 @@ def test_cosine_of_a_node_without_neighbours(spec):
 @_specs("katz")
 def test_katz(spec):
     pairs, beta = oracle.all_pairs(spec), 0.2  # the largest spectral radius in the zoo is 3
-    assert_same(adapter_similarities.similarity_katz(spec, pairs, beta), oracle.katz(spec, pairs, beta), SINGLE)
+    assert_same(adapter_similarities.similarity_katz(spec, pairs, beta), oracle.katz(spec, pairs, beta))
 
 
 @_specs("katz_near_limit")
 def test_katz_close_to_the_largest_beta(spec):
     pairs, beta = oracle.all_pairs(spec), 0.9 / oracle.spectral_radius(spec)
-    assert_same(adapter_similarities.similarity_katz(spec, pairs, beta), oracle.katz(spec, pairs, beta), SINGLE)
+    assert_same(adapter_similarities.similarity_katz(spec, pairs, beta), oracle.katz(spec, pairs, beta))
 
 
 @_specs("katz_acyclic")
 def test_katz_without_closed_walks_allows_every_beta(spec):
     pairs, beta = oracle.all_pairs(spec), 2.0
-    assert_same(adapter_similarities.similarity_katz(spec, pairs, beta), oracle.katz(spec, pairs, beta), SINGLE)
+    assert_same(adapter_similarities.similarity_katz(spec, pairs, beta), oracle.katz(spec, pairs, beta))
 
 
 @_specs("katz_divergent")
