@@ -729,12 +729,10 @@ def test_closeness(spec):
 
 @run("betweenness")
 def test_betweenness(spec):
-    # t_loop_back and t_loop_middle have shortest walks that pass a node twice; how to count them is not decided
-    found = {delta: adapter.temporal_betweenness(spec, delta) for delta in DELTAS}
-    readings = {
-        revisits: {delta: oracle.betweenness(spec, delta, revisits) for delta in DELTAS} for revisits in oracle.REVISITS
-    }
-    assert_one_of(found, readings)
+    # t_loop_back and t_loop_middle have shortest walks that pass a node twice; they count once for each visit
+    for delta in DELTAS:
+        expected = oracle.betweenness(spec, delta, "per visit")
+        assert_same(adapter.temporal_betweenness(spec, delta), expected, where=f"delta={delta}")
 
 
 @run("betweenness nodes")
@@ -874,12 +872,9 @@ def test_closeness_after_shuffle(spec):
 
 @run("shuffled betweenness")
 def test_betweenness_after_shuffle(spec):
-    found = {seed: adapter.temporal_betweenness(spec, 2, seed) for seed in SEEDS}
-    readings = {
-        revisits: {seed: oracle.betweenness(shuffled(spec, seed), 2, revisits) for seed in SEEDS}
-        for revisits in oracle.REVISITS
-    }
-    assert_one_of(found, readings)
+    for seed in SEEDS:
+        expected = oracle.betweenness(shuffled(spec, seed), 2, "per visit")
+        assert_same(adapter.temporal_betweenness(spec, 2, seed), expected, where=f"seed={seed}")
 
 
 ########################################################################################

@@ -297,9 +297,10 @@ def closeness(spec: TemporalSpec, delta: float) -> dict[Any, float]:
 
 
 #: How betweenness treats a shortest walk that passes a node more than once, which a waiting limit can enforce.
-#: NOT DECIDED: the documentation of pathpyG does not state it. The three agree if no shortest walk does so.
+#: Decided: pathpyG counts "per visit". The three agree if no shortest walk does so; the other two show what
+#: the decision excludes and are used by no test.
 #: "per walk": the walk counts once for the node.
-#: "per visit": the walk counts once for each visit of the node (pathpyG today).
+#: "per visit": the walk counts once for each visit of the node.
 #: "simple paths": only walks without a repeated node are paths, and the shortest of those count.
 REVISITS = ("per walk", "per visit", "simple paths")
 
