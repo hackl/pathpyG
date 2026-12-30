@@ -615,14 +615,7 @@ class TemporalGraph(Graph):
         Args:
             key: name of attribute to be returned
         """
-        if not isinstance(key, tuple):
-            if key in self.data.keys():
-                return self.data[key]
-            else:
-                raise KeyError(key + " is not a graph attribute")
-        elif key[0] in self.node_attrs():
-            return self.data[key[0]][self.mapping.to_idx(key[1])]
-        elif key[0] in self.edge_attrs():
+        if isinstance(key, tuple) and key[0] in self.edge_attrs():
             # TODO: Get item for non-temporal edges will only return the last occurence of the edge
             #       This is a limitation and should be fixed in the future.
             if len(key) == 3:
@@ -634,10 +627,9 @@ class TemporalGraph(Graph):
                 if not indices:
                     raise KeyError(event)
                 return self.data[key[0]][indices[-1]]
-        else:
-            raise KeyError(key[0] + " is not a node or edge attribute")
+        return super().__getitem__(key)
 
-    def __setitem__(self, key: str, val: torch.Tensor) -> None:
+    def __setitem__(self, key: Union[tuple, str], val: Any) -> None:
         """Store node, edge, temporal edge, or graph attribute.
 
         Timestamps assigned to `time` refer to the events in the order of `temporal_edges`.
@@ -672,14 +664,15 @@ class TemporalGraph(Graph):
             for i in indices:
                 self.data[key[0]][i] = val
             return
-        if isinstance(key, tuple) and len(key) == 3 and key[0] in self.edge_attrs() and self.is_undirected():
+        if isinstance(key, tuple) and key[0] in self.edge_attrs():
             v, w = self.mapping.to_idx(key[1]), self.mapping.to_idx(key[2])
             last = self.edge_to_index[v, w]
             self.data[key[0]][last] = val
-            # the last event from `w` to `v` can belong to another contact if the events are not sorted by time
-            opposite = self._events_at((w, v, self.data.time[last].item()))
-            if opposite:
-                self.data[key[0]][opposite[-1]] = val
+            if self.is_undirected():
+                # the last event from `w` to `v` can belong to another contact if the events are not sorted by time
+                opposite = self._events_at((w, v, self.data.time[last].item()))
+                if opposite:
+                    self.data[key[0]][opposite[-1]] = val
             return
         if key == "time":
             self._check_number_of_timestamps(val)
