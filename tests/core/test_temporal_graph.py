@@ -52,6 +52,41 @@ def test_from_edge_list():
     assert tgraph.data.time.dtype == torch.float64
 
 
+@pytest.mark.parametrize(
+    "times, dtype",
+    [
+        # as before: the first timestamp decides
+        ([1, 2, 3], torch.int64),
+        ([1, 2.0, 3], torch.int64),
+        ([1, np.int64(2), 3], torch.int64),
+        ([1, 2, 2**60 + 3], torch.int64),
+        ([1.0, 2, 3], torch.float64),
+        ([1.5, 2, 3], torch.float64),
+        ([np.int64(1), 2, 3], torch.float64),
+        # new: a timestamp that is not a whole number is no longer cut off
+        ([1, 2, 3.5], torch.float64),
+        ([1, np.float32(2.5), 3], torch.float64),
+        # the limits of a signed 64-bit integer, and whole numbers beyond them
+        ([1, 2**63 - 1, -(2**63)], torch.int64),
+        ([1, 2, -(2.0**63)], torch.int64),
+        ([1, 2**63, 2], torch.float64),
+        ([1, 2**63, -1], torch.float64),
+        ([1, 2**63, 2.0], torch.float64),
+        ([1, 2.0, 2**64], torch.float64),
+        ([2**64, 1, 2], torch.float64),
+        ([1, 1e19, 2], torch.float64),
+        ([1, 2, -1e19], torch.float64),
+        ([1, 2, 1e300], torch.float64),
+    ],
+)
+@pytest.mark.parametrize("nodes", [("a", "b", "c", "d"), (0, 1, 2, 3)])
+def test_from_edge_list_type_of_timestamps(nodes, times, dtype):
+    """The first timestamp decides the type, unless integers would change a later timestamp."""
+    graph = TemporalGraph.from_edge_list(list(zip(nodes, nodes[1:], times)))
+    assert graph.data.time.dtype == dtype
+    assert graph.data.time.tolist() == sorted(times)
+
+
 def test_from_edge_list_mapping():
     """A mapping can name nodes that occur in no edge, which become isolated nodes."""
     tedges = [("a", "b", 1), ("b", "c", 5)]
@@ -1074,7 +1109,7 @@ def test_assignment_keeps_the_mapping_of_the_events():
 
 
 @pytest.mark.parametrize("time", [10**20, -(10**20), 2**64, 2.5, float("nan")])
-@pytest.mark.parametrize("times", [[1, 2], [1.0, 2.0]], ids=["integers", "decimals"])
+@pytest.mark.parametrize("times", [[1, 2], [1.0, 2.0], [1, 1e20]], ids=["integers", "decimals", "large"])
 def test_event_at_a_time_without_event(times, time):
     """A time that no event has raises a KeyError, also if no tensor can hold it."""
     graph = TemporalGraph.from_edge_list([("a", "b", times[0]), ("b", "c", times[1])])
@@ -1085,6 +1120,10 @@ def test_event_at_a_time_without_event(times, time):
     with pytest.raises(KeyError, match="There is no event from 'a' to 'b' at time"):
         graph["edge_x", "a", "b", time] = 1.0
     assert graph["edge_x"].tolist() == [0, 0]
+    # the event at the large time is found
+    if times[1] == 1e20:
+        graph["edge_x", "b", "c", 10**20] = 3.0
+        assert graph["edge_x", "b", "c", 1e20] == 3
 
 
 def test_single_events_in_inference_mode():
@@ -1099,6 +1138,40 @@ def test_single_events_in_inference_mode():
         assert graph["edge_x", "a", "b", 5] == 10
         with pytest.raises(KeyError):
             graph["edge_x", "a", "b", 1]
+
+
+@pytest.mark.parametrize(
+    "times, dtype",
+    [
+        ([2**60 + 1, 2**60 + 3], torch.int64),
+        ([2**60 + 1, 2.0, 3], torch.int64),
+        # the first whole numbers that a floating-point number cannot hold
+        ([2**53 + 1, 2.0], torch.int64),
+        ([-(2**53) - 1, 2.0], torch.int64),
+        # nanoseconds since 1970, and a whole number that is written with a decimal point
+        ([1735500000000000001, 1735500000000000002, 0.0], torch.int64),
+        ([2**63 - 1, 2.0], torch.int64),
+        ([2**63 - 400, 2.0, -(2**63)], torch.int64),
+        # integers cannot hold this number
+        ([1, 1e19], torch.float64),
+        ([1, 3, 1e19], torch.float64),
+    ],
+)
+@pytest.mark.parametrize("nodes", ["text", "integers"])
+def test_from_edge_list_keeps_large_timestamps(nodes, times, dtype):
+    """Integers that a floating-point number cannot hold stay exact, also next to a floating-point number."""
+    node = (lambda i: f"v{i}") if nodes == "text" else (lambda i: i)
+    graph = TemporalGraph.from_edge_list([(node(i), node(i + 1), time) for i, time in enumerate(times)])
+    assert graph.data.time.dtype == dtype
+    assert graph.data.time.tolist() == sorted(times)
+
+
+def test_from_edge_list_with_unsigned_integers():
+    """Whole numbers from 2**63 on do not become negative if numpy holds them as unsigned integers."""
+    events = [(np.uint64(0), np.uint64(1), 2**63), (np.uint64(1), np.uint64(2), 2**63 + 4096)]
+    graph = TemporalGraph.from_edge_list(events)
+    assert graph.data.time.dtype == torch.float64
+    assert graph.data.time.tolist() == [2.0**63, 2.0**63 + 4096]
 
 
 def test_sum_of_static_graphs_keeps_times_of_nodes():

@@ -27,7 +27,6 @@ _NO_EVENTS_EVENT_GRAPH = (
 )
 _NO_IDS = "0.3.3 block 2: IndexMap([]) raises IndexError"
 _NO_IDS_NO_EVENTS = f"{_NO_IDS}, and the model of a temporal graph without events crashes as well (RuntimeError)"
-_MIXED_TIMES = "0.3.3 block 1: decimal time stamps after an integer one crash (ValueError)"
 _ADD_EMPTY = "0.3.3 block 2: adding higher-order graphs crashes if one has no nodes or no edges (ValueError)"
 _NOT_A_NUMBER = (
     "0.3.3 block 2 (value to be decided): the p-value is NaN if the higher order has no additional parameter"
@@ -45,19 +44,14 @@ KNOWN_FAILURES: KnownFailures = {
     # crashes on temporal graphs
     ("temporal layers", "t_no_events"): _NO_EVENTS,
     ("temporal layers", "t_empty"): _NO_IDS_NO_EVENTS,
-    ("temporal layers", "t_int_then_float"): _MIXED_TIMES,
     ("temporal layers, event graph passed along", "t_no_events"): _NO_EVENTS,
     ("temporal layers, event graph passed along", "t_empty"): _NO_IDS_NO_EVENTS,
-    ("temporal layers, event graph passed along", "t_int_then_float"): _MIXED_TIMES,
     ("temporal layers from event graph", "t_no_events"): _NO_EVENTS_EVENT_GRAPH,
     ("temporal layers from event graph", "t_empty"): _NO_IDS_NO_EVENTS,
-    ("temporal layers from event graph", "t_int_then_float"): _MIXED_TIMES,
     ("single temporal layer", "t_no_events"): _NO_EVENTS,
     ("single temporal layer", "t_empty"): _NO_IDS_NO_EVENTS,
-    ("single temporal layer", "t_int_then_float"): _MIXED_TIMES,
     ("single layer from event graph", "t_no_events"): _NO_EVENTS_EVENT_GRAPH,
     ("single layer from event graph", "t_empty"): _NO_IDS_NO_EVENTS,
-    ("single layer from event graph", "t_int_then_float"): _MIXED_TIMES,
     # crashes on static graphs and on sums
     **{(f"{kind}static graph", name): _NO_IDS for kind in ("", "weighted ") for name in ("empty_d", "empty_u")},
     **{("sum of layers", name): _ADD_EMPTY for name in ("p_memoryless", "p_single_nodes", "p_one_node", "p_no_walks")},
@@ -221,9 +215,8 @@ def complete_graph(spec: PathSpec | zoo.TemporalSpec) -> zoo.GraphSpec:
     return zoo.GraphSpec("complete", tuple(reversed(spec.nodes)), tuple(itertools.product(spec.nodes, repeat=2)), True)
 
 
-#: The entries with observations. Without any, a model has no likelihood, see "Refused inputs". The
-#: temporal graph of t_int_then_float cannot be built, which the tests of the layers show.
-OBSERVED = [spec for spec in (*PATHS, *TEMPORAL) if settings(spec) and spec.name != "t_int_then_float"]
+#: The entries with observations. Without any, a model has no likelihood, see "Refused inputs".
+OBSERVED = [spec for spec in (*PATHS, *TEMPORAL) if settings(spec)]
 
 
 def test_entries_without_statistics_are_listed():
@@ -231,7 +224,6 @@ def test_entries_without_statistics_are_listed():
         "p_no_walks",
         "t_no_events",
         "t_empty",
-        "t_int_then_float",
     }
 
 
@@ -355,7 +347,7 @@ def check_shuffled(spec: zoo.TemporalSpec, route: str) -> None:
         assert_same(layers, {order: setting.layer(order) for order in setting.orders}, where=str(shuffled))
 
 
-SHUFFLED = [spec for spec in TEMPORAL if spec.events and spec.name != "t_int_then_float"]
+SHUFFLED = [spec for spec in TEMPORAL if spec.events]
 
 
 @pytest.mark.parametrize("spec", known("shuffled", SHUFFLED))

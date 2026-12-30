@@ -38,7 +38,9 @@ _THREE_NODES = (
     "isolated_last_u isolated_first_d isolated_first_u two_components_d two_components_u self_loop_d self_loop_u "
     "parallel_d parallel_u toy_d toy_u int_ids_d int_ids_u bidirectional_d two_sources_d cycle_tail_d"
 )
-_THREE_EVENTS = "t_chain t_same_time t_branch t_revisit t_self_loop t_float_times t_unsorted t_toy t_dense"
+_THREE_EVENTS = (
+    "t_chain t_same_time t_branch t_revisit t_self_loop t_float_times t_int_then_float t_unsorted t_toy t_dense"
+)
 _THREE_NODES_TEMPORAL = f"t_gap t_duplicate t_isolated_last t_chain_u t_toy_u {_THREE_EVENTS}"
 
 KNOWN_FAILURES: KnownFailures = {
@@ -94,7 +96,7 @@ KNOWN_FAILURES: KnownFailures = {
     **_known(
         "0.3.2: decimal time stamps are rounded down",
         ("through a table", "through CSV", "through SQL"),
-        "t_float_times",
+        "t_float_times t_int_then_float",
     ),
     **_known(
         "0.3.2: decimal time stamps are rounded down",
@@ -151,12 +153,8 @@ KNOWN_FAILURES: KnownFailures = {
         "empty_u",
     ),
     **_known(
-        "0.3.3 block 1: TemporalGraph.from_edge_list crashes on an integer time stamp followed by a decimal one",
-        (
-            "add edges", "add edges, edge order", "add nodes by ID", "add nodes by index", "add nodes, node order",
-            "temporal_graph_to_df", "temporal_graph_to_df, indices", "through a table", "through CSV", "through SQL",
-            "write_csv", "write_csv, indices", "write_sql", "through SQL, time column not named",
-        ),
+        "0.3.3 block 4 (text to be decided): an integer time stamp among decimal ones is written as 1.0, not as 1",
+        ("write_csv", "write_csv, indices"),
         "t_int_then_float",
     ),
     **_known(

@@ -26,17 +26,9 @@ WALKS = (
     WalksSpec("short_walks", tuple("abc"), ((("a", "b"), 1.0), (("a", "b"), 2.5), (("b", "c"), 1.0))),
 )
 
-MIXED_TIMES = "0.3.3 block 1: an integer first time stamp followed by a decimal one raises ValueError"
 NO_IDS = "0.3.3 block 2: an index map cannot be constructed from an empty list of IDs (IndexError)"
 
 KNOWN_FAILURES: KnownFailures = {
-    # every test that builds this temporal graph
-    **{
-        (f"{subject}, order {order}, delta {delta}", "t_int_then_float"): MIXED_TIMES
-        for subject in ("inputs", "bipartite", "output")
-        for order in ORDERS
-        for delta in DELTAS
-    },
     # every test that builds path data without nodes
     **{
         (f"{subject}, order {order}, delta None", name): NO_IDS

@@ -41,6 +41,14 @@ def _has_value_per_event(values: Any, num_events: int) -> bool:
     return is_supported and _has_entry_per_event(values, num_events)
 
 
+def _whole_number(text: str) -> int:
+    """Return the whole number in a text such as "2" or "2.0", exactly if it is written as an integer."""
+    try:
+        return int(text)
+    except ValueError:
+        return int(float(text))
+
+
 def _select(values: Any, index: slice | torch.Tensor) -> Any:
     """Return the values at the given positions, which are a slice, a tensor of indices or a mask."""
     if isinstance(index, torch.Tensor):
@@ -241,6 +249,9 @@ class TemporalGraph(Graph):
         a mapping of node IDs to indices will be automatically created based on a lexicographic ordering of
         node IDs. Nodes that are contained in the mapping but not in any edge will be isolated nodes.
 
+        The timestamps are stored as integers if the first one is a Python integer and all of them are whole
+        numbers that fit into a signed 64-bit integer, and as floating-point numbers otherwise.
+
         Args:
             edge_list: Iterable of temporal edges in the format (source, destination, timestamp).
             is_undirected: Whether the edge list contains all bidirectional edges
@@ -270,11 +281,34 @@ class TemporalGraph(Graph):
 
         edge_array = np.array(edge_list)
 
-        # Convert timestamps to tensor
-        if isinstance(edge_list[0][2], int):  # type: ignore[index]
-            ts = torch.tensor(edge_array[:, 2].astype(np.int_), device=device)
+        # As before, the first timestamp decides the type: integers if it is a Python integer, and
+        # floating-point numbers otherwise. Integers are given up if a later timestamp is not a whole
+        # number, which used to be cut off, or does not fit into a signed 64-bit integer.
+        times = edge_array[:, 2]
+        if not isinstance(edge_list[0][2], int):  # type: ignore[index]
+            times = times.astype(np.double)
+        elif times.dtype.kind in "iub":
+            # numpy uses unsigned integers for whole numbers between 2**63 and 2**64
+            times = times.astype(np.int_ if int(times.max()) < 2**63 else np.double)
         else:
-            ts = torch.tensor(edge_array[:, 2].astype(np.double), device=device)
+            as_float = times.astype(np.double)
+            if times.dtype.kind == "f" and np.any(np.abs(as_float) >= 2**53):
+                # numpy has turned a list with a floating-point number into such numbers. This rounds whole
+                # numbers of this size, so they are taken from the list once more.
+                times = np.array([edge[2] for edge in edge_list], dtype=object)
+            if not np.all(np.mod(as_float, 1) == 0):
+                times = as_float
+            else:
+                try:
+                    # exact also for large integers that numpy holds as text or as objects
+                    times = times.astype(np.int_)
+                except (ValueError, OverflowError):
+                    # a whole number written as text, for example "2.0", or one that does not fit
+                    try:
+                        times = np.array([_whole_number(time) for time in times], dtype=np.int_)
+                    except OverflowError:
+                        times = as_float
+        ts = torch.tensor(times, device=device)
 
         if mapping is None:
             mapping = infer_mapping(edge_array[:, :2])

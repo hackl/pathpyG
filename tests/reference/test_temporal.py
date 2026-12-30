@@ -19,7 +19,7 @@ from .zoo import TemporalSpec
 ########################################################################################
 
 NO_NODES = TemporalSpec("t_empty", (), (), True)
-#: Integer IDs and an integer first time stamp: the later time stamps are cut off instead of a crash.
+#: Integer IDs and an integer first time stamp, followed by a decimal one.
 INT_IDS_MIXED_TIMES = TemporalSpec("t_int_ids_mixed_times", (10, 20, 30), ((10, 20, 1), (20, 30, 2.5)), True)
 #: Different time stamps and no repeated node pair, so that a shuffle cannot create equal events.
 LONG = TemporalSpec(
@@ -151,9 +151,6 @@ RUNS: dict[str, list[Any]] = {
     "planted clusters": CLUSTER_DRAWS,
 }
 
-#: These construct the temporal graph from a PyG data object and not from a list of events.
-FROM_DATA = ("events from data", "caller data")
-
 ########################################################################################
 # Known errors of pathpyG
 #
@@ -181,8 +178,6 @@ def _known(reason: str, measures: str, names: str = "", all_but: str | None = No
 KNOWN_FAILURES: KnownFailures = {
     # ---- 0.3.2: static graphs and rolling windows
     **_known("0.3.2: RollingTimeWindow is empty on a second iteration", "rolling windows twice", all_but=""),
-    # ---- 0.3.2: to_undirected, sums, attributes, construction
-    **_known("0.3.2: 2.5 becomes 2 because the first time stamp is an integer", "events", "t_int_ids_mixed_times"),
     # ---- 0.3.2: shortest paths and centralities
     **_known(
         "0.3.2: temporal betweenness leaves out nodes at which no event starts",
@@ -231,17 +226,6 @@ KNOWN_FAILURES: KnownFailures = {
         "t_one_event",
     ),
     # ---- entries that cannot be built, so that every measure fails; must stay last
-    # left out: measures that fail for a reason of a later release even if the entry can be built
-    **_known(
-        "0.3.2: a decimal time stamp after an integer first one crashes from_edge_list (ValueError)",
-        ", ".join(
-            m
-            for m in RUNS
-            if any(spec.name == "t_int_then_float" for spec in RUNS[m])
-            and m not in (*FROM_DATA, "neighbours", "sum type")
-        ),
-        "t_int_then_float",
-    ),
     **_known(
         "0.3.3 block 2: an IndexMap of an empty list crashes (IndexError), so there is no graph without nodes",
         ", ".join(m for m in RUNS if any(spec.name == "t_empty" for spec in RUNS[m])),
