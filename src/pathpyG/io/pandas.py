@@ -283,14 +283,74 @@ def add_node_attributes(df: pd.DataFrame, g: Graph):
         _parse_df_column(df=df, data=g.data, attr=col, idx=row_of_node, prefix=col_prefix)
 
 
+def _rows_of_edges(df: pd.DataFrame, g: Graph, time_attr: str | None) -> np.ndarray:
+    """Return the row of a table that belongs to each stored edge of a graph.
+
+    A row belongs to an edge with the same source and target and, with `time_attr`, the same timestamp. If the
+    graph stores such an edge several times, the first of its rows belongs to the first of them, and so on.
+
+    Raises:
+        ValueError: If the table does not have exactly one row for each of the stored edges.
+    """
+    source, target = to_numpy(g.data.edge_index)
+    num_edges = len(source)
+    # the stored edges, followed by the rows of the table
+    edges = pd.DataFrame(
+        {
+            "v": np.concatenate([source, to_numpy(g.mapping.to_idxs(df["v"].tolist()).long())]),
+            "w": np.concatenate([target, to_numpy(g.mapping.to_idxs(df["w"].tolist()).long())]),
+        }
+    )
+    if time_attr is not None:
+        # Python numbers are compared exactly, also an integer with a decimal number
+        edges["t"] = pd.Series(g.data.time.tolist() + df[time_attr].values.tolist(), dtype=object)
+    key = edges.groupby(list(edges.columns), sort=False, dropna=False).ngroup().to_numpy()
+    edge_key, row_key = key[:num_edges], key[num_edges:]
+
+    edge_count, row_count = np.bincount(edge_key, minlength=len(key)), np.bincount(row_key, minlength=len(key))
+    if (edge_count != row_count).any():
+        numbers = (
+            f"DataFrame contains {len(df)} edges, but the graph has {num_edges} edges. "
+            "Please ensure the DataFrame matches the number of edges in the graph. "
+            if len(df) != num_edges
+            else ""
+        )
+        # name a row without an edge first, because it is often the reason why another edge has no row
+        unknown_rows = np.flatnonzero(edge_count[row_key] == 0)
+        wrong_key = row_key[unknown_rows[0]] if len(unknown_rows) else np.flatnonzero(edge_count != row_count)[0]
+        v, w, *time = edges.iloc[np.flatnonzero(key == wrong_key)[0]]
+        v, w = g.mapping.to_ids(np.array([v, w])).tolist()
+        if len(unknown_rows):
+            # the time as the table shows it, because a list holds a date with nanoseconds as a number
+            at_time = f" at time {df[time_attr].iloc[unknown_rows[0]]}" if time else ""
+            raise ValueError(f"{numbers}The edge from {v!r} to {w!r} does not exist{at_time} in the graph.")
+        at_time = f" at time {time[0]}" if time else ""
+        raise ValueError(
+            f"{numbers}The DataFrame has {row_count[wrong_key]} rows for the edge from {v!r} to {w!r}{at_time}, but "
+            f"the number of such edges in the graph is {edge_count[wrong_key]}. Every stored edge needs exactly one row."
+        )
+
+    # the k-th edge and the k-th row with the same key have the same position in these two orders
+    row_of_edge = np.empty(num_edges, dtype=int)
+    row_of_edge[np.argsort(edge_key, kind="stable")] = np.argsort(row_key, kind="stable")
+    return row_of_edge
+
+
 def add_edge_attributes(df: pd.DataFrame, g: Graph, time_attr: str | None = None) -> None:
     """Add (temporal) edge attributes from [pandas.DataFrame][] to existing [graph][pathpyG.Graph].
 
     Edge attributes are mapped based on source/target node IDs in columns `v` and `w`,
-    and edge attributes x are given in columns `edge_x`.
+    and edge attributes x are given in columns `edge_x` or `x`. The rows can have any order, and every edge
+    needs exactly one row. If the graph has several edges between the same nodes, or several events between
+    the same nodes at the same time, the first of their rows belongs to the first of them in the order of
+    `edges`, the second row to the second one, and so on. This order can differ from the table from which the
+    graph was read. To give such edges several attributes that belong together, put all of them into the
+    table for `df_to_graph` or add columns to the table that `graph_to_df` returns.
+
     If `time_attr` is not None, the dataframe is expected to contain temporal data with a timestamp
-    in a column named as specified in `time_attr`. It is needed for a temporal graph in which a pair of
-    nodes has several events.
+    in a column named as specified in `time_attr`. The timestamps are compared with those that the graph stores,
+    for example with seconds since the first event if the graph was read from a table with dates. The column is
+    needed for a temporal graph in which a pair of nodes has several events.
 
     Args:
         df: A DataFrame with rows containing edges and optional edge attributes.
@@ -316,57 +376,37 @@ def add_edge_attributes(df: pd.DataFrame, g: Graph, time_attr: str | None = None
         )
 
     # check if the number of edges in the data frame is consistent with the graph
-    if g.m != len(df):
+    # for a directed graph, the comparison of rows and edges also finds an edge whose number of rows is wrong
+    if g.is_undirected() and g.m != len(df):
         raise ValueError(
             f"DataFrame contains {len(df)} edges, but the graph has {g.m} edges. "
             "Please ensure the DataFrame matches the number of edges in the graph."
         )
 
-    # extract indices of source/target node of edges
-    src = g.mapping.to_idxs(df["v"].tolist()).tolist()
-    tgt = g.mapping.to_idxs(df["w"].tolist()).tolist()
-
     id_columns = {"v", "w"} if time_attr is None else {"v", "w", time_attr}
     prefixes = _attribute_prefixes(df, "edge_", id_columns, {"edge_index"})
 
-    if time_attr is not None:
-        if time_attr not in df:
-            logger.error("Data frame must have column %s for time stamps", time_attr)
-            raise ValueError(f"Data frame must have column {time_attr} for time stamps")
+    if time_attr is not None and time_attr not in df:
+        logger.error("Data frame must have column %s for time stamps", time_attr)
+        raise ValueError(f"Data frame must have column {time_attr} for time stamps")
 
-        time = df[time_attr].values.tolist()
+    if time_attr is not None and not isinstance(g, TemporalGraph):
+        raise ValueError("`time_attr` can only be used for a temporal graph, because the edges of others have no time.")
 
-        # find indices of edges in temporal edge_index
-        edge_idx = []
-        for src_i, tgt_i, time_i in zip(src, tgt, time):
-            edge = g.tedge_to_index.get((src_i, tgt_i, time_i), None)  # type: ignore
-            if edge is None:
-                logger.error("found non-existing edge in temporal graph")
-                raise ValueError(f"Edge ({src_i}, {tgt_i}) does not exist at time {time_i} in the graph.")
-            edge_idx.append(edge)
-    else:
-        if isinstance(g, TemporalGraph):
-            # without timestamps, the rows can be assigned only if every pair of nodes has a single event
-            pairs, _, num_events = unique_rows(_as_tensor(g.data.edge_index), dim=1)
-            if (num_events > 1).any():
-                v, w = g.mapping.to_ids(to_numpy(pairs[:, num_events > 1][:, 0])).tolist()
-                raise ValueError(
-                    f"The graph has several events from {v!r} to {w!r}, so the rows of the DataFrame cannot be assigned "
-                    "without their timestamps. Please give the name of the column with the timestamps as `time_attr`."
-                )
+    if time_attr is None and isinstance(g, TemporalGraph):
+        # without timestamps, the rows can be assigned only if every pair of nodes has a single event
+        pairs, _, num_events = unique_rows(_as_tensor(g.data.edge_index), dim=1)
+        if (num_events > 1).any():
+            v, w = g.mapping.to_ids(to_numpy(pairs[:, num_events > 1][:, 0])).tolist()
+            raise ValueError(
+                f"The graph has several events from {v!r} to {w!r}, so the rows of the DataFrame cannot be assigned "
+                "without their timestamps. Please give the name of the column with the timestamps as `time_attr`."
+            )
 
-        # find indices of edges in edge_index
-        edge_idx = []
-        for src_i, tgt_i in zip(src, tgt):
-            edge = g.edge_to_index.get((src_i, tgt_i), None)
-            if edge is None:
-                logger.error("found non-existing edge in temporal graph")
-                raise ValueError(f"Edge ({src_i}, {tgt_i}) does not exist in the graph.")
-            edge_idx.append(edge)
-
+    # parse the columns in the order of the edges and add them to the graph
+    df = df.iloc[_rows_of_edges(df, g, time_attr)]
     for col, col_prefix in prefixes.items():
-        # parse column and add to graph
-        _parse_df_column(df=df.iloc[edge_idx], data=g.data, attr=col, prefix=col_prefix)
+        _parse_df_column(df=df, data=g.data, attr=col, prefix=col_prefix)
 
 
 def df_to_temporal_graph(

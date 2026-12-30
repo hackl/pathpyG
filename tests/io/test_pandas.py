@@ -700,3 +700,122 @@ def test_events_of_different_pairs_do_not_need_their_times():
     g = TemporalGraph.from_edge_list([("a", "b", 1), ("b", "a", 1), ("b", "c", 7)])
     add_edge_attributes(pd.DataFrame({"v": ["b", "a", "b"], "w": ["a", "b", "c"], "x": [2, 1, 3]}), g)
     assert g.data.edge_x.tolist() == [1, 2, 3]
+
+
+def test_edge_attributes_follow_their_rows_in_every_order():
+    edges = [("a", "b"), ("b", "c"), ("c", "d"), ("d", "a")]
+    table = pd.DataFrame(edges, columns=["v", "w"]).assign(x=[10, 20, 30, 40], color=["red", "green", "blue", "grey"])
+    static = Graph.from_edge_list(edges)
+    temporal = TemporalGraph.from_edge_list([(*edge, t) for t, edge in enumerate(edges)])
+    for order in permutations(range(4)):
+        rows = table.iloc[list(order)]
+        add_edge_attributes(rows, static)
+        add_edge_attributes(rows, temporal)
+        add_edge_attributes(rows[["v", "w"]].assign(t=order, y=rows["x"]), temporal, time_attr="t")
+        assert static.data.edge_x.tolist() == temporal.data.edge_x.tolist() == [10, 20, 30, 40]
+        assert static.data.edge_color.tolist() == ["red", "green", "blue", "grey"]
+        assert temporal.data.edge_y.tolist() == [10, 20, 30, 40]
+
+
+def test_parallel_edges_get_their_rows_in_the_order_of_the_table():
+    g = Graph.from_edge_list([("a", "b"), ("a", "b"), ("b", "c")])
+    add_edge_attributes(pd.DataFrame({"v": ["a", "b", "a"], "w": ["b", "c", "b"], "x": [1, 3, 2]}), g)
+    assert g.edges == [("a", "b"), ("a", "b"), ("b", "c")]
+    assert g.data.edge_x.tolist() == [1, 2, 3]
+
+
+def test_equal_events_get_their_rows_in_the_order_of_the_table():
+    g = TemporalGraph.from_edge_list([("a", "b", 1), ("a", "b", 1), ("b", "c", 2)])
+    df = pd.DataFrame({"v": ["b", "a", "a"], "w": ["c", "b", "b"], "t": [2.0, 1.0, 1.0], "x": [3, 1, 2]})
+    add_edge_attributes(df, g, time_attr="t")
+    assert g.data.edge_x.tolist() == [1, 2, 3]
+
+
+def test_many_parallel_edges_and_equal_events_get_their_rows_in_the_order_of_the_table():
+    # a sort that is not stable keeps the order of a few rows, but not that of so many
+    n = 40
+    edges = [("a", "b")] * n + [("b", "c")] * n
+    static, temporal = Graph.from_edge_list(edges), TemporalGraph.from_edge_list([(*edge, 1) for edge in edges])
+    # the rows of the two pairs alternate
+    df = pd.DataFrame({"v": ["a", "b"] * n, "w": ["b", "c"] * n, "t": 1, "x": range(2 * n)})
+    add_edge_attributes(df.drop(columns="t"), static)
+    add_edge_attributes(df, temporal, time_attr="t")
+    assert static.edges == edges
+    assert static.data.edge_x.tolist() == [*range(0, 2 * n, 2), *range(1, 2 * n, 2)]
+    assert temporal.data.edge_x.tolist() == static.data.edge_x.tolist()
+
+
+def test_row_without_a_time_belongs_to_the_event_without_a_time():
+    g = TemporalGraph.from_edge_list([("a", "b", 1.0), ("b", "c", float("nan"))])
+    df = pd.DataFrame({"v": ["b", "a"], "w": ["c", "b"], "t": [None, 1.0], "x": [2, 1]})
+    add_edge_attributes(df, g, time_attr="t")
+    assert g.data.edge_x.tolist() == [1, 2]
+
+
+@pytest.mark.parametrize("through_data", [False, True])
+def test_edge_attributes_follow_times_that_were_assigned_later(through_data):
+    g = TemporalGraph.from_edge_list([("a", "b", 1), ("a", "b", 2)])
+    assert g.tedge_to_index == {(0, 1, 1): 0, (0, 1, 2): 1}
+    if through_data:
+        g.data.time = torch.tensor([2, 1])
+    else:
+        # protects what was right before
+        g["time"] = torch.tensor([2, 1])
+    add_edge_attributes(pd.DataFrame({"v": "a", "w": "b", "t": [1, 2], "x": [10, 20]}), g, time_attr="t")
+    assert g.data.time.tolist() == [2, 1]
+    assert g.data.edge_x.tolist() == [20, 10]
+
+
+def test_large_times_are_compared_exactly():
+    # as decimal numbers, the three times are equal
+    times = [2**60, 2**60 + 1, 2**60 + 2]
+    g = TemporalGraph.from_edge_list([("a", "b", t) for t in times])
+    add_edge_attributes(pd.DataFrame({"v": "a", "w": "b", "t": times[::-1], "x": [3, 2, 1]}), g, time_attr="t")
+    assert g.data.edge_x.tolist() == [1, 2, 3]
+    with pytest.raises(ValueError, match="3 rows for the edge from 'a' to 'b'"):
+        add_edge_attributes(pd.DataFrame({"v": "a", "w": "b", "t": np.array(times, float), "x": 1}), g, time_attr="t")
+
+
+def test_edge_table_with_wrong_rows_names_the_nodes():
+    g = Graph.from_edge_list([("a", "b"), ("b", "c")])
+    message = "2 rows for the edge from 'a' to 'b', but the number of such edges in the graph is 1"
+    with pytest.raises(ValueError, match=message):
+        add_edge_attributes(pd.DataFrame({"v": ["a", "a"], "w": ["b", "b"], "x": [1, 2]}), g)
+    with pytest.raises(ValueError, match="edge from 'a' to 'c' does not exist in the graph"):
+        add_edge_attributes(pd.DataFrame({"v": ["a", "a"], "w": ["b", "c"], "x": [1, 2]}), g)
+    assert g.edge_attrs() == []
+    g = TemporalGraph.from_edge_list([(1, 2, 1), (1, 2, 5)])
+    with pytest.raises(ValueError, match="2 rows for the edge from 1 to 2 at time 1, but the number .* is 1"):
+        add_edge_attributes(pd.DataFrame({"v": [1, 1], "w": [2, 2], "t": [1, 1], "x": [1, 2]}), g, time_attr="t")
+    with pytest.raises(ValueError, match="edge from 1 to 2 does not exist at time 6 in the graph"):
+        add_edge_attributes(pd.DataFrame({"v": [1, 1], "w": [2, 2], "t": [1, 6], "x": [1, 2]}), g, time_attr="t")
+
+
+@pytest.mark.parametrize(
+    "rows, message",
+    [
+        (["ab", "bc"], "contains 2 edges, but the graph has 3 edges.* 0 rows for the edge from 'c' to 'a'"),
+        (["ab", "ca", "ab", "bc"], "contains 4 edges, but the graph has 3 edges.* 2 rows for the edge from 'a' to 'b'"),
+        (["ab", "bc", "ca", "cb"], "contains 4 edges, .* edge from 'c' to 'b' does not exist"),
+        ([], "contains 0 edges, .* 0 rows for the edge from 'a' to 'b'"),
+    ],
+)
+def test_edge_table_with_a_wrong_number_of_rows_names_the_nodes(rows, message):
+    g = Graph.from_edge_list([("a", "b"), ("b", "c"), ("c", "a")])
+    df = pd.DataFrame({"v": [v for v, _ in rows], "w": [w for _, w in rows], "x": range(len(rows))})
+    with pytest.raises(ValueError, match=message):
+        add_edge_attributes(df, g)
+    assert g.edge_attrs() == []
+
+
+def test_date_without_an_event_is_named_as_a_date():
+    g = TemporalGraph.from_edge_list([("a", "b", 0)])
+    df = pd.DataFrame({"v": ["a"], "w": ["b"], "t": pd.to_datetime(["2024-01-01 00:01:00"]).astype("datetime64[ns]")})
+    with pytest.raises(ValueError, match="does not exist at time 2024-01-01 00:01:00 in the graph"):
+        add_edge_attributes(df, g, time_attr="t")
+
+
+def test_time_attr_is_refused_for_a_static_graph(simple_graph):
+    df = pd.DataFrame({"v": ["a", "b", "a"], "w": ["b", "c", "c"], "t": [1, 2, 3]})
+    with pytest.raises(ValueError, match="`time_attr` can only be used for a temporal graph"):
+        add_edge_attributes(df, simple_graph, time_attr="t")
