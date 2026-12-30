@@ -1,5 +1,7 @@
 from __future__ import annotations
 
+import copy
+import pickle
 from collections import Counter, OrderedDict, defaultdict, namedtuple
 
 import numpy as np
@@ -360,7 +362,64 @@ def test_to_static_graph(long_temporal_graph):
 def test_to_undirected(long_temporal_graph):
     g = long_temporal_graph.to_undirected()
     assert g.n == long_temporal_graph.n
-    assert g.m == long_temporal_graph.m * 2
+    assert g.is_undirected()
+    # every event is one contact, which is stored in both directions
+    assert g.m == long_temporal_graph.m
+    assert g.data.edge_index.size(1) == long_temporal_graph.m * 2
+
+
+def test_to_undirected_keeps_attributes_of_any_type():
+    """The opposite direction of an event has its values, also if both directions are events of their own."""
+    graph = TemporalGraph.from_edge_list([("a", "b", 1), ("b", "a", 1), ("b", "b", 2), ("b", "c", 3)])
+    graph["edge_tensor"] = torch.arange(8).reshape(4, 2)
+    graph.data["edge_array"] = np.array(["ab", "ba", "bb", "bc"])
+    graph.data["edge_list"] = ["ab", "ba", "bb", "bc"]
+    graph.data["node_list"] = ["a", "b", "c"]
+    undirected = graph.to_undirected()
+
+    # the first event from a to b and the first one from b to a are one contact
+    expected = ["ab", "ab", "ba", "ba", "bb", "bc", "bc"]
+    assert undirected.data["edge_array"].tolist() == expected
+    assert undirected.data["edge_list"] == expected
+    assert undirected["edge_tensor"][:, 0].tolist() == [0, 0, 2, 2, 4, 6, 6]
+    assert undirected.data["node_list"] == ["a", "b", "c"]
+    assert undirected.temporal_edges[2:4] == [("b", "a", 1), ("a", "b", 1)]
+    assert undirected.m == 4
+    assert graph.is_directed() and graph.m == 4
+
+    # both directions of a contact stay together if one value is set or the timestamps are shuffled
+    undirected["edge_tensor", "a", "b"] = torch.tensor([8, 8])
+    assert undirected["edge_tensor"][:, 0].tolist() == [0, 0, 8, 8, 4, 6, 6]
+    for seed in range(5):
+        torch.manual_seed(seed)
+        undirected.shuffle_time()
+        events = list(zip(undirected.temporal_edges, undirected["edge_tensor"][:, 0].tolist()))
+        assert sorted(((w, v, t), x) for (v, w, t), x in events) == sorted(events)
+
+
+def test_to_undirected_keeps_values_of_the_whole_graph():
+    """An edge attribute that is not a value per event is neither indexed nor lost."""
+    graph = TemporalGraph.from_edge_list([("a", "b", 1), ("b", "c", 2)])
+    graph.data["edge_kind"] = "contact"
+    graph.data["edge_scale"] = torch.tensor(3.0)
+    undirected = graph.to_undirected()
+    assert undirected["edge_kind"] == "contact"
+    assert undirected["edge_scale"] == 3.0
+    assert undirected.m == 2
+
+
+def test_to_undirected_of_an_undirected_graph():
+    """The contacts of an undirected graph are not doubled, and an event without opposite direction gets one."""
+    graph = TemporalGraph.from_edge_list([("a", "b", 1), ("b", "a", 1), ("b", "b", 2)], is_undirected=True)
+    graph["edge_x"] = torch.tensor([1.0, 1.0, 2.0])
+    undirected = graph.to_undirected()
+    assert undirected is not graph
+    assert undirected.is_undirected() and undirected.m == 2
+    assert undirected.temporal_edges == graph.temporal_edges
+    assert undirected["edge_x"].tolist() == [1.0, 1.0, 2.0]
+
+    undirected = TemporalGraph.from_edge_list([("a", "b", 1), ("b", "c", 2)], is_undirected=True).to_undirected()
+    assert undirected.temporal_edges == [("a", "b", 1), ("b", "a", 1), ("b", "c", 2), ("c", "b", 2)]
 
 
 def test_get_batch(long_temporal_graph):
@@ -426,6 +485,27 @@ def test_static_graph_keeps_times_of_nodes():
     assert Graph(data)["time"].tolist() == [10, 11, 12]
 
 
+@pytest.mark.parametrize("duplicate", [copy.copy, copy.deepcopy, lambda graph: pickle.loads(pickle.dumps(graph))])
+def test_changes_of_a_copy_are_noticed(duplicate):
+    """A copy looks at its own events."""
+    graph = TemporalGraph.from_edge_list([("a", "b", 1), ("b", "c", 2), ("c", "d", 3)])
+    graph.data.time[2] = 4
+    graph.data.time[2] = 5
+    assert graph.get_batch(0, 1).temporal_edges == [("a", "b", 1)]
+    other = duplicate(graph)
+    other.data.time[0] = 9
+    assert other.get_batch(0, 1).temporal_edges == [("b", "c", 2)]
+
+    events = [("a", "b", 1), ("b", "a", 1), ("b", "c", 2), ("c", "b", 2)]
+    graph = TemporalGraph.from_edge_list(events, is_undirected=True)
+    graph.data.time[2:] = 3
+    graph.data.time[2:] = 4
+    assert graph.to_undirected().data.num_edges == 4
+    other = duplicate(graph)
+    other.data.time[0] = 0
+    assert other.to_undirected().data.num_edges == 8
+
+
 @pytest.mark.parametrize("seed", range(5))
 def test_weights_assigned_before_shuffle_time(seed):
     """Weights without the prefix `edge_` that are assigned to the graph stay with their events."""
@@ -448,6 +528,63 @@ def test_shuffle_time_of_an_array():
     graph["time"] = np.array([4, 5, 6])
     graph.shuffle_time()
     assert sorted(graph["time"].tolist()) == [4, 5, 6]
+
+
+def test_graph_pickled_by_an_earlier_version():
+    """A graph without the names of the attributes that the constructor found can be used."""
+
+    def load():
+        graph = TemporalGraph.from_edge_list([("a", "b", 1), ("b", "c", 2), ("c", "a", 3)])
+        graph["edge_x"] = torch.tensor([1, 2, 3])
+        del graph._constructed_event_attrs
+        return pickle.loads(pickle.dumps(graph))
+
+    graph = load()
+    graph.shuffle_time()
+    assert sorted(graph.get_batch(0, 3)["time"].tolist()) == [1, 2, 3]
+    assert load().to_undirected()["edge_x"].tolist() == [1, 1, 2, 2, 3, 3]
+    graph = load()
+    graph["time"] = torch.tensor([3, 1, 2])
+    batch = graph.get_batch(0, 1)
+    assert batch.temporal_edges == [("b", "c", 1)] and batch["edge_x"].tolist() == [2]
+
+
+def test_to_undirected_with_unknown_times():
+    """An event without a known time is a contact of its own and keeps its attributes in both directions."""
+    events = [(1, 0, float("nan")), (0, 1, 1.0), (2, 1, 2.0), *[(1, 0, float("nan"))] * 2000]
+    graph = TemporalGraph.from_edge_list(events)
+    graph["edge_x"] = torch.arange(len(events))
+    undirected = graph.to_undirected()
+    assert undirected.data.num_edges == 2 * len(events)
+    assert undirected["edge_x"].bincount().tolist() == [2] * len(events)
+
+
+@pytest.mark.parametrize("is_undirected", [False, True])
+def test_to_undirected_drops_graph_attributes(is_undirected):
+    """Attributes of the graph are not kept, whatever their shape and whether both directions exist already."""
+    events = [("a", "b", 1), ("b", "a", 1), ("b", "c", 2), ("c", "b", 2), ("a", "c", 3), ("c", "a", 3)]
+    graph = TemporalGraph.from_edge_list(events, is_undirected=is_undirected)
+    graph["edge_x"] = torch.arange(6)
+    graph["node_x"] = torch.arange(3)
+    graph["pair_index"] = torch.arange(12).view(2, 6)
+    graph["params"] = torch.arange(6)
+    graph["name"] = "example"
+    graph.data["edge_pair_index"] = torch.arange(12).view(2, 6)
+    graph.data["edge_kind"] = "mail"
+
+    undirected = graph.to_undirected()
+    assert set(undirected.data.keys()) == {
+        "edge_index", "time", "num_nodes", "edge_x", "node_x", "edge_pair_index", "edge_kind"
+    }  # fmt: skip
+    assert undirected.data.num_edges == (6 if is_undirected else 12)
+    assert undirected["edge_pair_index"].tolist() == graph["edge_pair_index"].tolist()
+    assert undirected["edge_kind"] == "mail"
+    if is_undirected:
+        assert undirected.temporal_edges == graph.temporal_edges
+        assert undirected["edge_x"].tolist() == [0, 1, 2, 3, 4, 5]
+        # the copy does not share the values of the events
+        undirected["edge_x", "a", "b", 1] = 9
+        assert graph["edge_x"].tolist() == [0, 1, 2, 3, 4, 5]
 
 
 def test_sum_of_static_graphs_keeps_times_of_nodes():

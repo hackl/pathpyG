@@ -182,13 +182,6 @@ KNOWN_FAILURES: KnownFailures = {
     # ---- 0.3.2: static graphs and rolling windows
     **_known("0.3.2: RollingTimeWindow is empty on a second iteration", "rolling windows twice", all_but=""),
     # ---- 0.3.2: to_undirected, sums, attributes, construction
-    **_known("0.3.2: to_undirected drops node and edge attributes", "undirected attributes", all_but=""),
-    **_known("0.3.2: to_undirected stores a self-loop twice", "to_undirected", "t_self_loop t_loop_middle"),
-    **_known(
-        "0.3.2: is_undirected() is False after to_undirected, so m counts every contact twice",
-        "to_undirected direction",
-        all_but="",
-    ),
     **_known(
         "0.3.2: g[attr, v, w, t] = x ignores t and changes the last event from v to w",
         "write attribute",

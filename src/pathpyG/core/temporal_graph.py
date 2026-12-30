@@ -400,13 +400,14 @@ class TemporalGraph(Graph):
     def to_undirected(self) -> "TemporalGraph":
         """Return an undirected version of a directed graph.
 
-        This method transforms the current graph instance into an undirected graph by
-        adding all directed edges in opposite direction.
+        This method adds the opposite direction of every event, at the same time and with the same edge
+        attributes. A self-loop is its own opposite direction and is not repeated. Node attributes are kept,
+        and attributes of the graph itself, without the prefix `node_` or `edge_`, are not.
+        An undirected graph already has both directions, so the result is a copy with the same events.
 
         Warning:
-            This method duplicates all temporal edges in the graph, which can lead to duplicated
-            edges if the original graph already contains bidirectional edges. As of now, edge attributes will
-            **not** be duplicated for the new edges.
+            Every event of the directed graph becomes one contact of its own. If the graph contains both
+            `(a, b, t)` and `(b, a, t)`, the undirected graph has two contacts between `a` and `b` at time `t`.
 
         Example:
             ```py
@@ -417,11 +418,46 @@ class TemporalGraph(Graph):
             print(g_u)
             ```
         """
-        # TODO: Handle edge attributes for new edges
-        rev_edge_index = self.data.edge_index.flip([0])
-        edge_index = torch.cat([self.data.edge_index, rev_edge_index], dim=1)
-        times = torch.cat([self.data.time, self.data.time])
-        return TemporalGraph(data=Data(edge_index=edge_index, time=times), mapping=self.mapping)
+        edge_index = _as_tensor(self.data.edge_index)
+        num_events = edge_index.size(1)
+        # the event that each event of the undirected graph takes its time and attributes from
+        origin = torch.arange(num_events, device=edge_index.device)
+        is_complete = self.is_undirected() and _has_both_directions(edge_index, self.n, self.data.time)
+        if not is_complete:
+            reversed_events = (edge_index[0] != edge_index[1]).nonzero().ravel()
+            edge_index = torch.cat([edge_index, edge_index[:, reversed_events].flip([0])], dim=1)
+            origin = torch.cat([origin, reversed_events])
+
+        data = Data(
+            edge_index=EdgeIndex(edge_index, sparse_size=(self.n, self.n), is_undirected=True),
+            time=self.data.time[origin],
+            num_nodes=self.n,
+        )
+        for node_attr in self.node_attrs():
+            data[node_attr] = self.data[node_attr]
+        undirected = TemporalGraph(data=data, mapping=self.mapping)
+
+        event_attrs = self._event_attrs()
+        # the constructor sorted the events by time
+        origin = origin[torch.argsort(data.time, stable=True)]
+        if event_attrs and not is_complete:
+            # If the graph contains both `(a, b, t)` and `(b, a, t)`, the opposite of one event equals the other
+            # event. Both directions of a contact, as `_contacts` pairs them, take their values from one event.
+            contact, num_contacts = undirected._contacts()
+            source, target = undirected.data.edge_index.as_tensor()
+            origin_of_contact = origin.new_empty(num_contacts)
+            # an event at the time NaN has no opposite event, so its contact can lack the direction chosen below
+            origin_of_contact[contact] = origin
+            origin_of_contact[contact[source <= target]] = origin[source <= target]
+            origin = origin_of_contact[contact]
+        for edge_attr in self.edge_attrs():
+            values = self.data[edge_attr]
+            if edge_attr in event_attrs:
+                undirected.data[edge_attr] = _select(values, origin)
+            elif not _has_entry_per_event(values, num_events):
+                # a single value for the whole graph is kept as it is
+                undirected.data[edge_attr] = values
+        return undirected
 
     def get_batch(self, start_idx: int, end_idx: int) -> "TemporalGraph":
         """Return a batch of temporal edges based on start and end indices.
