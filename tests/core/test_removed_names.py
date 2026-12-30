@@ -28,6 +28,7 @@ TEMPORAL = {
     "laplacian": f'{AGGREGATED}.laplacian(edge_attr="edge_count")',
     "transition_probabilities": f'{AGGREGATED}.transition_probabilities(edge_attr="edge_count")',
     "to_weighted_graph": f"{AGGREGATED} instead",
+    "to_static_graph": f"{AGGREGATED} instead, and t.get_window(start, end).to_time_aggregated_graph() for a time window.",
     "from_edge_index": "pp.TemporalGraph(Data(edge_index=edge_index, edge_time=times, num_nodes=n))",
     "successors": f"{AGGREGATED}.successors(node)",
     "predecessors": f"{AGGREGATED}.predecessors(node)",
@@ -54,7 +55,7 @@ def _graphs() -> dict[str, pp.BaseGraph]:
     temporal_graph = pp.TemporalGraph.from_edge_list(EDGES)
     temporal_graph["edge_x"] = torch.arange(3)
     return {
-        "Graph": temporal_graph.to_static_graph(),
+        "Graph": temporal_graph.to_time_aggregated_graph(edge_reduce={"edge_x": "sum"}),
         "TemporalGraph": temporal_graph,
         "EventGraph": pp.EventGraph.from_temporal_graph(temporal_graph),
         "HigherOrderGraph": pp.MultiOrderModel.from_temporal_graph(temporal_graph, max_order=2).layers[2],
@@ -83,7 +84,8 @@ def test_removed_name_of_a_temporal_graph(name):
     assert "".join(traceback.format_exception(error)).endswith(f"AttributeError: {text}\n")
     assert not hasattr(graph, name)
     assert not hasattr(pp.TemporalGraph, name)
-    assert hasattr(pp.Graph, name)
+    # the other names are members of the static graph
+    assert hasattr(pp.Graph, name) == (name != "to_static_graph")
 
 
 def test_entry_holds_for_subclasses():

@@ -108,7 +108,7 @@ def _(mo):
 
 @app.cell
 def _(pp, style, t):
-    pp.plot(t.to_static_graph(), **style, edge_size=1, edge_color='gray');
+    pp.plot(t.to_time_aggregated_graph(), **style, edge_size=1, edge_color='gray');
     return
 
 

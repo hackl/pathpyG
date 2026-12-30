@@ -144,8 +144,8 @@ def _(mo):
 
 @app.cell
 def _(pp, t):
-    g = t.to_static_graph(weighted=True)
-    pp.plot(g, node_label=g.mapping.node_ids.tolist());
+    g = t.to_time_aggregated_graph()
+    pp.plot(g, node_label=g.mapping.node_ids.tolist(), edge_size=g['edge_count'].tolist());
     return
 
 
@@ -246,7 +246,7 @@ def _(mo):
 def _(pp, t_ants):
     _cl = pp.algorithms.centrality.temporal_closeness_centrality(t_ants, delta=60)
     _bw = pp.algorithms.centrality.temporal_betweenness_centrality(t_ants, delta=60)
-    g_ants = t_ants.to_static_graph(weighted=True)
+    g_ants = t_ants.to_time_aggregated_graph()
     static_cl = pp.algorithms.centrality.closeness_centrality(g_ants)
     static_bw = pp.algorithms.centrality.betweenness_centrality(g_ants)
 
@@ -377,8 +377,8 @@ def _(mo):
 
 @app.cell
 def _(plt, t_clusters):
-    g_clusters = t_clusters.to_static_graph(weighted=True)
-    A = g_clusters.sparse_adj_matrix(edge_attr='edge_weight').todense()
+    g_clusters = t_clusters.to_time_aggregated_graph()
+    A = g_clusters.sparse_adj_matrix(edge_attr='edge_count').todense()
 
     plt.figure(figsize=(6, 5))
     plt.imshow(A, cmap='viridis')

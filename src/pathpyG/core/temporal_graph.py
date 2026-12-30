@@ -9,8 +9,6 @@ from typing import Any, Iterable, Optional, Tuple, Union
 import numpy as np
 import pandas as pd
 import torch
-import torch_geometric
-import torch_geometric.utils
 from torch_geometric import EdgeIndex
 from torch_geometric.data import Data
 from torch_geometric.typing import TensorFrame
@@ -865,37 +863,6 @@ class TemporalGraph(BaseGraph):
         graph._known_edge_dims = known_dims
         self._copy_values_of_graph(graph)
         return graph
-
-    def to_static_graph(self, weighted: bool = False, time_window: Optional[Tuple[int, int]] = None) -> Graph:
-        """Return weighted time-aggregated instance of [`Graph`][pathpyG.Graph] graph.
-
-        The static graph has all nodes of the temporal graph and their attributes, also those without an event
-        in the time window. Edge attributes are not kept. The static graph of an undirected temporal graph is
-        undirected.
-
-        Args:
-            weighted: whether or not to return a weighted time-aggregated graph
-            time_window: A tuple with start and end time of the aggregation window
-
-        Returns:
-            Graph: A static graph object
-        """
-        if time_window is not None:
-            idx = (self.data.edge_time >= time_window[0]).logical_and(self.data.edge_time < time_window[1])
-            edge_index = self._select_edges(idx, timed=False)
-        else:
-            edge_index = self._select_edges(slice(None), timed=False)
-
-        data = Data(edge_index=edge_index, num_nodes=self.n)
-        if weighted:
-            i, w = torch_geometric.utils.coalesce(
-                edge_index.as_tensor(), torch.ones(edge_index.size(1), device=self.data.edge_index.device)
-            )
-            data.edge_index = EdgeIndex(i, sparse_size=(self.n, self.n), is_undirected=edge_index.is_undirected)
-            data.edge_weight = w
-        for node_attr in self.node_attrs():
-            data[node_attr] = self.data[node_attr]
-        return Graph(data, self.mapping)
 
     def to_time_aggregated_graph(self, *, edge_reduce: dict[str, str] | None = None) -> Graph:
         """Return a static graph with one edge for each pair of nodes that has an event, and the number of events.

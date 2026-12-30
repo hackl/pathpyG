@@ -289,8 +289,6 @@ def direction_after(spec: TemporalSpec, operation: str) -> dict[str, Any]:
     graph = _temporal_graph(spec)
     if operation == "get_window":
         result = graph.get_window(graph.start_time, graph.end_time + 1)
-    elif operation == "to_static_graph":
-        result = graph.to_static_graph()
     elif operation == "to_time_aggregated_graph":
         result = graph.to_time_aggregated_graph()
     elif operation == "sum":

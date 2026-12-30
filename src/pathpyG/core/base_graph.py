@@ -135,6 +135,10 @@ _REMOVED_NAMES: dict[str, dict[str, str]] = {
         "laplacian": _of_aggregated('.laplacian(edge_attr="edge_count")'),
         "transition_probabilities": _of_aggregated('.transition_probabilities(edge_attr="edge_count")'),
         "to_weighted_graph": _of_aggregated(""),
+        "to_static_graph": (
+            "Use t.to_time_aggregated_graph() instead, and t.get_window(start, end).to_time_aggregated_graph() for a "
+            "time window."
+        ),
         "from_edge_index": (
             "Use pp.TemporalGraph(Data(edge_index=edge_index, edge_time=times, num_nodes=n)) instead."
         ),

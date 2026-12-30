@@ -69,7 +69,7 @@ UNIQUE_DIRECTED = [spec for spec in UNIQUE if spec.directed]
 DIFFERENT_TIMES = [
     spec for spec in DIRECTED if spec.events and len({time for _, _, time in spec.events}) == len(spec.events)
 ]
-KEEP_DIRECTION = ("get_window", "to_static_graph", "to_time_aggregated_graph", "sum")
+KEEP_DIRECTION = ("get_window", "to_time_aggregated_graph", "sum")
 
 RUNS: dict[str, list[Any]] = {
     # construction and size

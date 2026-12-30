@@ -11,6 +11,7 @@ import pkgutil
 import typing
 
 import pytest
+from torch_geometric.data import Data
 
 import pathpyG as pp
 from pathpyG.algorithms import centrality
@@ -133,18 +134,18 @@ def test_centralities_of_networkx_refuse_a_temporal_graph(name, temporal_graph):
 
 
 def test_sum_with_a_temporal_graph_is_refused(temporal_graph):
-    _assert_refused("Graph.__add__", lambda: temporal_graph.to_static_graph() + temporal_graph)
+    _assert_refused("Graph.__add__", lambda: temporal_graph.to_time_aggregated_graph() + temporal_graph)
 
 
 def test_other_kinds_of_static_graphs_are_accepted(temporal_graph):
     event_graph = pp.EventGraph.from_temporal_graph(temporal_graph)
     second_order = pp.MultiOrderModel.from_temporal_graph(temporal_graph, max_order=2).layers[2]
-    for graph in (temporal_graph.to_static_graph(), event_graph, second_order):
+    for graph in (temporal_graph.to_time_aggregated_graph(), event_graph, second_order):
         assert pp.statistics.degree_sequence(graph).size(0) == graph.n
 
 
 def test_constraint_graph_can_be_a_temporal_graph(temporal_graph):
-    """The exempt methods of `MultiOrderModel` give the same result as for the static graph of the events."""
+    """The exempt methods of `MultiOrderModel` give the same result as for the time-aggregated graph."""
     paths = pp.PathData(temporal_graph.mapping)
     paths.append_walks([("a", "b", "c"), ("b", "c", "a"), ("c", "a", "b")], weights=[3.0, 2.0, 4.0])
     model = pp.MultiOrderModel.from_path_data(paths, max_order=2)
@@ -160,7 +161,7 @@ def test_constraint_graph_can_be_a_temporal_graph(temporal_graph):
             model.estimate_order(max_order=2, constraint_graph=graph),
         ]
 
-    assert results(temporal_graph) == results(temporal_graph.to_static_graph())
+    assert results(temporal_graph) == results(temporal_graph.to_time_aggregated_graph())
     assert results(temporal_graph) != results(None)
 
 
@@ -168,7 +169,8 @@ def test_layout_and_plots_accept_a_temporal_graph(temporal_graph, tmp_path):
     assert set(pp.layout(temporal_graph, layout="spring", seed=1)) == {"a", "b", "c"}
     # an event is drawn like an edge of the static graph, also in an undirected graph
     for graph in (temporal_graph, temporal_graph.to_undirected()):
-        found, expected = NetworkPlot(graph, layout=None), NetworkPlot(graph.to_static_graph(), layout=None)
+        static = pp.Graph(Data(edge_index=graph.data.edge_index, num_nodes=graph.n), mapping=graph.mapping)
+        found, expected = NetworkPlot(graph, layout=None), NetworkPlot(static, layout=None)
         # which direction of an undirected edge is drawn depends on the order in which the edges are stored
         pairs = [sorted(tuple(sorted(edge)) for edge in plot.data["edges"].index) for plot in (found, expected)]
         assert pairs[0] == pairs[1] and len(pairs[0]) > 0

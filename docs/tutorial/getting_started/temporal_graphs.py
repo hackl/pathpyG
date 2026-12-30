@@ -157,7 +157,7 @@ def _(mo):
 
 @app.cell
 def _(t):
-    _g = t.to_static_graph(weighted=True)
+    _g = t.to_time_aggregated_graph()
     print(_g)
     return
 
@@ -172,7 +172,7 @@ def _(mo):
 
 @app.cell
 def _(t):
-    _g = t.to_static_graph(time_window=(1, 3), weighted=True)
+    _g = t.get_window(1, 3).to_time_aggregated_graph()
     print(_g)
     return
 

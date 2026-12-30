@@ -23,7 +23,7 @@ Example:
     bw_t = pp.algorithms.centrality.temporal_betweenness_centrality(g, delta=1)
     cl_t = pp.algorithms.centrality.temporal_closeness_centrality(g, delta=1)
 
-    static_graph = g.to_static_graph()
+    static_graph = g.to_time_aggregated_graph()
     bw_s = pp.algorithms.centrality.betweenness_centrality(static_graph)
     bw_s = pp.algorithms.centrality.closeness_centrality(static_graph)
     ```
@@ -34,8 +34,9 @@ raise a `TypeError` for a temporal graph.
 Centralities that this module does not define, such as `degree_centrality` or `katz_centrality`, are computed
 by the `networkx` function of the same name. For these functions:
 
-- Parallel edges are merged, and the call warns about it. `Graph.degrees()` counts each of them. Note that
-  `TemporalGraph.to_static_graph()` returns a graph with parallel edges by default, one for each event.
+- Parallel edges are merged, and the call warns about it. `Graph.degrees()` counts each of them. The result of
+  `TemporalGraph.to_time_aggregated_graph()` has no parallel edges. Its edge attribute `edge_count` holds the number
+  of events of each edge.
 - An undirected graph is passed on as an undirected graph. In `degree_centrality`, `networkx` counts an
   undirected self-loop twice, while `Graph.degrees()` counts it once.
 - An edge attribute is passed on if the call names it, for example `distance="edge_weight"`. If parallel edges

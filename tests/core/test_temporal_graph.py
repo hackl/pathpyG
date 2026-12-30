@@ -183,14 +183,15 @@ def test_temporal_edges(long_temporal_graph):
 
 
 def test_shuffle_time(long_temporal_graph):
-    g_1 = long_temporal_graph.to_static_graph()
+    g_1 = long_temporal_graph.to_time_aggregated_graph()
     long_temporal_graph.shuffle_time()
     assert long_temporal_graph.n == 9
     assert long_temporal_graph.num_events == 20
 
-    g_2 = long_temporal_graph.to_static_graph()
+    g_2 = long_temporal_graph.to_time_aggregated_graph()
     assert g_1.n == g_2.n
-    assert g_2.m == g_2.m
+    # an event keeps its nodes
+    assert _pairs(g_1, "edge_count") == _pairs(g_2, "edge_count")
 
 
 def test_shuffle_time_keeps_attributes_with_their_events():
@@ -532,17 +533,12 @@ def test_edge_mappings(long_temporal_graph):
         graph.shuffle_time()
 
 
-def test_to_static_graph(long_temporal_graph):
-    g = long_temporal_graph.to_static_graph()
+def test_to_time_aggregated_graph(long_temporal_graph):
+    g = long_temporal_graph.to_time_aggregated_graph()
     assert g.n == long_temporal_graph.n
-    assert g.m == long_temporal_graph.num_events
-
-    g = long_temporal_graph.to_static_graph(weighted=True)
-    assert g.n == long_temporal_graph.n
-    print(g.data.edge_weight)
-    print(g.data.edge_index)
-    assert g["edge_weight", "a", "b"].item() == 2.0  # A -> B is two times in the temporal graph
-    assert g["edge_weight", "a", "c"].item() == 1.0  # A -> C is one time in the temporal graph
+    assert g["edge_count"].sum() == long_temporal_graph.num_events
+    assert g["edge_count", "a", "b"].item() == 2  # A -> B is two times in the temporal graph
+    assert g["edge_count", "a", "c"].item() == 1  # A -> C is one time in the temporal graph
 
 
 def test_to_undirected(long_temporal_graph):
@@ -656,10 +652,8 @@ def test_direction_of_parts_of_an_undirected_graph():
     # two contacts, which are four events
     for part in (graph.get_window(4, 6), graph.get_batch(1, 5)):
         assert (part.is_undirected(), part.num_events) == (True, 4)
-    part = graph.to_static_graph(time_window=(4, 6))
-    assert (part.is_undirected(), part.m) == (True, 2)
-    part = graph.to_static_graph(weighted=True, time_window=(4, 6))
-    assert (part.is_undirected(), part.m, part["edge_weight"].tolist()) == (True, 1, [2.0, 2.0])
+    part = graph.get_window(4, 6).to_time_aggregated_graph()
+    assert (part.is_undirected(), part.m, part["edge_count"].tolist()) == (True, 1, [2, 2])
 
 
 @pytest.mark.parametrize("num_contacts", [20, 1000])
@@ -683,7 +677,7 @@ def test_window_with_one_direction_of_a_contact():
     for part in (graph.get_window(0, 2), graph.get_batch(0, 1)):
         assert part.is_directed()
         assert part.temporal_edges == [("a", "b", 1)]
-    part = graph.to_static_graph(time_window=(0, 2))
+    part = graph.get_window(0, 2).to_time_aggregated_graph()
     assert part.is_directed()
     assert part.edges == [("a", "b")]
 
@@ -700,7 +694,7 @@ def test_changes_past_the_graph_are_noticed(view):
 
     events = [("a", "b", 1), ("b", "a", 1), ("b", "c", 2), ("c", "b", 2)]
     graph = TemporalGraph.from_edge_list(events, is_undirected=True)
-    window, static = graph.get_window(1, 2), graph.to_static_graph(time_window=(1, 2))
+    window, static = graph.get_window(1, 2), graph.get_window(1, 2).to_time_aggregated_graph()
     assert window.is_undirected() and window.num_events == 2
     assert static.is_undirected() and static.m == 1
     assert graph.to_undirected().data.num_edges == 4
@@ -708,7 +702,7 @@ def test_changes_past_the_graph_are_noticed(view):
     view(graph.data.edge_time)[1] = 2
     assert graph.to_undirected().data.num_edges == 8
     assert graph.get_window(1, 2).temporal_edges == [("a", "b", 1)]
-    window, static = graph.get_window(1, 2), graph.to_static_graph(time_window=(1, 2))
+    window, static = graph.get_window(1, 2), graph.get_window(1, 2).to_time_aggregated_graph()
     assert window.is_directed() and window.num_events == 1
     assert static.is_directed() and static.m == 1
 
@@ -884,7 +878,7 @@ def test_sum_of_windows_joins_attributes_with_the_prefix_of_the_events(num_event
 def test_sum_with_a_static_graph_is_refused():
     """The sum of a temporal and a static graph has no meaning, in either order."""
     temporal = TemporalGraph.from_edge_list([("a", "b", 1), ("b", "c", 2)])
-    static = temporal.to_static_graph()
+    static = temporal.to_time_aggregated_graph()
     for first, second in ((temporal, static), (static, temporal)):
         with pytest.raises(TypeError, match=r"to_time_aggregated_graph\(\).*one edge per pair of nodes.*edge_count"):
             first + second
@@ -927,11 +921,11 @@ def _first_time(graph, v, w):
 CALLS = {
     "get_batch": lambda graph: _part(graph.get_batch(1, 5)),
     "get_window": lambda graph: _part(graph.get_window(2, 4)),
-    "to_static_graph": lambda graph: _part(graph.to_static_graph()),
-    "to_static_graph weighted": lambda graph: _part(graph.to_static_graph(weighted=True)),
-    "to_static_graph window": lambda graph: _part(graph.to_static_graph(weighted=True, time_window=(2, 4))),
     "to_time_aggregated_graph": lambda graph: _part(
         graph.to_time_aggregated_graph(edge_reduce={"edge_x": "first", "edge_time": "max"})
+    ),
+    "aggregated window": lambda graph: _part(
+        graph.get_window(2, 4).to_time_aggregated_graph(edge_reduce={"edge_x": "sum"})
     ),
     "to_undirected": lambda graph: _part(graph.to_undirected()),
     "shuffle_time": _shuffled,
@@ -1812,18 +1806,17 @@ def test_values_given_to_the_constructor_follow_their_events():
 
 
 def test_static_graph_of_directions_at_different_times():
-    """The static graph of an undirected graph is undirected, whatever the times of the two directions."""
+    """The static graph of an undirected graph is undirected, whatever the times of the two directions.
+
+    A time window looks at the times, so it is directed, and so is its static graph.
+    """
     graph = TemporalGraph.from_edge_list([("a", "b", 1), ("b", "a", 2)], is_undirected=True)
-    for static in (
-        graph.to_static_graph(),
-        graph.to_static_graph(weighted=True),
-        graph.to_static_graph(time_window=(1, 3)),
-        graph.to_static_graph(weighted=True, time_window=(1, 3)),
-    ):
-        assert static.is_undirected() and static.m == 1
-    # a window with one direction only
-    static = graph.to_static_graph(time_window=(1, 2))
-    assert static.is_directed() and static.m == 1
+    static = graph.to_time_aggregated_graph()
+    assert static.is_undirected() and static.m == 1
+    # windows with both directions and with one of them
+    for end, number in ((3, 2), (2, 1)):
+        static = graph.get_window(1, end).to_time_aggregated_graph()
+        assert static.is_directed() and static.m == number
 
 
 def test_other_calls_with_an_edge_index_that_is_a_plain_tensor():
@@ -2992,11 +2985,9 @@ def _random_temporal_graph(seed):
 def test_time_aggregated_graph_of_random_events(seed):
     events, graph = _random_temporal_graph(seed)
     counts = Counter((v, w) for v, w, _ in events)
-    static, reference = graph.to_time_aggregated_graph(), graph.to_static_graph(weighted=True)
+    static = graph.to_time_aggregated_graph()
     assert _pairs(static, "edge_count") == counts and static.n == graph.n
-    # the edges of the reference are only sorted by source
-    assert _pairs(static, "edge_count") == dict(zip(reference.edges, reference["edge_weight"].tolist()))
-    assert static.is_undirected() == reference.is_undirected() == graph.is_undirected()
+    assert static.is_undirected() == graph.is_undirected()
     window = graph.get_window(3, 9).to_time_aggregated_graph(edge_reduce={"edge_time": "min"})
     first_times = {}
     for v, w, t in events:
