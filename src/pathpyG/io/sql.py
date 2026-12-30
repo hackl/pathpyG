@@ -36,6 +36,11 @@ def read_sql(
     Additionally, if a node table is specified, node attributes are read from that table
     and added to the graph.
 
+    Parallel edges are not read: of several edges with the same source and target, only the first one is
+    kept, without a message. In a temporal graph, this applies to events with the same source, target and
+    timestamp, including events that become equal only when their timestamps are converted or rescaled.
+    There is no option to keep all of them.
+
     Args:
         db_path: Path to the SQL database file.
         edge_table: Name of the table containing edges and optional edge attributes. Defaults to "edges".

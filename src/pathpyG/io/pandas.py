@@ -505,8 +505,10 @@ def df_to_temporal_graph(
     Args:
         df: pandas.DataFrame with rows containing time-stamped edges and optional edge
             attributes.
-        multiedges: Whether or not to allow multiple edges between the same node pair. By
-            default multi edges are ignored.
+        multiedges: Whether or not to keep events that are equal, i.e. that have the same source, target
+            and time stamp. By default, only the first of them is kept, without a message. The time stamps
+            are compared after they were converted and rescaled, so events at different times can become
+            equal. Use `multiedges=True` to keep all events.
         timestamp_format: The format of the time stamps in the `t` column.
         time_rescale: The factor by which to rescale the time stamps. Defaults to 1, meaning no rescaling.
         num_nodes: The number of nodes in the graph. If None, the number of unique nodes
@@ -699,6 +701,10 @@ def read_csv_temporal_graph(
     `v`, `w`, and `t` containing source nodes, target nodes, and time stamps of edges,
     respectively. Additional columns in the csv file will be interpreted as edge attributes.
     Time stamps given as text are converted to whole seconds since the first time stamp.
+
+    Of several events with the same source, target and time stamp, only the first one is kept, without a
+    message. This includes events that become equal only when their time stamps are converted or rescaled.
+    Use `multiedges=True` to keep all events.
 
     Args:
         filename: The path to the csv file containing the temporal graph data.
