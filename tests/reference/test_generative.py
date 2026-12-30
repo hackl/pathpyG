@@ -43,7 +43,6 @@ LOG_NAN = "0.3.2: the log-likelihood is nan instead of 0 where the likelihood is
 WS_LOSES_EDGE = (
     "0.3.3 block 3: a replacement edge keeps its smaller end, not the node it belongs to, which can fall below s"
 )
-LARGE_N = "0.3.2: the number of undirected edges is rounded, because it is computed as a float"
 
 #: One line per error and measure: the reason, the measure and the names of the cases.
 KNOWN_FAILURES: KnownFailures = {
@@ -90,7 +89,6 @@ KNOWN_FAILURES: KnownFailures = {
         (ONE_NODE, "gnp_randomize", "one_node_d one_node_u"),
         (IMPOSSIBLE, "refused", "degree_sequence_impossible"),
         (DEFAULT_IDS, "default_ids", "gnm gnp block_model"),
-        (LARGE_N, "max_edges", "n_200000003"),
     )
     for name in names.split()
 }

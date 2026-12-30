@@ -61,9 +61,9 @@ def max_edges(n: int, directed: bool = False, multi_edges: bool = False, self_lo
     elif self_loops and directed:
         return int(n**2)
     elif self_loops and not directed:
-        return int(n * (n + 1) / 2)
+        return int(n * (n + 1) // 2)
     elif not self_loops and not directed:
-        return int(n * (n - 1) / 2)
+        return int(n * (n - 1) // 2)
     else:  # not loops and directed:
         return int(n * (n - 1))
 
