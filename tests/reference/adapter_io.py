@@ -64,6 +64,9 @@ def graph_contents(g: pp.Graph) -> dict[str, Any]:
             nodes[node][name.removeprefix("node_")] = value
     edges: list[dict] = [dict(zip(("v", "w", "t"), edge)) for edge in _edge_ids(g)]
     for name in g.edge_attrs():
+        if name == "edge_time" and isinstance(g, pp.TemporalGraph):
+            # the time stamps are compared as the entry "t" of the events
+            continue
         values = plain(g.data[name])
         assert isinstance(values, list), f"{name} is {values!r} instead of one value per edge"
         assert len(values) == len(edges), f"{len(values)} values of {name} for {len(edges)} stored edges"

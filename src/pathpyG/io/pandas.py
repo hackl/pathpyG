@@ -16,9 +16,9 @@ import torch
 from pandas.io.common import get_handle
 from torch_geometric.data import Data
 
-from pathpyG.core.base_graph import BaseGraph
+from pathpyG.core.base_graph import BaseGraph, _as_tensor, _stacklevel_of_caller
 from pathpyG.core.event_graph import EventGraph
-from pathpyG.core.graph import Graph, _as_tensor, _stacklevel_of_caller
+from pathpyG.core.graph import Graph
 from pathpyG.core.higher_order_graph import HigherOrderGraph
 from pathpyG.core.index_map import IndexMap
 from pathpyG.core.path_data import PathData
@@ -492,7 +492,7 @@ def _rows_of_edges(df: pd.DataFrame, g: BaseGraph, time_attr: str | None) -> np.
     if time_attr is not None:
         # Python numbers are compared exactly, also an integer with a decimal number
         row_time = pd.Series(df[time_attr].values.tolist(), dtype=object)
-        edges["t"] = pd.concat([pd.Series(g.data.time.tolist(), dtype=object), row_time[row]], ignore_index=True)
+        edges["t"] = pd.concat([pd.Series(g.data.edge_time.tolist(), dtype=object), row_time[row]], ignore_index=True)
     key = edges.groupby(list(edges.columns), sort=False, dropna=False).ngroup().to_numpy()
     edge_key, row_key = key[:num_edges], key[num_edges:]
 
@@ -569,13 +569,14 @@ def add_edge_attributes(df: pd.DataFrame, g: BaseGraph, time_attr: str | None = 
 
     Raises:
         ValueError: If the edges in the table are not the edges of the graph, or if `time_attr` is missing
-            although a pair of nodes has several events. Also if a column is called `index` or `edge_index`,
-            the name under which the graph stores its edges, or if two columns would be stored under the same
-            name, such as `x` and `edge_x`. Also if a column would change the waiting times `edge_delta` of an
-            event graph or the `edge_first_order_node` of a higher-order graph of order 0, which the graph
-            computes itself. A column that repeats these values is accepted, such as `edge_delta` in the table
-            that `graph_to_df` returns for an event graph, also if a CSV file changed the last digits of
-            decimal numbers.
+            although a pair of nodes has several events. Also if a column is called `index` or `edge_index`, the
+            name under which the graph stores its edges, or if two columns would be stored under the same name,
+            such as `x` and `edge_x`. For a temporal graph, also if a column besides `time_attr` is called
+            `time` or `edge_time`, the name under which the graph stores its timestamps. Also if a column would
+            change the waiting times `edge_delta` of an event graph or the `edge_first_order_node` of a
+            higher-order graph of order 0, which the graph computes itself. A column that repeats these values
+            is accepted, such as `edge_delta` in the table that `graph_to_df` returns for an event graph, also
+            if a CSV file changed the last digits of decimal numbers.
     """
     if "v" not in df or "w" not in df:
         raise ValueError("Data frame must have columns `v` and `w` for source and target nodes")
@@ -601,7 +602,8 @@ def add_edge_attributes(df: pd.DataFrame, g: BaseGraph, time_attr: str | None = 
         )
 
     id_columns = {"v", "w"} if time_attr is None else {"v", "w", time_attr}
-    prefixes = _attribute_prefixes(df, "edge_", id_columns, {"edge_index"})
+    reserved = {"edge_index", "edge_time"} if isinstance(g, TemporalGraph) else {"edge_index"}
+    prefixes = _attribute_prefixes(df, "edge_", id_columns, reserved)
 
     if time_attr is not None and time_attr not in df:
         raise ValueError(f"Data frame must have column {time_attr} for time stamps")
@@ -680,8 +682,9 @@ def df_to_temporal_graph(
 
     Raises:
         ValueError: If a row has no timestamp or if `time_rescale` is 0 or not finite. Also if a column is called `index` or
-            `edge_index`, the name under which the graph stores its edges, or if two columns would be stored under
-            the same name, such as `x` and `edge_x`.
+            `edge_index`, the name under which the graph stores its edges, or `time` or `edge_time`, the name under
+            which it stores the timestamps of column `t`. Also if two columns would be stored under the same name,
+            such as `x` and `edge_x`.
 
     Example:
         ```py
@@ -715,7 +718,7 @@ def df_to_temporal_graph(
         df.columns = col_names
         time_column = original_names[2]
 
-    prefixes = _attribute_prefixes(df, "edge_", {"v", "w", "t"}, {"edge_index"})
+    prefixes = _attribute_prefixes(df, "edge_", {"v", "w", "t"}, {"edge_index", "edge_time"})
 
     # parse the time stamp column "t"
     _check_timestamps(df["t"], time_column)
@@ -729,7 +732,7 @@ def df_to_temporal_graph(
     mapping = IndexMap(node_ids=np.unique(df[["v", "w"]].values))
     data = Data(
         edge_index=mapping.to_idxs(df[["v", "w"]].values.T),
-        time=torch.tensor(df["t"].values),
+        edge_time=torch.tensor(df["t"].values),
         num_nodes=num_nodes if num_nodes is not None else mapping.node_ids.shape[0],  # type: ignore
     )
 
@@ -743,10 +746,19 @@ def df_to_temporal_graph(
     return g
 
 
+def _exported_edge_attrs(graph: BaseGraph) -> list[str]:
+    """Return the edge attributes for the columns of a table, without the timestamps of a temporal graph.
+
+    `temporal_graph_to_df` writes the timestamps into the column `t`.
+    """
+    return [attr for attr in graph.edge_attrs() if attr != "edge_time" or not isinstance(graph, TemporalGraph)]
+
+
 def graph_to_df(graph: BaseGraph, node_indices: Optional[bool] = False) -> pd.DataFrame:
     """Return a [pandas.DataFrame][] for a given [graph][pathpyG.Graph].
 
-    Contains all edges including edge attributes. Node and network-level
+    Contains all edges including edge attributes. The timestamps of a temporal graph
+    are not included; `temporal_graph_to_df` has a column for them. Node and network-level
     attributes are not included. To facilitate the import into network analysis
     tools that only support integer node identifiers, node uids can be replaced
     by a consecutive, zero-based index.
@@ -770,7 +782,9 @@ def graph_to_df(graph: BaseGraph, node_indices: Optional[bool] = False) -> pd.Da
     else:
         vs = graph.mapping.to_ids(to_numpy(graph.data.edge_index[0]))
         ws = graph.mapping.to_ids(to_numpy(graph.data.edge_index[1]))
-    df = pd.DataFrame({**{"v": vs, "w": ws}, **{a: to_numpy(graph.data[a]).tolist() for a in graph.edge_attrs()}})
+    df = pd.DataFrame(
+        {**{"v": vs, "w": ws}, **{a: to_numpy(graph.data[a]).tolist() for a in _exported_edge_attrs(graph)}}
+    )
 
     return df
 
@@ -808,8 +822,8 @@ def temporal_graph_to_df(graph: TemporalGraph, node_indices: Optional[bool] = Fa
         ws = graph.mapping.to_ids(to_numpy(graph.data.edge_index[1]))
     df = pd.DataFrame(
         {
-            **{"v": vs, "w": ws, "t": graph.data.time.tolist()},
-            **{a: to_numpy(graph.data[a]).tolist() for a in graph.edge_attrs()},
+            **{"v": vs, "w": ws, "t": graph.data.edge_time.tolist()},
+            **{a: to_numpy(graph.data[a]).tolist() for a in _exported_edge_attrs(graph)},
         }
     )
 
@@ -903,6 +917,10 @@ def read_csv_temporal_graph(
             too and cannot hold every whole number above 2**53; only numbers with `time_rescale=1.0` stay as
             they are. Defaults to 1, meaning no rescaling and no rounding.
         **kwargs: Additional keyword arguments passed to the `df_to_temporal_graph` function.
+
+    Raises:
+        ValueError: If a column cannot be stored under its name, for example a column `time` or `edge_time` besides
+            `t`. See `df_to_temporal_graph`.
 
     Example:
         ```py

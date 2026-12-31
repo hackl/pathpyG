@@ -18,8 +18,9 @@ from pathpyG.algorithms.lift_order import (
     lift_order_step,
 )
 from pathpyG.algorithms.temporal import walk_counts
+from pathpyG.core.base_graph import _as_tensor, _stacklevel_of_caller
 from pathpyG.core.event_graph import EventGraph
-from pathpyG.core.graph import Graph, _as_tensor, _stacklevel_of_caller
+from pathpyG.core.graph import Graph
 from pathpyG.core.higher_order_graph import HigherOrderGraph
 from pathpyG.core.index_map import IndexMap
 from pathpyG.core.path_data import PathData
@@ -466,6 +467,9 @@ class MultiOrderModel:
     ) -> MultiOrderModel:
         """Create a multi-order model from a pre-built event graph.
 
+        The model describes the events that the event graph holds. Changes of the temporal graph that
+        `event_graph.to_temporal_graph()` returned, for example by `shuffle_time`, have no effect on it.
+
         Args:
             event_graph: The second-order temporal `EventGraph` to build the model from.
             max_order: The maximum order of the model to compute.
@@ -477,7 +481,7 @@ class MultiOrderModel:
             `MultiOrderModel.from_temporal_graph(event_graph.to_temporal_graph(), delta=event_graph.delta, ...)`.
         """
         return cls.from_temporal_graph(
-            event_graph.to_temporal_graph(),
+            event_graph._build_temporal_graph(**event_graph._event_weights()),
             delta=event_graph.delta,
             max_order=max_order,
             walk_length=walk_length,

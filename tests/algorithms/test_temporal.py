@@ -99,7 +99,7 @@ def enumerate_walks(graph: TemporalGraph, delta, length):
     """Enumerate every time-respecting walk of `length` events, by plain recursion."""
     events = [
         (int(source), int(destination), int(time))
-        for source, destination, time in zip(graph.data.edge_index[0], graph.data.edge_index[1], graph.data.time)
+        for source, destination, time in zip(graph.data.edge_index[0], graph.data.edge_index[1], graph.data.edge_time)
     ]
 
     def extend(prefix):
@@ -122,7 +122,7 @@ def enumerate_maximal_paths(graph: TemporalGraph, delta):
     """Enumerate the time-respecting walks that can be extended in neither direction."""
     events = [
         (int(source), int(destination), int(time))
-        for source, destination, time in zip(graph.data.edge_index[0], graph.data.edge_index[1], graph.data.time)
+        for source, destination, time in zip(graph.data.edge_index[0], graph.data.edge_index[1], graph.data.edge_time)
     ]
 
     def successors(index):

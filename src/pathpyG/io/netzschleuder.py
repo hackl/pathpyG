@@ -155,10 +155,10 @@ def read_netzschleuder_graph(
         Graph or TemporalGraph object
 
     Raises:
-        ValueError: If the edges have an attribute `v` or `w`, or an attribute `t` besides `time_attr`. Also if
-            they have no attribute `time_attr`, or if a row has no timestamp in this column. In the last case,
-            the files of the record can be downloaded, read with pandas, and passed to
-            `df_to_temporal_graph` without these rows.
+        ValueError: If the edges have an attribute `v` or `w`, or an attribute `t`, `time` or `edge_time` besides
+            `time_attr`. Also if they have no attribute `time_attr`, or if a row has no timestamp in this column.
+            If a column has to be renamed or a row removed, the files of the record can be downloaded, read with
+            pandas, and passed to `df_to_temporal_graph` after the change.
     """
     # build URL
     try:

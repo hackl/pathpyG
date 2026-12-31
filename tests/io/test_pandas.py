@@ -305,7 +305,7 @@ def test_df_to_temporal_graph_basic():
     g = df_to_temporal_graph(df)
     assert g.n == 3
     assert g.num_events == 3
-    assert torch.equal(g.data.time, torch.tensor([1, 2, 3]))
+    assert torch.equal(g.data.edge_time, torch.tensor([1, 2, 3]))
 
 
 def test_df_to_temporal_graph_with_edge_attr():
@@ -338,8 +338,8 @@ def test_df_to_temporal_graph_no_header():
 def test_df_to_temporal_graph_time_rescale():
     df = pd.DataFrame({"v": ["a", "b"], "w": ["b", "c"], "t": [1000, 2000]})
     g = df_to_temporal_graph(df, time_rescale=1000)
-    print(g.data.time)
-    assert torch.equal(g.data.time, torch.tensor([1, 2]))
+    print(g.data.edge_time)
+    assert torch.equal(g.data.edge_time, torch.tensor([1, 2]))
 
 
 def test_df_to_temporal_graph_with_extra_edge_attrs():
@@ -476,7 +476,7 @@ def test_read_csv_temporal_graph_basic(tmp_path):
     assert g.n == 5
     assert g.num_events == 4
     assert set(g.nodes) == {"a", "b", "c", "d", "e"}
-    assert set(g.data.time.tolist()) == {0, 4, 8, 8} or set(g.data.time.tolist()) == {1, 5, 9}
+    assert set(g.data.edge_time.tolist()) == {0, 4, 8, 8} or set(g.data.edge_time.tolist()) == {1, 5, 9}
 
 
 def test_read_csv_temporal_graph_with_edge_attr(tmp_path):
@@ -503,7 +503,7 @@ def test_read_csv_temporal_graph_time_rescale(tmp_path):
     df = pd.DataFrame({"v": ["a", "b"], "w": ["b", "c"], "t": [1000, 2000]})
     df.to_csv(csv_path, index=False)
     g = read_csv_temporal_graph(str(csv_path), time_rescale=1000)
-    assert torch.equal(g.data.time, torch.tensor([1, 2]))
+    assert torch.equal(g.data.edge_time, torch.tensor([1, 2]))
 
 
 def test_write_csv_graph_and_read(tmp_path, simple_graph):
@@ -605,7 +605,51 @@ def test_column_that_would_replace_the_edges_is_refused(name):
         with pytest.raises(ValueError, match=f"column '{name}' would replace 'edge_index'"):
             add_edge_attributes(_table(x=[1, 2], **times, **{name: [0, 1]}), g, **options)
         assert _edges(g) == before
-        assert g.edge_attrs() == []
+        assert g.edge_attrs() == (["edge_time"] if options else [])
+
+
+@pytest.mark.parametrize("name", ["time", "edge_time"])
+def test_column_that_would_replace_the_times_is_refused(name):
+    """A second column with times cannot be stored beside the times of the events; a static graph keeps it."""
+    message = f"column '{name}' would replace 'edge_time'.*rename or remove"
+    with pytest.raises(ValueError, match=message):
+        df_to_temporal_graph(_table(t=[3, 1], **{name: [10, 20]}))
+    g = df_to_temporal_graph(_table(t=[3, 1]))
+    before = _edges(g)
+    with pytest.raises(ValueError, match=message):
+        add_edge_attributes(_table(t=[3, 1], x=[1, 2], **{name: [10, 20]}), g, time_attr="t")
+    with pytest.raises(ValueError, match=message):
+        add_edge_attributes(_table(**{name: [10, 20]}), g)
+    assert _edges(g) == before and g.edge_attrs() == ["edge_time"]
+    # the column with the times can have this name
+    add_edge_attributes(_table(x=[1, 2], **{name: [3, 1]}), g, time_attr=name)
+    assert _edges(g) == before and g["edge_x"].tolist() == [2, 1]
+
+    assert df_to_graph(_table(**{name: [10, 20]}))["edge_time"].tolist() == [10, 20]
+    static = df_to_graph(_table())
+    add_edge_attributes(_table(**{name: [10, 20]}), static)
+    assert static["edge_time"].tolist() == [10, 20]
+
+
+@pytest.mark.parametrize("name", ["time", "edge_time"])
+def test_csv_file_with_a_second_column_of_times_is_refused(name, tmp_path):
+    file = tmp_path / "events.csv"
+    file.write_text(f"v,w,t,{name}\na,b,3,10\nb,c,1,20\n")
+    with pytest.raises(ValueError, match=f"column '{name}' would replace 'edge_time'"):
+        read_csv_temporal_graph(file)
+
+
+def test_tables_have_one_column_with_the_times(tmp_path):
+    g = TemporalGraph.from_edge_list([("a", "b", 3), ("b", "c", 1)])
+    g["edge_x"] = torch.tensor([10, 20])
+    assert temporal_graph_to_df(g).to_dict("list") == {"v": ["b", "a"], "w": ["c", "b"], "t": [1, 3], "edge_x": [10, 20]}
+    assert graph_to_df(g).to_dict("list") == {"v": ["b", "a"], "w": ["c", "b"], "edge_x": [10, 20]}
+    write_csv(g, path_or_buf=tmp_path / "events.csv")
+    again = read_csv_temporal_graph(tmp_path / "events.csv")
+    assert again.temporal_edges == g.temporal_edges and again["edge_x"].tolist() == [10, 20]
+    # the attribute of a static graph is written
+    static = df_to_graph(_table(time=[10, 20]))
+    assert graph_to_df(static)["edge_time"].tolist() == [10, 20]
 
 
 @pytest.mark.parametrize("name", ["sequence", "node_sequence", "time", "node_time"])
@@ -690,11 +734,11 @@ def test_events_of_one_pair_need_the_column_with_their_times():
     df = pd.DataFrame({"v": ["a", "a", "b"], "w": ["b", "b", "c"], "t": [1, 5, 7], "x": [1, 2, 3]})
     with pytest.raises(ValueError, match="several events from 'a' to 'b'.*`time_attr`"):
         add_edge_attributes(df, g)
-    assert g.edge_attrs() == []
+    assert g.edge_attrs() == ["edge_time"]
     add_edge_attributes(df, g, time_attr="t")
     assert g.data.edge_x.tolist() == [1, 2, 3]
     # the times belong to the graph already and are not stored again
-    assert g.edge_attrs() == ["edge_x"]
+    assert g.edge_attrs() == ["edge_time", "edge_x"]
 
 
 def test_error_about_missing_times_names_the_pair_with_several_events():
@@ -765,13 +809,13 @@ def test_edge_attributes_follow_times_that_were_assigned_later(through_data):
     g = TemporalGraph.from_edge_list([("a", "b", 1), ("a", "b", 2)])
     assert g.tedge_to_index == {(0, 1, 1): 0, (0, 1, 2): 1}
     if through_data:
-        g.data.time = torch.tensor([2, 1])
+        g.data.edge_time = torch.tensor([2, 1])
     else:
-        # protects what was right before
-        g["time"] = torch.tensor([2, 1])
+        # sorts the events at once
+        g["edge_time"] = torch.tensor([2, 1])
     add_edge_attributes(pd.DataFrame({"v": "a", "w": "b", "t": [1, 2], "x": [10, 20]}), g, time_attr="t")
-    assert g.data.time.tolist() == [2, 1]
-    assert g.data.edge_x.tolist() == [20, 10]
+    assert g.data.edge_time.tolist() == ([2, 1] if through_data else [1, 2])
+    assert g.data.edge_x.tolist() == ([20, 10] if through_data else [10, 20])
 
 
 def test_large_times_are_compared_exactly():
@@ -832,7 +876,7 @@ def test_time_attr_is_refused_for_a_static_graph(simple_graph):
 def _waiting_events() -> EventGraph:
     """Return an event graph whose three edges have the waiting times 1.5, 2.0 and 2.5, stored with 32 bits."""
     contacts = TemporalGraph.from_edge_list([("a", "b", 1.0), ("b", "c", 2.5), ("c", "a", 4.5), ("a", "b", 7.0)])
-    contacts.data.time = contacts.data.time.float()
+    contacts.data.edge_time = contacts.data.edge_time.float()
     events = EventGraph.from_temporal_graph(contacts, delta=3)
     assert events.data.edge_delta.tolist() == [1.5, 2.0, 2.5]
     assert events.data.edge_delta.dtype == torch.float32
@@ -1019,7 +1063,7 @@ def test_lists_follow_their_edges_whatever_the_name_of_the_column(name, num_valu
     assert_at_their_edges(df_to_graph(df))
     # the events a-b, b-c, c-a happen in the order of their times, not in the order of the rows
     temporal = df_to_temporal_graph(df.assign(t=[3, 1, 2]))
-    assert temporal.data.time.tolist() == [1, 2, 3]
+    assert temporal.data.edge_time.tolist() == [1, 2, 3]
     assert_at_their_edges(temporal)
     undirected = df_to_graph(df, is_undirected=True)
     source = {frozenset(edge): edge[0] for edge in zip(df["v"], df["w"])}
@@ -1030,7 +1074,7 @@ def test_attribute_without_prefix_follows_the_events():
     # protects what was right before
     edge_index = torch.tensor([[0, 1, 2, 0], [1, 2, 0, 2]])
     weight = torch.tensor([30, 10, 20, 0])
-    g = TemporalGraph(Data(edge_index=edge_index, time=torch.tensor([3, 1, 2, 0]), weight=weight, num_nodes=3))
+    g = TemporalGraph(Data(edge_index=edge_index, edge_time=torch.tensor([3, 1, 2, 0]), weight=weight, num_nodes=3))
     assert g.data.weight.tolist() == [0, 10, 20, 30]
 
 
@@ -1104,8 +1148,8 @@ def test_decimal_timestamps_stay_as_they_are(tmp_path):
 def test_whole_timestamps_keep_their_type():
     # protects what was right before
     df = pd.DataFrame({"v": ["a", "b"], "w": ["b", "c"], "t": [2**60, 2**60 + 1]})
-    assert df_to_temporal_graph(df).data.time.tolist() == [2**60, 2**60 + 1]
-    assert df_to_temporal_graph(df).data.time.dtype == torch.int64
+    assert df_to_temporal_graph(df).data.edge_time.tolist() == [2**60, 2**60 + 1]
+    assert df_to_temporal_graph(df).data.edge_time.dtype == torch.int64
 
 
 @pytest.mark.parametrize("multiedges", [False, True])
@@ -1155,21 +1199,21 @@ def test_fractions_of_a_second_are_cut_off_with_a_warning(dates):
     with pytest.warns(UserWarning, match="2 of 4 timestamps lost a fraction of a second") as record:
         g = df_to_temporal_graph(df, timestamp_format="%Y-%m-%d %H:%M:%S.%f")
     assert len(record) == 1
-    assert g.data.time.tolist() == [0, 0, 1, 1]
+    assert g.data.edge_time.tolist() == [0, 0, 1, 1]
 
 
 def test_nanoseconds_never_round_a_date_up():
     df = pd.DataFrame({"v": ["a", "b"], "w": ["b", "c"], "t": ["2024-01-01", "2024-04-30 23:59:59.999999999"]})
     df["t"] = pd.to_datetime(df["t"], format="ISO8601").astype("datetime64[ns]")
     with pytest.warns(UserWarning, match="1 of 2 timestamps"):
-        assert df_to_temporal_graph(df).data.time.tolist() == [0, 121 * 86400 - 1]
+        assert df_to_temporal_graph(df).data.edge_time.tolist() == [0, 121 * 86400 - 1]
 
 
 def test_microseconds_never_round_a_date_up_after_centuries():
     df = pd.DataFrame({"v": ["a", "b"], "w": ["b", "c"]})
     df["t"] = np.array(["1700-01-01", "2024-04-30T23:59:59.999999"], dtype="datetime64[us]")
     with pytest.warns(UserWarning, match="1 of 2 timestamps"):
-        assert df_to_temporal_graph(df).data.time.tolist() == [0, 10234857599]
+        assert df_to_temporal_graph(df).data.edge_time.tolist() == [0, 10234857599]
 
 
 @pytest.mark.filterwarnings("error")
@@ -1179,14 +1223,14 @@ def test_dates_can_be_centuries_apart(unit):
     df = pd.DataFrame({"v": ["a", "b"], "w": ["b", "c"]})
     df["t"] = np.array(["1700-01-01", "2024-01-01"], dtype=f"datetime64[{unit}]")
     assert str(df["t"].dtype) == f"datetime64[{unit}]"
-    assert df_to_temporal_graph(df).data.time.tolist() == [0, 10224403200]
+    assert df_to_temporal_graph(df).data.edge_time.tolist() == [0, 10224403200]
 
 
 @pytest.mark.filterwarnings("error")
 def test_dates_without_a_loss_give_no_warning():
     # protects what was right before; the fraction .5 is the same in all rows
     df = pd.DataFrame({"v": ["a", "b"], "w": ["b", "c"], "t": ["2024-01-01 00:00:00.5", "2024-01-01 00:00:07.5"]})
-    assert df_to_temporal_graph(df, timestamp_format="%Y-%m-%d %H:%M:%S.%f").data.time.tolist() == [0, 7]
+    assert df_to_temporal_graph(df, timestamp_format="%Y-%m-%d %H:%M:%S.%f").data.edge_time.tolist() == [0, 7]
 
 
 @pytest.mark.parametrize("reader", ["data frame", "CSV", "SQL"])
@@ -1254,7 +1298,7 @@ def _events_at(times, **options) -> TemporalGraph:
     ],
 )
 def test_multiples_of_a_decimal_factor_give_whole_numbers(times, factor, expected):
-    assert _events_at(times, time_rescale=factor).data.time.tolist() == expected
+    assert _events_at(times, time_rescale=factor).data.edge_time.tolist() == expected
 
 
 @pytest.mark.parametrize(
@@ -1305,7 +1349,7 @@ def test_multiples_of_a_decimal_factor_give_whole_numbers(times, factor, expecte
 def test_remainders_are_cut_off_with_a_warning(times, factor, expected, message):
     with pytest.warns(UserWarning, match=message) as record:
         g = _events_at(times, time_rescale=factor)
-    assert g.data.time.tolist() == expected
+    assert g.data.edge_time.tolist() == expected
     assert [warning.filename for warning in record] == [__file__]
 
 
@@ -1326,7 +1370,7 @@ def test_events_just_below_and_above_a_multiple_stay_apart(times, factor, expect
     df = pd.DataFrame({"v": ["a", "a"], "w": ["b", "b"], "t": times})
     with pytest.warns(UserWarning, match="2 of 2 timestamps are not a multiple"):
         g = df_to_temporal_graph(df, time_rescale=factor)
-    assert g.data.time.tolist() == expected
+    assert g.data.edge_time.tolist() == expected
 
 
 @pytest.mark.parametrize(
@@ -1355,7 +1399,7 @@ def test_an_earlier_event_never_gets_the_later_time(times, factor, expected):
     ],
 )
 def test_a_written_decimal_is_not_taken_for_a_fraction(time, factor, expected):
-    assert _events_at([time], time_rescale=factor).data.time.tolist() == [expected]
+    assert _events_at([time], time_rescale=factor).data.edge_time.tolist() == [expected]
 
 
 @pytest.mark.filterwarnings("error")
@@ -1363,7 +1407,7 @@ def test_a_written_decimal_is_not_taken_for_a_fraction(time, factor, expected):
 def test_a_simple_fraction_is_recognised_if_it_is_printed_with_few_digits(times, factor, expected):
     # 3 / 31 is printed as 0.0967741935483871; divided by this decimal number, 21 gives 216 with a remainder
     assert len(repr(factor)) <= 19
-    assert _events_at(times, time_rescale=factor).data.time.tolist() == expected
+    assert _events_at(times, time_rescale=factor).data.edge_time.tolist() == expected
 
 
 @pytest.mark.filterwarnings("ignore:.* timestamps are not a multiple")
@@ -1381,12 +1425,12 @@ def test_whole_numbers_are_divided_by_a_long_factor_as_it_is_stored(factor):
 @pytest.mark.filterwarnings("error")
 def test_whole_numbers_that_are_rescaled_without_remainder_keep_their_type():
     # protects what was right before
-    time = _events_at([2**60, 2**60 + 2], time_rescale=2).data.time
+    time = _events_at([2**60, 2**60 + 2], time_rescale=2).data.edge_time
     assert time.tolist() == [2**59, 2**59 + 1]
     assert time.dtype == torch.int64
-    assert _events_at([-(2**62) - 1, 2**62 + 1], time_rescale=-1).data.time.tolist() == [-(2**62) - 1, 2**62 + 1]
+    assert _events_at([-(2**62) - 1, 2**62 + 1], time_rescale=-1).data.edge_time.tolist() == [-(2**62) - 1, 2**62 + 1]
     for factor in (2.0, 0.5):
-        assert _events_at([2, 4], time_rescale=factor).data.time.dtype == torch.float64
+        assert _events_at([2, 4], time_rescale=factor).data.edge_time.dtype == torch.float64
 
 
 @pytest.mark.parametrize("times", [[1, 2], [0.5, 1.5], ["2024-01-01 00:00:00", "2024-01-01 00:00:01"]])
@@ -1406,7 +1450,7 @@ def test_format_is_not_used_for_numbers_and_a_warning_says_so(tmp_path):
     (tmp_path / "days.csv").write_text("v,w,t\na,b,20240131\nb,c,20240201\n")
     with pytest.warns(UserWarning, match="The format '%Y%m%d' is not used.*convert this column to text") as record:
         g = read_csv_temporal_graph(str(tmp_path / "days.csv"), timestamp_format="%Y%m%d")
-    assert g.data.time.tolist() == [20240131, 20240201]
+    assert g.data.edge_time.tolist() == [20240131, 20240201]
     assert [warning.filename for warning in record] == [__file__]
 
 
@@ -1416,4 +1460,4 @@ def test_format_is_used_for_numbers_that_are_read_as_text(tmp_path):
     (tmp_path / "days.csv").write_text("v,w,t\na,b,20240131\nb,c,20240201\n")
     df = pd.read_csv(tmp_path / "days.csv")
     for text in (df.assign(t=df["t"].astype(str)), pd.read_csv(tmp_path / "days.csv", dtype={"t": str})):
-        assert df_to_temporal_graph(text, timestamp_format="%Y%m%d").data.time.tolist() == [0, 86400]
+        assert df_to_temporal_graph(text, timestamp_format="%Y%m%d").data.edge_time.tolist() == [0, 86400]

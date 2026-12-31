@@ -187,15 +187,14 @@ def _(pp):
 @app.cell(hide_code=True)
 def _(mo):
     mo.md(r"""
-    The timestamps are provided in seconds since epoch (converted from unix time). We first convert them to a more human-readable format (12-hour intervals since the first interaction):
+    The timestamps are provided in seconds since epoch (converted from unix time). We first convert them to a more human-readable format (12-hour intervals since the first interaction). Assigning new timestamps to `edge_time` sorts the interactions by these timestamps:
     """)
     return
 
 
 @app.cell
 def _(g):
-    g.data.time -= g.data.time.min()
-    g.data.time = g.data.time // (60 * 60 * 12) # convert to 12 hours intervals
+    g["edge_time"] = (g["edge_time"] - g.start_time) // (60 * 60 * 12)  # convert to 12 hours intervals
     return
 
 

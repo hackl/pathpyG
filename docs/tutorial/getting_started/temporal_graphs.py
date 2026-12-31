@@ -97,14 +97,14 @@ def _(t):
 @app.cell(hide_code=True)
 def _(mo):
     mo.md(r"""
-    We can also directly create a temporal graph from a `pyG` `Data` object that has an `edge_index` and a `time` tensor
+    We can also directly create a temporal graph from a `pyG` `Data` object that has an `edge_index` and an `edge_time` tensor
     """)
     return
 
 
 @app.cell
 def _(Data, pp, torch):
-    td = Data(edge_index=torch.Tensor([[0, 1, 2, 0], [1, 2, 3, 1]]).long(), time=torch.Tensor([0, 1, 2, 3]), num_nodes=4)
+    td = Data(edge_index=torch.Tensor([[0, 1, 2, 0], [1, 2, 3, 1]]).long(), edge_time=torch.Tensor([0, 1, 2, 3]), num_nodes=4)
     print(td)
     t2 = pp.TemporalGraph(td)
     print(t2)
@@ -150,14 +150,14 @@ def _(t):
 @app.cell(hide_code=True)
 def _(mo):
     mo.md(r"""
-    We can easily convert a temporal graph into a weighted time-aggregated static graph, where edge weights count the number of occurrences of an edge across all timestamps.
+    We can easily convert a temporal graph into a time-aggregated static graph. It has one edge for each pair of nodes that is connected by at least one time-stamped edge, and the edge attribute `edge_count` holds the number of these time-stamped edges across all timestamps, as a whole number.
     """)
     return
 
 
 @app.cell
 def _(t):
-    _g = t.to_static_graph(weighted=True)
+    _g = t.to_time_aggregated_graph()
     print(_g)
     return
 
@@ -165,14 +165,14 @@ def _(t):
 @app.cell(hide_code=True)
 def _(mo):
     mo.md(r"""
-    We can also aggregate a temporal graph within a certain time window:
+    We can also aggregate a temporal graph within a certain time window. For this, we first select the time window and then aggregate it:
     """)
     return
 
 
 @app.cell
 def _(t):
-    _g = t.to_static_graph(time_window=(1, 3), weighted=True)
+    _g = t.get_window(1, 3).to_time_aggregated_graph()
     print(_g)
     return
 
@@ -180,7 +180,7 @@ def _(t):
 @app.cell(hide_code=True)
 def _(mo):
     mo.md(r"""
-    Finally, we can use the class `RollingTimeWindow` to perform a rolling window analysis. The class returns an iterable object, where each iteration yields a time-aggregated weighted graph object as well as the corresponding time window.
+    Finally, we can use the class `RollingTimeWindow` to perform a rolling window analysis. A `for` loop over the object yields the time-aggregated graph of each time window, again with the number of time-stamped edges in `edge_count`. With `return_window=True`, it also yields the start and the end of the window. Every new loop starts again at the first window.
     """)
     return
 
@@ -213,7 +213,7 @@ def _(pp, t):
 @app.cell(hide_code=True)
 def _(mo):
     mo.md(r"""
-    The source nodes, destination nodes and timestamps of time-stamped edges are stored in a `pyG` `Data` object with an `edge_index` and a `time` tensor, which we can access in the following way.
+    The source nodes, destination nodes and timestamps of time-stamped edges are stored in a `pyG` `Data` object with an `edge_index` and an `edge_time` tensor, which we can access in the following way. To give the edges new timestamps, use `t["edge_time"] = values`, which sorts the time-stamped edges and their attributes by the new times at once. A direct change of `t.data.edge_time` does not sort them.
     """)
     return
 
@@ -232,7 +232,7 @@ def _(t):
 
 @app.cell
 def _(t):
-    print(t.data.time)
+    print(t.data.edge_time)
     return
 
 

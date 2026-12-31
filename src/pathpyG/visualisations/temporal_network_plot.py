@@ -116,7 +116,7 @@ class TemporalNetworkPlot(NetworkPlot):
         # add end time step with the start the node appears the next time or max time step + 1
         nodes["end"] = nodes.groupby("uid")["start"].shift(-1)
         max_node_time = nodes["start"].max() + 1
-        if self.network.data.time.size(0) > 0 and max_node_time < self.network.end_time + 1:
+        if self.network.data.edge_time.size(0) > 0 and max_node_time < self.network.end_time + 1:
             max_node_time = self.network.end_time + 1
         nodes["end"] = nodes["end"].fillna(max_node_time).astype(int)
         self.data["nodes"] = nodes
@@ -200,7 +200,7 @@ class TemporalNetworkPlot(NetworkPlot):
             start_time = max(0, step - window_size[0])
             end_time = step + window_size[1] + 1
             # only compute layout if there are edges in the current window, otherwise use the previous layout
-            if ((start_time <= self.network.data.time) & (self.network.data.time <= end_time)).sum() > 0:
+            if ((start_time <= self.network.data.edge_time) & (self.network.data.edge_time <= end_time)).sum() > 0:
                 # get subgraph for the current time step
                 sub_graph = self.network.get_window(start_time=start_time, end_time=end_time)
 

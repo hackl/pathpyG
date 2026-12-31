@@ -48,7 +48,7 @@ def _():
 @app.cell(hide_code=True)
 def _(mo):
     mo.md(r"""
-    We can create a temporal graph object from a list of time-stamped edges. Since `TemporalGraph` is a subclass of the `Graph` class, the internal structures are very similar:
+    We can create a temporal graph object from a list of time-stamped edges. The classes `TemporalGraph` and `Graph` share the class `BaseGraph`, so the internal structures are very similar:
     """)
     return
 
@@ -59,7 +59,7 @@ def _(pp):
     t = pp.TemporalGraph.from_edge_list(_tedges)
     print(t.mapping)
     print(t.n)
-    print(t.m)
+    print(t.num_events)
     return (t,)
 
 
@@ -76,14 +76,14 @@ def _(t):
     x = t.to_undirected()
     print(x.mapping)
     print(x.n)
-    print(x.m)
+    print(x.num_events)
     return
 
 
 @app.cell(hide_code=True)
 def _(mo):
     mo.md(r"""
-    We can also directly create a temporal graph from an instance of `pyG.TemporalData`
+    We can also directly create a temporal graph from a `pyG` `Data` object that has an `edge_index` and an `edge_time` tensor
     """)
     return
 
@@ -92,7 +92,7 @@ def _(mo):
 def _(Data, pp, torch):
     td = Data(
         edge_index = torch.Tensor([[0,1,2,0],[1,2,3,1]]).long(),
-        time = torch.Tensor([0,1,2,3])
+        edge_time = torch.Tensor([0,1,2,3])
     )
     print(td)
     t2 = pp.TemporalGraph(td)
@@ -112,7 +112,7 @@ def _(mo):
 def _(t):
     _t1 = t.get_window(0, 4)
     print(_t1)
-    print(_t1.m)
+    print(_t1.num_events)
     print(_t1.start_time)
     print(_t1.end_time)
     return
@@ -130,7 +130,7 @@ def _(mo):
 def _(t):
     _t1 = t.get_batch(1, 6)
     print(_t1)
-    print(_t1.m)
+    print(_t1.num_events)
     print(_t1.start_time)
     print(_t1.end_time)
     return
@@ -139,14 +139,14 @@ def _(t):
 @app.cell(hide_code=True)
 def _(mo):
     mo.md(r"""
-    We can easily convert a temporal graph into a weighted time-aggregated static graph, where edge weights count the number of occurrences of an edge across all timestamps.
+    We can easily convert a temporal graph into a time-aggregated static graph. It has one edge for each pair of nodes that is connected by at least one time-stamped edge, and the edge attribute `edge_count` holds the number of these time-stamped edges across all timestamps, as a whole number.
     """)
     return
 
 
 @app.cell
 def _(t):
-    _g = t.to_static_graph(weighted=True)
+    _g = t.to_time_aggregated_graph()
     print(_g)
     return
 
@@ -154,14 +154,14 @@ def _(t):
 @app.cell(hide_code=True)
 def _(mo):
     mo.md(r"""
-    We can also aggregate a temporal graph within a certain time window:
+    We can also aggregate a temporal graph within a certain time window. For this, we first select the time window and then aggregate it:
     """)
     return
 
 
 @app.cell
 def _(t):
-    _g = t.to_static_graph(time_window=(1, 3), weighted=True)
+    _g = t.get_window(1, 3).to_time_aggregated_graph()
     print(_g)
     return
 
@@ -169,7 +169,7 @@ def _(t):
 @app.cell(hide_code=True)
 def _(mo):
     mo.md(r"""
-    Finally, we can use the class `RollingTimeWindow` to perform a rolling window analysis. The class returns an iterable object, where each iteration yields a time-aggregated weighted graph object as well as the corresponding time window.
+    Finally, we can use the class `RollingTimeWindow` to perform a rolling window analysis. A `for` loop over the object yields the time-aggregated graph of each time window, again with the number of time-stamped edges in `edge_count`. With `return_window=True`, it also yields the start and the end of the window. Every new loop starts again at the first window.
     """)
     return
 
@@ -217,7 +217,7 @@ def _(pp, t):
 @app.cell(hide_code=True)
 def _(mo):
     mo.md(r"""
-    The source nodes, destination nodes and timestamps of time-stamped edges are stored as a `pyG TemporalData` object, which we can access in the following way.
+    The source nodes, destination nodes and timestamps of time-stamped edges are stored in a `pyG` `Data` object with an `edge_index` and an `edge_time` tensor, which we can access in the following way.
     """)
     return
 
@@ -236,21 +236,21 @@ def _(t):
 
 @app.cell
 def _(t):
-    print(t.data.time)
+    print(t.data.edge_time)
     return
 
 
 @app.cell(hide_code=True)
 def _(mo):
     mo.md(r"""
-    With the generator functions `edges` and `temporal_edges` we can iterate through the time-ordered (temporal) multi-edges of a temporal graph.
+    With the list `temporal_edges` we can iterate through the time-ordered (temporal) multi-edges of a temporal graph.
     """)
     return
 
 
 @app.cell
 def _(t):
-    for _v, _w in t.edges:
+    for _v, _w, _ in t.temporal_edges:
         print(_v, _w)
     return
 

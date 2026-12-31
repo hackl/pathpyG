@@ -14,7 +14,7 @@ from torch_geometric.utils import cumsum
 
 from pathpyG.core.graph import Graph
 from pathpyG.core.index_map import IndexMap
-from pathpyG.core.temporal_graph import TemporalGraph, _select
+from pathpyG.core.temporal_graph import TemporalGraph, _is_in_time_order, _select
 
 logger = logging.getLogger(__name__)
 
@@ -90,6 +90,8 @@ class EventGraph(Graph):
         self.data.edge_delta = self.data.node_time[ei[1]] - self.data.node_time[ei[0]]
 
         self._temporal_graph: TemporalGraph | None = None
+        # whether `node_weight` holds the weights that the events had in a temporal graph
+        self._has_event_weights = False
 
     @staticmethod
     def build_edge_index(temporal_graph: TemporalGraph, delta: float | int = 1):
@@ -109,7 +111,7 @@ class EventGraph(Graph):
         Raises:
             ValueError: If the number of nodes times the number of timestamps exceeds the range of int64.
         """
-        edge_index, time = temporal_graph.data.edge_index, temporal_graph.data.time
+        edge_index, time = temporal_graph.data.edge_index, temporal_graph.data.edge_time
         if isinstance(edge_index, EdgeIndex):
             edge_index = edge_index.as_tensor()
         num_events, device = edge_index.size(1), edge_index.device
@@ -144,8 +146,8 @@ class EventGraph(Graph):
         continuation = by_source_and_time[block_start[event] + offset]
 
         if bool((rank[1:] < rank[:-1]).any()):
-            # The events are not stored in temporal order, for example after new timestamps
-            # were assigned, so neither are the pairs found above.
+            # The events are not stored in temporal order, for example after new timestamps were written
+            # into the data object, so neither are the pairs found above.
             position = torch.empty_like(rank)
             position[torch.argsort(rank, stable=True)] = torch.arange(num_events, device=device)
             order = torch.argsort(continuation, stable=True)
@@ -163,7 +165,7 @@ class EventGraph(Graph):
         among the events, so they are dropped. Graph attributes are kept unchanged.
 
         Attributes that are constructed explicitly while lifting (`edge_index`, `num_nodes`,
-        `node_sequence` and the timestamps in `time`) are excluded.
+        `node_sequence` and the timestamps in `edge_time`) are excluded.
 
         Args:
             temporal_graph: Temporal graph whose attributes shall be lifted.
@@ -174,7 +176,7 @@ class EventGraph(Graph):
         attrs: dict[str, Any] = {}
         # `data.keys()` returns the names in another order in every run
         for key, _ in temporal_graph.data:
-            if key in EventGraph._RESERVED_ATTRS or key == "time":
+            if key in EventGraph._RESERVED_ATTRS or key == "edge_time":
                 continue
             if key.startswith("node_"):
                 # attributes of first-order nodes have no counterpart in the event graph
@@ -196,16 +198,16 @@ class EventGraph(Graph):
         Attributes of the temporal graph are propagated to the event graph as described in
         [`lift_attrs`][pathpyG.core.event_graph.EventGraph.lift_attrs]. The events are numbered in
         the order of their timestamps. This differs from the order in which `temporal_graph` stores them after
-        `shuffle_time` or after new timestamps were assigned. Values with one entry per event follow their
+        new timestamps were written into its `data`. Values with one entry per event follow their
         events: attributes with the prefix `edge_`, and attributes that the constructor of the temporal graph
         took for values of the events, such as `weight`. Any other attribute without a prefix belongs to
         the graph and is copied unchanged.
         """
         temporal_graph = temporal_graph._in_time_order()
         ho_index = cls.build_edge_index(temporal_graph, delta)
-        m = temporal_graph.data.time.size(0)  # number of events (== number of first-order edges)
+        m = temporal_graph.data.edge_time.size(0)  # number of events (== number of first-order edges)
         node_sequence = temporal_graph.data.edge_index.as_tensor().t().contiguous()  # [m, 2]
-        node_time = temporal_graph.data.time.clone()  # [m]
+        node_time = temporal_graph.data.edge_time.clone()  # [m]
 
         # Build an event mapping with IDs of the form "a->b@t" for each edge node
         node_ids = {i: temporal_graph.mapping.to_id(i) for i in torch.unique(node_sequence).tolist()}
@@ -230,7 +232,12 @@ class EventGraph(Graph):
         )
 
         # Attach a clone of the temporal graph since we already have it
-        event_graph._temporal_graph = TemporalGraph(temporal_graph.data.clone(), mapping=temporal_graph.mapping)
+        clone = TemporalGraph(temporal_graph.data.clone(), mapping=temporal_graph.mapping)
+        for key, value in temporal_graph.data:
+            # the clone of a window has to know as well which values belong to the whole graph
+            clone._take_over_notes(key, temporal_graph, value)
+        event_graph._temporal_graph = clone
+        event_graph._has_event_weights = "edge_weight" in temporal_graph.data
 
         return event_graph
 
@@ -260,16 +267,38 @@ class EventGraph(Graph):
     def to_temporal_graph(self) -> TemporalGraph:
         """Return the underlying temporal graph, reconstructing it if necessary."""
         if self._temporal_graph is None:
-            edge_index = self.data.node_sequence.t().contiguous()  # [2, num_events]
-            self._temporal_graph = TemporalGraph(
-                Data(
-                    edge_index=edge_index,
-                    time=self.data.node_time.clone(),
-                    num_nodes=self.n_first_order,
-                ),
-                mapping=self.first_order_mapping,
-            )
+            self._temporal_graph = self._build_temporal_graph()
         return self._temporal_graph
+
+    def _build_temporal_graph(self, **edge_attrs: Any) -> TemporalGraph:
+        """Return a new temporal graph of the events that this event graph holds, sorted by time.
+
+        `to_temporal_graph` returns an object that the caller can change, so code that combines the events with the
+        edges of this graph takes them from here.
+
+        Args:
+            edge_attrs: Edge attributes with one value per event, in the order of the events of this graph.
+        """
+        return TemporalGraph(
+            Data(
+                edge_index=self.data.node_sequence.t().contiguous(),  # [2, num_events]
+                edge_time=self.data.node_time.clone(),
+                num_nodes=self.n_first_order,
+                **edge_attrs,
+            ),
+            mapping=self.first_order_mapping,
+        )
+
+    def _event_weights(self) -> dict[str, Any]:
+        """Return the weights that the events had in a temporal graph as an edge attribute, or nothing.
+
+        Any other attribute with the name `node_weight` does not count as weights of the events.
+        """
+        has_weights = self.__dict__.get("_has_event_weights")
+        if has_weights is None:
+            # an event graph that was pickled by an earlier version, which took the weights from the temporal graph
+            has_weights = self._temporal_graph is not None and "edge_weight" in self._temporal_graph.data
+        return {"edge_weight": self.data["node_weight"]} if has_weights and "node_weight" in self.data else {}
 
     def _edge_index_in_time_order(self) -> torch.Tensor:
         """Return the edge index for the events as `to_temporal_graph` numbers them, by their timestamps.
@@ -277,7 +306,7 @@ class EventGraph(Graph):
         The events of an event graph that is constructed from a `Data` object can have any order.
         """
         edge_index, time = self.data.edge_index.as_tensor(), self.data.node_time
-        if bool((time[:-1] <= time[1:]).all()):
+        if _is_in_time_order(time):
             return edge_index
         position = edge_index.new_empty(self.n)
         position[torch.argsort(time, stable=True)] = torch.arange(self.n, device=position.device)

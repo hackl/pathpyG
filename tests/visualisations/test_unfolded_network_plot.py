@@ -196,7 +196,7 @@ class TestTimeUnfoldedNetworkPlotLayout:
         """Test that nodes appear at each time step in the unfolding."""
         plot = TimeUnfoldedNetworkPlot(self.tg, orientation="right")
         nodes = plot.data["nodes"]
-        assert len(nodes) == self.tg.n * (self.tg.data.time.max() + 2)
+        assert len(nodes) == self.tg.n * (self.tg.data.edge_time.max() + 2)
 
 
 class TestTimeUnfoldedNetworkPlotConfig:

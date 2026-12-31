@@ -3,7 +3,8 @@
 import numpy as _np
 import torch
 
-from pathpyG.core.graph import Graph, _as_tensor, _refuse_temporal_graph
+from pathpyG.core.base_graph import _as_tensor
+from pathpyG.core.graph import Graph, _refuse_temporal_graph
 
 
 def degree_sequence(graph: Graph, mode: str = "total") -> torch.Tensor:

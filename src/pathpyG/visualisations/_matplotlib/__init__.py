@@ -39,7 +39,7 @@ tedges = [
 t = pp.TemporalGraph.from_edge_list(tedges)
 
 # Create temporal plot and display inline
-node_opacity = {(node_id, time): 0.1 for node_id in t.nodes for time in range(t.data.time.max().item() + 2)}
+node_opacity = {(node_id, time): 0.1 for node_id in t.nodes for time in range(t.data.edge_time.max().item() + 2)}
 node_opacity.update({(source_id, time): 1.0 for source_id, target_id, time in t.temporal_edges})
 node_opacity.update({(target_id, time+1): 1.0 for source_id, target_id, time in t.temporal_edges})
 pp.plot(t, backend="matplotlib", kind="unfolded", node_size=12, node_opacity=node_opacity)

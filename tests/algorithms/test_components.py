@@ -5,7 +5,7 @@ import pytest
 import torch
 from torch_geometric.data import Data
 
-from pathpyG import HigherOrderGraph, IndexMap
+from pathpyG import HigherOrderGraph, IndexMap, TemporalGraph
 from pathpyG.algorithms import connected_components, largest_connected_component
 from pathpyG.core.graph import Graph
 
@@ -160,6 +160,50 @@ def test_lcc_leaves_out_labelled_pairs_of_nodes():
     # node 3 is not in the component; there are as many pairs as edges
     data = Data(edge_index=torch.tensor([[0, 1], [1, 2]]), num_nodes=4, edge_label_index=torch.tensor([[0, 1], [3, 3]]))
     assert largest_connected_component(Graph(data)).edge_attrs() == []
+
+
+@pytest.mark.parametrize("to_values", [torch.tensor, _np.array], ids=["tensor", "array"])
+def test_lcc_of_a_component_cuts_its_columns(to_values):
+    """The first component has as many edges as the attribute has rows, so the shape does not tell the edges."""
+    t = TemporalGraph.from_edge_list([("a", "b", 1), ("b", "a", 2), ("b", "c", 3), ("d", "e", 4)])
+    t.data["edge_c_index"] = to_values([[1, 2, 3, 4], [10, 20, 30, 40], [100, 200, 300, 400]])
+    graph = t.to_time_aggregated_graph(edge_reduce={"edge_c_index": "sum"})
+    weak = largest_connected_component(graph, connection="weak")
+    assert weak.edges == [("a", "b"), ("b", "a"), ("b", "c")]
+    assert weak["edge_c_index"].tolist() == [[1, 2, 3], [10, 20, 30], [100, 200, 300]]
+    strong = largest_connected_component(weak, connection="strong")
+    assert strong.edges == [("a", "b"), ("b", "a")]
+    assert strong["edge_c_index"].tolist() == [[1, 2], [10, 20], [100, 200]]
+
+
+@pytest.mark.parametrize("to_values", [torch.tensor, _np.array], ids=["tensor", "array"])
+def test_lcc_of_a_component_cuts_its_rows(to_values):
+    """An attribute with one row per edge keeps its columns, also if it replaces one with a column per edge."""
+    graph = Graph.from_edge_list([("a", "b"), ("b", "a"), ("b", "c"), ("d", "e")])
+    graph["edge_c_index"] = to_values([[1, 10, 100], [2, 20, 200], [3, 30, 300], [4, 40, 400]])
+    weak = largest_connected_component(graph, connection="weak")
+    assert weak["edge_c_index"].tolist() == [[1, 10, 100], [2, 20, 200], [3, 30, 300]]
+    strong = largest_connected_component(weak, connection="strong")
+    assert strong["edge_c_index"].tolist() == [[1, 10, 100], [2, 20, 200]]
+
+    graph.data["edge_c_index"] = to_values([[1, 2, 3, 4], [10, 20, 30, 40], [100, 200, 300, 400]])
+    weak = largest_connected_component(graph, connection="weak")
+    weak["edge_c_index"] = to_values([[1, 10, 100], [2, 20, 200], [3, 30, 300]])
+    strong = largest_connected_component(weak, connection="strong")
+    assert strong["edge_c_index"].tolist() == [[1, 10, 100], [2, 20, 200]]
+
+
+@pytest.mark.parametrize("to_values", [torch.tensor, _np.array], ids=["tensor", "array"])
+def test_lcc_sorts_the_columns_with_the_edges(to_values):
+    """The nodes are put into the order of their IDs, which changes the order of the edges."""
+    data = Data(edge_index=torch.tensor([[0, 1, 2, 3], [1, 2, 0, 4]]), num_nodes=5, edge_x=torch.tensor([1, 2, 3, 4]))
+    data["edge_c_index"] = to_values([[1, 2, 3, 4], [10, 20, 30, 40], [100, 200, 300, 400]])
+    data["edge_r_index"] = to_values([[1, 10, 100], [2, 20, 200], [3, 30, 300], [4, 40, 400]])
+    lcc = largest_connected_component(Graph(data, mapping=IndexMap(["c", "a", "b", "x", "y"])))
+    assert lcc.edges == [("a", "b"), ("b", "c"), ("c", "a")]
+    assert lcc["edge_x"].tolist() == [2, 3, 1]
+    assert lcc["edge_c_index"].tolist() == [[2, 3, 1], [20, 30, 10], [200, 300, 100]]
+    assert lcc["edge_r_index"].tolist() == [[2, 20, 200], [3, 30, 300], [1, 10, 100]]
 
 
 def test_lcc_has_64_bit_edge_index():

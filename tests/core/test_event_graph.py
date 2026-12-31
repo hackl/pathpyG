@@ -200,7 +200,7 @@ def test_to_temporal_graph_round_trip(event_graph, temporal_graph):
         rebuilt.data.edge_index.as_tensor(),
         temporal_graph.data.edge_index.as_tensor(),
     )
-    assert torch.equal(rebuilt.data.time, temporal_graph.data.time)
+    assert torch.equal(rebuilt.data.edge_time, temporal_graph.data.edge_time)
     assert rebuilt.n == temporal_graph.n
     for node in ("a", "b", "c", "d", "e"):
         assert rebuilt.mapping.to_idx(node) == temporal_graph.mapping.to_idx(node)
@@ -399,7 +399,7 @@ def test_construct_from_data_to_temporal_graph(event_data):
         tg.data.edge_index.as_tensor(),
         torch.tensor([[0, 1, 2, 1], [1, 2, 4, 3]]),
     )
-    assert tg.data.time.tolist() == [1, 2, 3, 5]
+    assert tg.data.edge_time.tolist() == [1, 2, 3, 5]
 
 
 def _enumerated_edge_index(temporal_graph: TemporalGraph, times: list[Decimal], delta: Decimal) -> list[list[int]]:
@@ -435,9 +435,9 @@ def test_build_edge_index_matches_enumeration(start, step, deltas, shuffled):
             times.sort()
         convert = int if Decimal(step) == 1 else float
         graph = TemporalGraph(
-            Data(edge_index=torch.randint(num_nodes, (2, num_events)), time=torch.arange(num_events), num_nodes=num_nodes)
+            Data(edge_index=torch.randint(num_nodes, (2, num_events)), edge_time=torch.arange(num_events), num_nodes=num_nodes)
         )
-        graph.data.time = torch.tensor([convert(t) for t in times], dtype=torch.long if convert is int else torch.double)
+        graph.data.edge_time = torch.tensor([convert(t) for t in times], dtype=torch.long if convert is int else torch.double)
 
         for delta in deltas:
             number = int(delta) if Decimal(delta) % 1 == 0 else float(delta)
@@ -484,7 +484,7 @@ def test_build_edge_index_with_large_timestamps_and_decimal_delta():
 def test_build_edge_index_with_unlimited_delta(dtype):
     """An infinite or very large `delta` connects an event with all later events at its target node."""
     time = torch.tensor([1_700_000_000, 1_800_000_000, 1_900_000_000], dtype=dtype)
-    graph = TemporalGraph(Data(edge_index=torch.tensor([[0, 1, 1], [1, 2, 0]]), time=time, num_nodes=3))
+    graph = TemporalGraph(Data(edge_index=torch.tensor([[0, 1, 1], [1, 2, 0]]), edge_time=time, num_nodes=3))
     for delta in (float("inf"), 10**15):
         assert EventGraph.build_edge_index(graph, delta=delta).tolist() == [[0, 0], [1, 2]]
 
@@ -498,7 +498,7 @@ def test_build_edge_index_without_events():
 
 def test_build_edge_index_rejects_too_large_graphs():
     """A graph whose sort key does not fit into an integer is rejected instead of being connected wrongly."""
-    data = Data(edge_index=torch.tensor([[0, 1], [1, 2**62]]), time=torch.tensor([1, 2]), num_nodes=3)
+    data = Data(edge_index=torch.tensor([[0, 1], [1, 2**62]]), edge_time=torch.tensor([1, 2]), num_nodes=3)
     graph = TemporalGraph.__new__(TemporalGraph)
     graph.data = data
     with pytest.raises(ValueError, match=r"too many nodes .* \(2 distinct timestamps\)"):
@@ -541,6 +541,80 @@ def test_shortest_paths_do_not_depend_on_the_returned_temporal_graph():
     shuffled_distances, shuffled_predecessors = event_graph.shortest_paths()
     assert shuffled_distances.tolist() == distances.tolist()
     assert shuffled_predecessors.tolist() == predecessors.tolist()
+
+
+@pytest.mark.parametrize("sequence", [torch.tensor, np.array])
+@pytest.mark.parametrize("is_weighted", [False, True])
+def test_models_do_not_depend_on_the_returned_temporal_graph(is_weighted, sequence):
+    """The layers follow the events and the weights of the event graph, whatever happens to its temporal graph."""
+    graph = TemporalGraph.from_edge_list([("a", "b", 1), ("b", "c", 2), ("c", "d", 3), ("d", "a", 4)])
+    if is_weighted:
+        graph.data["edge_weight"] = sequence([5.0, 2.0, 7.0, 3.0])
+    event_graph = EventGraph.from_temporal_graph(graph, delta=1)
+
+    def layers():
+        model = MultiOrderModel.from_event_graph(event_graph, max_order=3)
+        return {
+            order: (layer.edges, layer["edge_weight"].tolist(), layer["edge_num_walks"].tolist())
+            for order, layer in model.layers.items()
+            if order
+        }
+
+    expected = layers()
+    assert expected[2][0] == [(("a", "b"), ("b", "c")), (("b", "c"), ("c", "d")), (("c", "d"), ("d", "a"))]
+    assert expected[2][2] == ([5.0, 2.0, 7.0] if is_weighted else [1.0, 1.0, 1.0])
+    returned = event_graph.to_temporal_graph()
+    returned["edge_time"] = torch.tensor([4, 3, 2, 1])
+    assert layers() == expected
+    returned["edge_weight"] = torch.tensor([10.0, 20.0, 30.0, 40.0])
+    assert layers() == expected
+
+
+def _num_walks(event_graph):
+    """Return the weights of the walks of two events, once with a model and once with a single layer."""
+    model = MultiOrderModel.from_event_graph(event_graph, max_order=2)
+    layer = HigherOrderGraph.from_event_graph(event_graph, order=2)
+    return model.layers[2]["edge_num_walks"].tolist(), layer["edge_num_walks"].tolist()
+
+
+def test_every_event_counts_once_after_the_weights_are_removed():
+    graph = TemporalGraph.from_edge_list([("a", "b", 1), ("b", "c", 2), ("c", "d", 3)])
+    graph["edge_weight"] = torch.tensor([5.0, 2.0, 7.0])
+    event_graph = EventGraph.from_temporal_graph(graph, delta=1)
+    assert _num_walks(event_graph) == ([5.0, 2.0], [5.0, 2.0])
+    del event_graph.data["node_weight"]
+    assert _num_walks(event_graph) == ([1.0, 1.0], [1.0, 1.0])
+
+
+def test_weights_that_the_returned_temporal_graph_gets_later_do_not_count():
+    """The events had no weights, so a node attribute with the name `node_weight` does not become one."""
+    graph = TemporalGraph.from_edge_list([("a", "b", 1), ("b", "c", 2), ("c", "d", 3)])
+    event_graph = EventGraph.from_temporal_graph(graph, delta=1)
+    event_graph["node_weight"] = torch.tensor([5.0, 2.0, 7.0])
+    event_graph.to_temporal_graph()["edge_weight"] = torch.tensor([10.0, 20.0, 30.0])
+    assert _num_walks(event_graph) == ([1.0, 1.0], [1.0, 1.0])
+
+
+@pytest.mark.parametrize("is_weighted", [False, True])
+@pytest.mark.parametrize("has_temporal_graph", [False, True])
+def test_models_of_an_event_graph_pickled_by_an_earlier_version(has_temporal_graph, is_weighted):
+    """Such an event graph does not say whether its events have weights, but its temporal graph tells."""
+    graph = TemporalGraph.from_edge_list([("a", "b", 1), ("b", "c", 2), ("c", "d", 3)])
+    if is_weighted:
+        graph["edge_weight"] = torch.tensor([5.0, 2.0, 7.0])
+    event_graph = EventGraph.from_temporal_graph(graph, delta=1)
+    # a node attribute with this name does not come from the temporal graph
+    event_graph["node_weight"] = torch.tensor([5.0, 2.0, 7.0])
+    del event_graph._has_event_weights
+    if not has_temporal_graph:
+        event_graph._temporal_graph = None
+    expected = [5.0, 2.0] if is_weighted and has_temporal_graph else [1.0, 1.0]
+    for _ in range(2):
+        layer = MultiOrderModel.from_event_graph(event_graph, max_order=2).layers[2]
+        assert layer["edge_num_walks"].tolist() == expected
+        assert HigherOrderGraph.from_event_graph(event_graph, order=2)["edge_num_walks"].tolist() == expected
+        # the temporal graph that is created now has no weights either
+        event_graph.to_temporal_graph()
 
 
 @pytest.mark.parametrize("values", [np.array(["red"]), np.array([[1, 2]]), [7]], ids=["text", "row", "list"])

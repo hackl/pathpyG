@@ -108,7 +108,7 @@ def test_read_netzschleuder_graph_temporal():
     g = read_netzschleuder_graph(name="email_company", time_attr="time", multiedges=True)
     assert isinstance(g, TemporalGraph)
     assert g.n == 167
-    assert g.m == 82927
+    assert g.num_events == 82927
     assert g.start_time == 1262454010
     assert g.end_time == 1285884492
     assert "edge_weight" in g.edge_attrs()
@@ -143,7 +143,7 @@ def test_time_attr_that_is_no_column_is_refused(netzschleuder, time_attr):
     netzschleuder("# source, target, t, weight\n0, 1, 20, 3\n1, 2, 40, 5\n", "# index\n0\n1\n2\n")
     with pytest.raises(ValueError, match=rf"no attribute '{time_attr}'.*\['t', 'weight'\]"):
         read_netzschleuder_graph("data", time_attr=time_attr)
-    assert read_netzschleuder_graph("data", time_attr="t").data.time.tolist() == [20, 40]
+    assert read_netzschleuder_graph("data", time_attr="t").data.edge_time.tolist() == [20, 40]
 
 
 def test_attributes_with_the_name_of_a_column_that_the_graph_needs_are_named(netzschleuder):
@@ -155,6 +155,13 @@ def test_attributes_with_the_name_of_a_column_that_the_graph_needs_are_named(net
     netzschleuder("# source, target, w\n0, 1, 20\n", "# index\n0\n1\n")
     with pytest.raises(ValueError, match="columns 'target' and 'w' would both be read as the column 'w'"):
         read_netzschleuder_graph("data")
+
+
+def test_second_attribute_with_times_is_refused(netzschleuder):
+    netzschleuder("# source, target, stamp, time\n0, 1, 20, 3\n1, 2, 40, 5\n", "# index\n0\n1\n2\n")
+    with pytest.raises(ValueError, match="column 'time' would replace 'edge_time'"):
+        read_netzschleuder_graph("data", time_attr="stamp")
+    assert read_netzschleuder_graph("data")["edge_time"].tolist() == [3, 5]
 
 
 NODES = "# index, name\n0, zero\n1, one\n2, two\n3, three\n4, four\n"

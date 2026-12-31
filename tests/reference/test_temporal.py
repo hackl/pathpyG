@@ -69,7 +69,7 @@ UNIQUE_DIRECTED = [spec for spec in UNIQUE if spec.directed]
 DIFFERENT_TIMES = [
     spec for spec in DIRECTED if spec.events and len({time for _, _, time in spec.events}) == len(spec.events)
 ]
-KEEP_DIRECTION = ("get_window", "to_static_graph", "weighted to_static_graph", "sum")
+KEEP_DIRECTION = ("get_window", "to_time_aggregated_graph", "sum")
 
 RUNS: dict[str, list[Any]] = {
     # construction and size
@@ -107,7 +107,6 @@ RUNS: dict[str, list[Any]] = {
     "static empty window": ALL,
     "weighted static": ALL,
     "weighted static window": WITH_EVENTS,
-    "rolling windows": WITH_EVENTS,
     "rolling windows weighted": WITH_EVENTS,
     "rolling windows twice": WITH_EVENTS,
     **{f"direction after {operation}": UNDIRECTED for operation in KEEP_DIRECTION},
@@ -153,8 +152,6 @@ RUNS: dict[str, list[Any]] = {
 
 ########################################################################################
 # Known errors of pathpyG
-#
-# Undecided conventions are not listed: where the oracle knows several readings, the test accepts each.
 ########################################################################################
 
 
@@ -176,13 +173,7 @@ def _known(reason: str, measures: str, names: str = "", all_but: str | None = No
 
 
 KNOWN_FAILURES: KnownFailures = {
-    **_known("0.3.3 block 1: RollingTimeWindow is empty on a second iteration", "rolling windows twice", all_but=""),
     # ---- 0.3.3
-    **_known(
-        "0.3.3 block 1: printing a temporal graph without events crashes (RuntimeError)",
-        "summary",
-        "t_no_events t_one_node",
-    ),
     **_known("0.3.3 block 1: from_edge_list refuses a generator (TypeError)", "events from generator", "t_chain"),
     **_known(
         "0.3.3 block 3: temporal_clusters pairs walk ends by position and misses matches in the same cluster",
@@ -232,18 +223,6 @@ def shuffled(spec: TemporalSpec, seed: int) -> TemporalSpec:
     The events of an undirected temporal graph contain both directions already.
     """
     return replace(spec, events=tuple(adapter.temporal_events(spec, seed)), directed=True)
-
-
-def assert_one_of(found: Any, readings: dict[str, Any]) -> None:
-    """Check a result that depends on an undecided convention: it must follow one reading throughout."""
-    for expected in readings.values():
-        try:
-            assert_same(found, expected)
-        except AssertionError:
-            continue
-        return
-    name, expected = next(iter(readings.items()))
-    assert_same(found, expected, where=f"no reading fits, compared with {name!r}")
 
 
 ########################################################################################
@@ -387,10 +366,8 @@ def test_set_attribute_after_to_undirected(spec):
 
 
 @run("static attributes")
-def test_to_static_graph_keeps_node_attributes(spec):
-    for weighted in (False, True):
-        values = adapter.static_node_values(spec, node_values(spec), weighted)
-        assert_same(values, node_values(spec), where=f"weighted={weighted}")
+def test_time_aggregated_graph_keeps_node_attributes(spec):
+    assert_same(adapter.aggregated_node_values(spec, node_values(spec)), node_values(spec))
 
 
 @run("event graph attributes")
@@ -487,35 +464,18 @@ def test_weighted_static_graph_of_window(spec):
 )
 def test_undirected_stays_undirected(operation, spec):
     contacts = [frozenset(event[:2]) for event in spec.events]
-    number = {"sum": 2 * len(contacts), "weighted to_static_graph": len(set(contacts))}.get(operation, len(contacts))
+    number = {"sum": 2 * len(contacts), "to_time_aggregated_graph": len(set(contacts))}.get(operation, len(contacts))
     assert_same(adapter.direction_after(spec, operation), {"undirected": True, "m": number})
-
-
-def assert_rolling_windows(spec: TemporalSpec, static_graph: Any, weighted: bool) -> None:
-    """Compare the windows and their static graphs. The end of the analysis is not decided, see the oracle."""
-    sizes = [(1, 1), (2, 1), (3, 2)]
-    found = {(size, step): adapter.rolling_window_graphs(spec, size, step, weighted) for size, step in sizes}
-    readings = {
-        end: {
-            (size, step): [
-                {"window": window, **static_graph(spec, *window)}
-                for window in oracle.rolling_windows(spec, size, step, end)
-            ]
-            for size, step in sizes
-        }
-        for end in oracle.ROLLING_ENDS
-    }
-    assert_one_of(found, readings)
-
-
-@run("rolling windows")
-def test_rolling_windows(spec):
-    assert_rolling_windows(spec, oracle.static_graph, weighted=False)
 
 
 @run("rolling windows weighted")
 def test_rolling_windows_weighted(spec):
-    assert_rolling_windows(spec, oracle.weighted_static_graph, weighted=True)
+    for size, step in [(1, 1), (2, 1), (3, 2)]:
+        expected = [
+            {"window": window, **oracle.weighted_static_graph(spec, *window)}
+            for window in oracle.rolling_windows(spec, size, step)
+        ]
+        assert_same(adapter.rolling_window_graphs(spec, size, step), expected, where=f"size {size}, step {step}")
 
 
 @run("rolling windows twice")

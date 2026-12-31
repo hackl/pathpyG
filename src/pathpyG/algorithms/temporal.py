@@ -12,8 +12,9 @@ from scipy.sparse.csgraph import dijkstra
 from torch_geometric.data import Data
 from torch_geometric.utils import cumsum
 
+from pathpyG.core.base_graph import _stacklevel_of_caller
 from pathpyG.core.event_graph import EventGraph
-from pathpyG.core.graph import Graph, _stacklevel_of_caller
+from pathpyG.core.graph import Graph
 from pathpyG.core.path_data import PathData
 from pathpyG.core.temporal_graph import TemporalGraph
 from pathpyG.utils import to_numpy
@@ -44,7 +45,7 @@ def temporal_shortest_paths(
         temporal_graph = TemporalGraph(
             Data(
                 edge_index=event_graph.data.node_sequence.t(),
-                time=event_graph.data.node_time,
+                edge_time=event_graph.data.node_time,
                 num_nodes=event_graph.n_first_order,
             )
         )

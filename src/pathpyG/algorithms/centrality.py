@@ -23,7 +23,7 @@ Example:
     bw_t = pp.algorithms.centrality.temporal_betweenness_centrality(g, delta=1)
     cl_t = pp.algorithms.centrality.temporal_closeness_centrality(g, delta=1)
 
-    static_graph = g.to_static_graph()
+    static_graph = g.to_time_aggregated_graph()
     bw_s = pp.algorithms.centrality.betweenness_centrality(static_graph)
     bw_s = pp.algorithms.centrality.closeness_centrality(static_graph)
     ```
@@ -34,8 +34,9 @@ raise a `TypeError` for a temporal graph.
 Centralities that this module does not define, such as `degree_centrality` or `katz_centrality`, are computed
 by the `networkx` function of the same name. For these functions:
 
-- Parallel edges are merged, and the call warns about it. `Graph.degrees()` counts each of them. Note that
-  `TemporalGraph.to_static_graph()` returns a graph with parallel edges by default, one for each event.
+- Parallel edges are merged, and the call warns about it. `Graph.degrees()` counts each of them. The result of
+  `TemporalGraph.to_time_aggregated_graph()` has no parallel edges. Its edge attribute `edge_count` holds the number
+  of events of each edge.
 - An undirected graph is passed on as an undirected graph. In `degree_centrality`, `networkx` counts an
   undirected self-loop twice, while `Graph.degrees()` counts it once.
 - An edge attribute is passed on if the call names it, for example `distance="edge_weight"`. If parallel edges
@@ -58,8 +59,9 @@ from torch_geometric.utils import to_networkx
 from tqdm import tqdm
 
 from pathpyG.algorithms.temporal import temporal_shortest_paths
+from pathpyG.core.base_graph import _as_tensor, _stacklevel_of_caller
 from pathpyG.core.event_graph import EventGraph
-from pathpyG.core.graph import Graph, _as_tensor, _refuse_temporal_graph, _stacklevel_of_caller
+from pathpyG.core.graph import Graph, _refuse_temporal_graph
 from pathpyG.core.path_data import PathData
 from pathpyG.core.temporal_graph import TemporalGraph
 from pathpyG.utils import to_numpy

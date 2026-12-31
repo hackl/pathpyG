@@ -10,6 +10,7 @@ from pprint import pformat
 from typing import TYPE_CHECKING, Any, List, Optional, Union
 
 import numpy as np
+import pandas as pd
 import torch
 import torch_geometric
 import torch_geometric.utils
@@ -53,6 +54,69 @@ def _to_device(value: Any, device: torch.device | str) -> Any:
     return value
 
 
+def _as_tensor(edge_index: torch.Tensor) -> torch.Tensor:
+    """Return a plain tensor view of an edge index that may be a `torch_geometric.EdgeIndex`."""
+    return edge_index.as_tensor() if isinstance(edge_index, EdgeIndex) else edge_index
+
+
+def _stacklevel_of_caller() -> int:
+    """Return the `stacklevel` for a warning, so that it points at the line outside of pathpyG that caused it.
+
+    A user can reach the code that warns directly or through other functions of pathpyG, for example through the
+    constructor of a subclass. The number is valid in the function that calls this one.
+    """
+    level, frame = 1, sys._getframe(1)
+    while frame.f_back is not None and frame.f_globals.get("__name__", "").partition(".")[0] == "pathpyG":
+        level, frame = level + 1, frame.f_back
+    return level
+
+
+def _take(values: Any, index: torch.Tensor, dim: int = 0) -> Any:
+    """Return the values at the given positions of a tensor, an array, a list, a tuple or a pandas object.
+
+    Args:
+        values: values of an attribute
+        index: positions of the values to return, in this order
+        dim: dimension of a tensor or an array that `index` refers to
+    """
+    if isinstance(values, list) and type(values) is not list:
+        entries = [values[i] for i in index.tolist()]
+        try:
+            taken = type(values)(entries)
+        except Exception:
+            taken = None
+        if taken is None or len(taken) != len(entries):
+            # the constructor of the subclass takes other arguments, which a copy of the object holds
+            taken = copy(values)
+            taken[:] = entries
+        return taken
+    if isinstance(values, (list, tuple)):
+        return type(values)(values[i] for i in index.tolist())
+    if isinstance(values, np.ndarray):
+        return np.take(values, to_numpy(index), axis=dim)
+    if isinstance(values, torch.Tensor):
+        return values.index_select(dim, index)
+    if isinstance(values, (pd.Index, pd.Series, pd.DataFrame)):
+        taken = values.take(to_numpy(index))
+        if not isinstance(values, pd.Index) and values.index.equals(pd.RangeIndex(len(values))):
+            # these labels are the positions of the rows, and pandas looks up a number in the labels
+            taken = taken.reset_index(drop=True)
+        return taken
+    # any other container that PyG accepts, such as a `TensorFrame`, has one row per value
+    return values[index]
+
+
+def _num_entries(values: Any) -> int | None:
+    """Return the number of rows of a tensor or an array, or of values in a list or a tuple."""
+    if isinstance(values, np.ndarray):
+        # an array without a dimension is a single number and has no entries
+        return values.shape[0] if values.ndim > 0 else None
+    # a named tuple or a `torch.Size` is a single value and no container of the values of the nodes or edges
+    if isinstance(values, list) or type(values) is tuple:
+        return len(values)
+    return values.size(0)
+
+
 def _of_aggregated(call: str) -> str:
     """Return the text for a member that only the static graph has, with the call on the aggregated graph of `t`."""
     return f"Use t.to_time_aggregated_graph(){call} instead."
@@ -71,6 +135,10 @@ _REMOVED_NAMES: dict[str, dict[str, str]] = {
         "laplacian": _of_aggregated('.laplacian(edge_attr="edge_count")'),
         "transition_probabilities": _of_aggregated('.transition_probabilities(edge_attr="edge_count")'),
         "to_weighted_graph": _of_aggregated(""),
+        "to_static_graph": (
+            "Use t.to_time_aggregated_graph() instead, and t.get_window(start, end).to_time_aggregated_graph() for a "
+            "time window."
+        ),
         "from_edge_index": (
             "Use pp.TemporalGraph(Data(edge_index=edge_index, edge_time=times, num_nodes=n)) instead."
         ),
@@ -111,6 +179,16 @@ class BaseGraph(ABC):
     # by `node_attrs()` and are not accepted by a plain `Graph`.
     _internal_node_attrs: frozenset[str] = frozenset()
 
+    # The attributes that an operation copied to this graph as values of the whole graph. They remain such values as
+    # long as they are not replaced, also if their length equals the number of edges. The dictionary is never changed
+    # in place, because this one belongs to the class.
+    _copied_values: dict[str, Any] = {}
+
+    # For each attribute that an operation cut to a part of the edges, the value and its dimension with one entry per
+    # edge. The value may have as many rows as columns by chance, so its shape does not tell this dimension. The entry
+    # counts as long as the value is not replaced. The dictionary is never changed in place, like the one above.
+    _known_edge_dims: dict[str, tuple[Any, int]] = {}
+
     # Names of the tensors that a subclass stores on the graph itself and not in `data`.
     _index_tensors: tuple[str, ...] = ()
 
@@ -146,6 +224,18 @@ class BaseGraph(ABC):
             # error is evaluated a second time.
             return super().__getattribute__(name)
 
+    def __copy__(self) -> Self:
+        """Return a shallow copy, which has its own data object but shares the tensors in it with this graph.
+
+        Attributes that are assigned to the copy do not reach this graph, and the other way round. A write into a
+        shared tensor, such as `g["edge_x", v, w] = value`, reaches both. `copy.deepcopy` copies the tensors as well.
+        """
+        graph = object.__new__(type(self))
+        graph.__dict__.update(self.__dict__)
+        # the two graphs also remember their lookups separately, and these refer to the edges in `data`
+        graph.data = copy(self.data)
+        return graph
+
     @abstractmethod
     def to_undirected(self) -> BaseGraph:
         """Return an undirected version of this graph."""
@@ -179,7 +269,9 @@ class BaseGraph(ABC):
         """Move every tensor in `data` to the given device, whatever the name of its attribute."""
         edge_index = self.data.edge_index
         for attr in self.data.keys():
-            self.data[attr] = _to_device(self.data[attr], device)
+            value = self.data[attr]
+            self.data[attr] = _to_device(value, device)
+            self._take_over_notes(attr, self, value)
         if isinstance(edge_index, EdgeIndex) and not isinstance(self.data.edge_index, EdgeIndex):
             # in `torch.inference_mode`, PyG returns the moved edge index as a plain tensor
             self.data.edge_index = EdgeIndex(
@@ -188,6 +280,23 @@ class BaseGraph(ABC):
                 sort_order=edge_index.sort_order,
                 is_undirected=edge_index.is_undirected,
             )
+
+    def _take_over_notes(self, name: str, graph: BaseGraph, value: Any) -> None:
+        """Note about an attribute of this graph what `graph` has noted about the value that it is a copy of.
+
+        The notes say that an operation copied the value as one of the whole graph, or in which dimension it cut the
+        value to its edges. They count for one object only, so a moved or cloned value needs notes of its own.
+
+        Args:
+            name: Name of the attribute, which this graph has.
+            graph: The graph that has the notes. It can be this graph.
+            value: The value of the attribute in `graph` before it was moved or cloned.
+        """
+        if graph._copied_values.get(name) is value:
+            self._copied_values = {**self._copied_values, name: self.data[name]}
+        known_value, dim = graph._known_edge_dims.get(name, (None, 0))
+        if known_value is value:
+            self._known_edge_dims = {**self._known_edge_dims, name: (self.data[name], dim)}
 
     def node_attrs(self) -> List[str]:
         """Return a list of node attributes.
@@ -210,7 +319,8 @@ class BaseGraph(ABC):
         """Return a list of edge attributes.
 
         This method returns a list containing the names of all edge-level attributes,
-        ignoring the special `edge_index` attribute.
+        ignoring the special `edge_index` attribute. For a [`TemporalGraph`][pathpyG.TemporalGraph], the list
+        contains `edge_time`, the timestamps of the events.
 
         Returns:
             list: list of edge attributes, in the order in which they were added
@@ -263,15 +373,19 @@ class BaseGraph(ABC):
 
         Args:
             key: name of attribute to be stored, or a tuple of the name of a node attribute and a node
-            val: value of attribute
+            val: value of attribute. For a whole attribute with the prefix `node_` or `edge_`, this is a tensor, a
+                numpy array, a list or a tuple with one entry per node or per stored edge.
+
+        Raises:
+            ValueError: If the number of entries differs from the number of nodes or of stored edges.
         """
         if not isinstance(key, tuple):
             if key.startswith("node_"):
-                if val.size(0) != self.n:
+                if _num_entries(val) != self.n:
                     raise ValueError("Attribute must have same length as number of nodes")
             elif key.startswith("edge_"):
                 # an undirected edge is stored in both directions, so this is not `m`
-                if val.size(0) != self.data.edge_index.size(1):
+                if _num_entries(val) != self.data.edge_index.size(1):
                     raise ValueError("Attribute must have same length as number of edges")
             self.data[key] = val
         elif key[0] == "edge_index":
@@ -333,11 +447,18 @@ class BaseGraph(ABC):
         """Return the dimension in which an attribute has one entry per stored edge, or None if it has none.
 
         The stored edges of a temporal graph are its events. The size decides, as in PyG, so that this is also a
-        dimension for a node attribute if the graph has as many nodes as stored edges.
+        dimension for a node attribute if the graph has as many nodes as stored edges. What an operation has noted
+        about the value comes first: a value of the whole graph has no such dimension, and a value that was cut to
+        these edges keeps the one in which it was cut.
         """
         value = self.data[name]
+        if self._copied_values.get(name) is value:
+            return None
         # not `data.num_edges`, because `data` can hold an attribute of this name with another number
         num_edges = self.data.edge_index.size(1)
+        known_value, known_dim = self._known_edge_dims.get(name, (None, 0))
+        if known_value is not None and known_value is value and value.shape[known_dim] == num_edges:
+            return known_dim
         if isinstance(value, (torch.Tensor, np.ndarray)) and value.ndim > 0:
             # PyG looks at the last dimension if the name contains "index", also if there is one row per edge. The two
             # rows of an `edge_label_index` are the sources and the targets of node pairs, also if there are two edges.
@@ -353,6 +474,24 @@ class BaseGraph(ABC):
                 return 0
         return None
 
+    def _data_for_sum(self) -> Data:
+        """Return a copy of the data that can be joined with those of another graph.
+
+        PyG joins only data with the same attributes, so the copy always has the number of nodes. The values of the
+        whole graph that an operation copied to this one are left out: PyG would append one to the other, or raise an
+        error if they are neither tensors nor lists.
+        """
+        data = self.data.clone()
+        data.num_nodes = self.n
+        for name, value in self._copied_values.items():
+            if name in self.data and self.data[name] is value and self._is_left_out_of_sums(name):
+                del data[name]
+        return data
+
+    def _is_left_out_of_sums(self, name: str) -> bool:
+        """Return whether a sum leaves out an attribute that an operation copied to this graph."""
+        return True
+
     def _add_data(self, other: BaseGraph, reduce: str = "sum") -> tuple[Data, IndexMap]:
         """Combine the data of this graph with that of `other`, remapping node indices to a joint mapping.
 
@@ -363,10 +502,10 @@ class BaseGraph(ABC):
         Returns:
             The combined `Data` object and the joint `IndexMap`.
         """
-        d1 = self.data.clone()
+        d1 = self._data_for_sum()
         m1 = self.mapping
 
-        d2 = other.data.clone()
+        d2 = other._data_for_sum()
         m2 = other.mapping
 
         nodes = np.concatenate([m1.to_ids(np.arange(self.n)), m2.to_ids(np.arange(other.n))])

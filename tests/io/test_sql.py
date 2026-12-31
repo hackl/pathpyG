@@ -55,8 +55,8 @@ class TestReadSql:
 
         assert len(g.nodes) == 3
         assert len(g.temporal_edges) == 3
-        assert "time" in g.data
-        assert g.data["time"].tolist() == [0, 10, 25]
+        assert "edge_time" in g.data
+        assert g.data["edge_time"].tolist() == [0, 10, 25]
 
     def test_read_sql_with_node_table(self, tmp_path):
         """Test reading graph with node attributes from separate node table."""
@@ -141,6 +141,18 @@ class TestReadSql:
         for time_name in (None, "time"):
             with pytest.raises(ValueError, match="column 'index' would replace 'edge_index'"):
                 read_sql(str(db_path), time_name=time_name)
+
+    def test_read_sql_second_column_of_times_is_refused(self, tmp_path):
+        """Test that a column `time` beside the column with the timestamps does not replace them."""
+        db_path = tmp_path / "test.db"
+        table = pd.DataFrame({"source": ["A", "B"], "target": ["B", "C"], "stamp": [3, 1], "time": [10, 20]})
+        with closing(sqlite3.connect(db_path)) as conn:
+            table.to_sql("edges", conn, index=False)
+
+        with pytest.raises(ValueError, match="column 'time' would replace 'edge_time'"):
+            read_sql(str(db_path), time_name="stamp")
+        # without timestamps, it is an attribute of the edges
+        assert read_sql(str(db_path))["edge_time"].tolist() == [10, 20]
 
     def test_read_sql_column_of_mixed_numbers_is_refused(self, tmp_path):
         """Test that a number with decimals is not cut off in a column without a type that starts with a text."""

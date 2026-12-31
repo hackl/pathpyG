@@ -4,10 +4,10 @@ import pytest
 
 
 @pytest.mark.gpu
-def test_to_static_graph(long_temporal_graph, gpu):
+def test_to_time_aggregated_graph(long_temporal_graph, gpu):
     long_temporal_graph.to(gpu)
 
-    g = long_temporal_graph.to_static_graph(True)
+    g = long_temporal_graph.to_time_aggregated_graph()
     assert g.n == long_temporal_graph.n
     assert g.m == 17
     assert g.data.edge_index.device == gpu

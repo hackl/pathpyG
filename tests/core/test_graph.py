@@ -225,7 +225,7 @@ def test_sum_of_temporal_graphs_keeps_times_with_edges():
 
 def unsorted_temporal_graph(events, **attributes):
     source, target, time = zip(*events)
-    data = Data(edge_index=torch.tensor([source, target]), time=torch.tensor(time), num_nodes=3, **attributes)
+    data = Data(edge_index=torch.tensor([source, target]), edge_time=torch.tensor(time), num_nodes=3, **attributes)
     return TemporalGraph(data, mapping=IndexMap(["a", "b", "c"]))
 
 
@@ -238,9 +238,9 @@ def test_sum_of_temporal_graphs_reorders_all_attrs_once(last):
     with no_warning():
         g = t1 + t2
     assert g.temporal_edges == [("c", "a", 1), ("a", "b", 2), ("b", "c", 3), ("a", "b", 5)][: 3 + len(last)]
-    assert g["edge_x"].tolist() == [10 * t for t in g["time"].tolist()]
-    assert g["edge_list"] == [str(t) for t in g["time"].tolist()]
-    assert set(g.data.keys()) == {"edge_index", "num_nodes", "time", "edge_list", "edge_x"}
+    assert g["edge_x"].tolist() == [10 * t for t in g["edge_time"].tolist()]
+    assert g["edge_list"] == [str(t) for t in g["edge_time"].tolist()]
+    assert set(g.data.keys()) == {"edge_index", "num_nodes", "edge_time", "edge_list", "edge_x"}
 
 
 def test_sum_of_temporal_graphs_reorders_attrs_without_prefix():
@@ -268,7 +268,7 @@ def test_sum_of_temporal_graphs_reorders_attrs_without_prefix_if_there_are_as_ma
 def temporal_graph_with_weight(events, assign=True):
     """Return a temporal graph of the nodes in `events`, whose attribute `weight` is ten times the timestamp."""
     graph = TemporalGraph.from_edge_list(events)
-    weight = 10 * graph.data.time
+    weight = 10 * graph.data.edge_time
     if assign:
         graph["weight"] = weight
         return graph
@@ -293,8 +293,8 @@ def test_sum_of_temporal_graphs_keeps_weights_with_events_if_one_graph_tells(fir
         sums = [t1 + t2, t2 + t1]
     for g in sums:
         assert g.n == g.num_events
-        assert g["time"].tolist() == sorted(g["time"].tolist())
-        assert g["weight"].tolist() == [10 * time for time in g["time"].tolist()]
+        assert g["edge_time"].tolist() == sorted(g["edge_time"].tolist())
+        assert g["weight"].tolist() == [10 * time for time in g["edge_time"].tolist()]
 
 
 def test_sum_of_temporal_graphs_warns_if_values_can_belong_to_nodes():
@@ -332,7 +332,7 @@ def test_sum_of_temporal_graphs_is_known_as_a_summand():
     t = unsorted_temporal_graph([(2, 0, 4), (0, 1, 2)], weight=torch.tensor([40, 20]))
     t += unsorted_temporal_graph([(1, 2, 3)], weight=torch.tensor([30]))
     # with one event and four nodes, or with as many nodes as events
-    loop = Data(edge_index=torch.tensor([[0], [0]]), time=torch.tensor([1]), num_nodes=1, weight=torch.tensor([10]))
+    loop = Data(edge_index=torch.tensor([[0], [0]]), edge_time=torch.tensor([1]), num_nodes=1, weight=torch.tensor([10]))
     for last in (temporal_graph_with_weight([("d", "a", 1)]), TemporalGraph(loop, mapping=IndexMap(["d"]))):
         with no_warning():
             g = t + last
@@ -355,14 +355,14 @@ def test_sum_of_temporal_graphs_sorts_values_in_the_last_dimension(assign, num_e
     # also if the sum has two events and the attribute two rows
     def graph(events):
         t = TemporalGraph.from_edge_list(events, mapping=IndexMap(["a", "b", "c", "d"]))
-        pairs = torch.stack([t.data.time, 10 * t.data.time])
+        pairs = torch.stack([t.data.edge_time, 10 * t.data.edge_time])
         if assign:
             t["pair_index"] = pairs
             return t
         return TemporalGraph(Data(**t.data.to_dict(), pair_index=pairs), mapping=t.mapping)
 
     g = graph([("a", "b", 3), ("b", "c", 4), ("b", "d", 5)][:num_events]) + graph([("c", "d", 1)])
-    times = g.data.time.tolist()
+    times = g.data.edge_time.tolist()
     assert times == [1, 3, 4, 5][: num_events + 1]
     assert g["pair_index"].tolist() == [times, [10 * time for time in times]]
 
@@ -371,7 +371,7 @@ def _temporal_graph_with(times, name, values, num_nodes=4):
     """Return a temporal graph with one event per timestamp, in the given order, and an attribute."""
     num_events = len(times)
     edge_index = torch.stack([torch.arange(num_events), torch.arange(1, num_events + 1)]) % num_nodes
-    return TemporalGraph(Data(edge_index=edge_index, time=torch.tensor(times), num_nodes=num_nodes, **{name: values}))
+    return TemporalGraph(Data(edge_index=edge_index, edge_time=torch.tensor(times), num_nodes=num_nodes, **{name: values}))
 
 
 @pytest.mark.parametrize("name", ["edge_label_index", "edge_pair_index"])
@@ -379,7 +379,7 @@ def test_sum_of_temporal_graphs_keeps_rows_that_are_no_events(name):
     # two rows and two events in the sum, but three and two columns for one event each
     first, second = torch.tensor([[0, 0, 0], [1, 2, 3]]), torch.tensor([[1, 1], [2, 3]])
     total = _temporal_graph_with([3], name, first) + _temporal_graph_with([1], name, second)
-    assert total.data.time.tolist() == [1, 3]
+    assert total.data.edge_time.tolist() == [1, 3]
     assert total[name].tolist() == torch.cat([first, second], dim=1).tolist()
 
 
@@ -399,7 +399,7 @@ def test_sum_of_temporal_graphs_sorts_columns_with_a_prefix(num_events, rows):
 def test_sum_of_temporal_graphs_is_known_as_a_summand_for_values_in_columns():
     def graph(events, nodes):
         source, target, times = zip(*events)
-        data = Data(edge_index=torch.tensor([source, target]), time=torch.tensor(times), num_nodes=len(nodes))
+        data = Data(edge_index=torch.tensor([source, target]), edge_time=torch.tensor(times), num_nodes=len(nodes))
         data["pair_index"] = torch.tensor([times, [10 * time for time in times]])
         return TemporalGraph(data, mapping=IndexMap(nodes))
 
@@ -413,7 +413,7 @@ def test_sum_of_temporal_graphs_is_known_as_a_summand_for_values_in_columns():
 def test_sum_of_temporal_graphs_does_not_warn_about_values_that_it_sorted():
     # both graphs have as many nodes as events, the sum does not
     def graph(times):
-        data = Data(edge_index=torch.tensor([[0, 1], [1, 0]]), time=torch.tensor(times), num_nodes=2)
+        data = Data(edge_index=torch.tensor([[0, 1], [1, 0]]), edge_time=torch.tensor(times), num_nodes=2)
         return TemporalGraph(data.update({"pair_index": torch.tensor([times, [10 * time for time in times]])}))
 
     with no_warning():
@@ -436,7 +436,7 @@ def test_sum_of_temporal_graphs_sorts_sparse_values():
         return t
 
     total = graph(5) + graph(2)
-    assert total.data.time.tolist() == [2, 5]
+    assert total.data.edge_time.tolist() == [2, 5]
     assert total.data["weight"].to_dense().tolist() == [[2, 20], [5, 50]]
 
 
@@ -455,17 +455,20 @@ def test_sum_of_temporal_graphs_joins_lists_that_are_no_events():
 
 
 def test_sum_of_temporal_graphs_does_not_take_joined_values_for_events():
-    # three events and three values in the sum, which new timestamps do not move
+    # three events and three values in the sum, which do not move when a copy of the events is sorted
     total = _temporal_graph_with([1], "size", torch.tensor([1, 2])) + _temporal_graph_with(
         [2, 3], "size", torch.tensor([3])
     )
-    total["time"] = torch.tensor([3, 2, 1])
+    total.data.edge_time = torch.tensor([3, 2, 1])
     assert total._in_time_order()["size"].tolist() == [1, 2, 3]
+    # an assignment would have to sort the graph itself, and the length does not tell what the values belong to
+    with pytest.raises(ValueError, match="'size' has as many entries"):
+        total["edge_time"] = torch.tensor([3, 2, 1])
 
 
 def _pair_of_nodes_with(times, nodes, **attrs):
     """Return a temporal graph with as many nodes as events, in which each attribute holds the timestamps."""
-    data = Data(edge_index=torch.tensor([[0, 1], [1, 0]]), time=torch.tensor(times), num_nodes=2)
+    data = Data(edge_index=torch.tensor([[0, 1], [1, 0]]), edge_time=torch.tensor(times), num_nodes=2)
     for name in attrs:
         data[name] = torch.tensor(times)
     graph = TemporalGraph(data, mapping=IndexMap(nodes))
@@ -477,7 +480,7 @@ def test_sum_of_temporal_graphs_does_not_warn_about_values_with_the_prefix_of_no
         total = _pair_of_nodes_with([3, 4], ["a", "b"], node_x=True) + _pair_of_nodes_with(
             [1, 2], ["c", "d"], node_x=True
         )
-    assert total.data.time.tolist() == [1, 2, 3, 4]
+    assert total.data.edge_time.tolist() == [1, 2, 3, 4]
     assert total["node_x"].tolist() == [3, 4, 1, 2]
 
 
@@ -486,7 +489,7 @@ def test_sum_of_temporal_graphs_warns_in_the_order_of_the_names():
     first, second = _pair_of_nodes_with([3, 4], ["a", "b"]), _pair_of_nodes_with([1, 2], ["c", "d"])
     for graph in (first, second):
         for name in names:
-            graph.data[name] = graph.data.time.clone()
+            graph.data[name] = graph.data.edge_time.clone()
     with pytest.warns(UserWarning, match="was taken for a node attribute") as record:
         first + second
     assert [str(warning.message).split("'")[1] for warning in record] == sorted(names)
@@ -815,6 +818,29 @@ def test_laplacian(simple_graph):
     assert laplacian.data[3] == 2
     assert laplacian.data[4] == 1
     assert laplacian.data[5] == 0
+
+
+@pytest.mark.parametrize("dtype", [torch.int64, torch.int32, torch.uint8, torch.bool])
+@pytest.mark.parametrize("normalization", [None, "sym", "rw"])
+def test_laplacian_with_whole_numbers_as_weights(normalization, dtype):
+    # "d" has no outgoing edge, and the self-loop of "b" is ignored
+    g = Graph.from_edge_list([("a", "b"), ("a", "c"), ("b", "b"), ("b", "c"), ("c", "a"), ("c", "d")])
+    whole_numbers = torch.tensor([2, 3, 7, 1, 4, 5]).to(dtype)
+    g.data.edge_count = whole_numbers
+    g.data.edge_weight = whole_numbers.float()
+
+    laplacian = g.laplacian(normalization=normalization, edge_attr="edge_count")
+    expected = g.laplacian(normalization=normalization, edge_attr="edge_weight")
+
+    assert laplacian.dtype == np.float32
+    assert np.array_equal(laplacian.toarray(), expected.toarray())
+    # the values of the graph keep their type
+    assert g.data.edge_count.dtype == dtype
+
+
+def test_laplacian_keeps_the_type_of_float_weights(simple_graph):
+    simple_graph.data.edge_weight = torch.tensor([1, 3, 2], dtype=torch.float64)
+    assert simple_graph.laplacian(normalization="sym", edge_attr="edge_weight").dtype == np.float64
 
 
 def test_add_operator_wo_indices():

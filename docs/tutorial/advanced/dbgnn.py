@@ -133,7 +133,7 @@ def _(mo):
 
 @app.cell
 def _(pp, style, t):
-    pp.plot(t.to_static_graph(), **style, show_labels=False);
+    pp.plot(t.to_time_aggregated_graph(), **style, show_labels=False);
     return
 
 

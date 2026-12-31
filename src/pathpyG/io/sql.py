@@ -9,8 +9,8 @@ from typing import Union
 
 import pandas as pd
 
-from pathpyG.core.base_graph import BaseGraph
-from pathpyG.core.graph import Graph, _stacklevel_of_caller
+from pathpyG.core.base_graph import BaseGraph, _stacklevel_of_caller
+from pathpyG.core.graph import Graph
 from pathpyG.core.temporal_graph import TemporalGraph
 from pathpyG.io.pandas import (
     _check_timestamps,
@@ -82,9 +82,9 @@ def read_sql(
         ValueError: If the edge table has a column `index` or `edge_index`, the name under which the graph stores
             its edges. `pandas.DataFrame.to_sql` writes such a column unless it is called with `index=False`.
             Also if two columns of a table would be stored under the same name, such as `x` and `edge_x`, if a
-            column besides those named in the arguments is called `v`, `w` or, with `time_name`, `t`, or
-            if `time_rescale` is 0, or if a row has no timestamp in the column `time_name`. Such a table can be
-            read with `pandas.read_sql_query` and passed to `df_to_temporal_graph` without these rows.
+            column besides those named in the arguments is called `v`, `w` or, with `time_name`, `t`, `time` or
+            `edge_time`, or if `time_rescale` is 0, or if a row has no timestamp in the column `time_name`. Such a
+            table can be read with `pandas.read_sql_query` and passed to `df_to_temporal_graph` without these rows.
     """
     with closing(sqlite3.connect(db_path)) as conn:
         # Read edges
